@@ -11,11 +11,11 @@ test('tmux gets keys and text exactly, also while you scroll back', { skip: !has
   // A private tmux server, so that the test never meets your own sessions. The path must be short.
   const dir = mkdtempSync('/tmp/toktok-'), log = path.join(dir, 'got'), sh = (...a) => execFileSync('tmux', a).toString().trim();
   Object.assign(process.env, { TMUX_TMPDIR: dir }); delete process.env.TMUX;
-  writeFileSync(path.join(dir, 'r.mjs'), `import fs from 'node:fs'; process.stdin.setRawMode(true); process.stdout.write('\\x1b[?2004hready'); process.stdin.on('data', (d) => fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(d.toString()) + '\\n'));`);
+  writeFileSync(path.join(dir, 'r.mjs'), `import fs from 'node:fs'; process.stdin.setRawMode(true); process.stdout.write('\\x1b[?2004hready'); process.stdin.on('data', (d) => fs.appendFileSync(process.argv[2], JSON.stringify(d.toString()) + '\\n'));`);
   const { default: tmux } = await import('../src/terminals/tmux.js');
   const got = async (job) => { writeFileSync(log, ''); await job(); let t = ''; for (let i = 0; i < 40; i++) { await wait(50); const n = readFileSync(log, 'utf8'); if (n && n === t) break; t = n; } return t.trim().split('\n').map((l) => JSON.parse(l || '""')); };
   try {
-    sh('new-session', '-d', '-x', '90', '-y', '20', `${process.execPath} ${path.join(dir, 'r.mjs')}`);
+    sh('new-session', '-d', '-x', '90', '-y', '20', `${process.execPath} ${path.join(dir, 'r.mjs')} ${log}`);
     for (let i = 0; i < 60 && !/ready/.test(sh('capture-pane', '-p')); i++) await wait(50);
     process.env.LC_ALL = 'C'; const [pane] = await tmux.list(); delete process.env.LC_ALL;
     assert.match(pane.tty, /^\/dev\//, 'the list must also work without a UTF-8 locale');
