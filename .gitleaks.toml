@@ -1,0 +1,25 @@
+# Finds keys (the default rules) and private text of the person who works on the code.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "home-folder"
+description = "The home folder of a person. Use /Users/me or /Users/Shared."
+regex = '''/(?:Users|home)/([A-Za-z0-9._-]+)'''
+secretGroup = 1
+[[rules.allowlists]]
+regexTarget = "secret"
+regexes = ['''^(Shared|me|you|x|dev|runner)$''']
+
+[[rules]]
+id = "email"
+description = "An email address."
+regex = '''[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}'''
+[[rules.allowlists]]
+regexTarget = "match"
+regexes = ['''@(?:users\.)?noreply\.github\.com$''', '''@(?:[A-Za-z0-9-]+\.)*example(?:\.com|\.org)?$''']
+
+[[rules]]
+id = "tailscale-name"
+description = "The name of a machine in a Tailscale network."
+regex = '''[A-Za-z0-9-]+\.[A-Za-z0-9-]+\.ts\.net'''

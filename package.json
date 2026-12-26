@@ -25,7 +25,10 @@
   },
   "scripts": {
     "start": "node bin/toktok.js",
-    "test": "node --test"
+    "test": "node --test",
+    "lint": "oxlint",
+    "test:page": "node ci/page.js",
+    "test:package": "node ci/package.js"
   },
   "engines": {
     "node": ">=22.13"
@@ -36,5 +39,8 @@
     "src",
     "public",
     "skill"
-  ]
+  ],
+  "devDependencies": {
+    "oxlint": "1.99.0"
+  }
 }

@@ -1,4 +1,4 @@
-import { $, el, icon, svg, avatar, words, markdown, count, short, ago } from './ui.js';
+import { $, el, icon, svg, avatar, markdown, count, short, ago } from './ui.js';
 import { pick, scene, approvalScene } from './clip.js';
 import { Link } from './link.js';
 
@@ -171,7 +171,7 @@ class Card {
     this.halt.hidden = a.group !== 'working' && a.state !== 'stuck'; if (this.halt.hidden) this.sure(false);
     this.disc.classList.toggle('turn', a.group === 'working');
     for (const [slot, n] of [['heart', this.heart], ['comment', this.comment], ['save', this.save], ['share', this.share]]) this.#button(slot, n, a);
-    this.#asks(a, old); this.#bars();
+    this.#asks(a); this.#bars();
     if (this.playing && a.group === 'done' && old?.group !== 'done') this.see();
     // New work arrived: play it next. A new question: show it at once.
     const sig = `${a.menu?.sig || ''}|${a.menu?.command?.length}|${a.menu?.edit?.file}|${a.menu?.loss?.count}|${a.steps.at(-1)?.n}|${a.steps.at(-1)?.t}|${a.steps.at(-1)?.open}|${a.group}`;
@@ -186,7 +186,7 @@ class Card {
     if (ico) n.replaceChildren(icon(ico, ico === 'save' ? 31 : 34), el('u', {}, text)); n.setAttribute('aria-label', ACTIONS[what][1]);
   }
 
-  #asks(a, old) {
+  #asks(a) {
     const m = a.menu, stamp = m ? m.sig + JSON.stringify(m.options.map((o) => o.checked)) : a.replies.length ? JSON.stringify(a.replies) : a.needsTerminal ? 'term' : a.state === 'asks' ? 'reply' : '';
     if (stamp === this.askWas) return;
     this.askWas = stamp; this.ask.hidden = !stamp; this.ask.className = `ask${m && m.kind !== 'question' ? ' whole' : ''}`; this.root.classList.toggle('needs', Boolean(m));
