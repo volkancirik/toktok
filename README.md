@@ -34,7 +34,7 @@ The bars at the bottom are the session. One bar is one step, and a taller bar is
 | You do | The agent gets |
 | --- | --- |
 | Tap a choice | that answer |
-| Tap two times, or tap the heart | 👍 as a message |
+| Tap two times, or tap the heart | 👍 as a message, with the words that it is not an approval. If the agent asks you something, TokTok sends no heart |
 | Comment | your message |
 | Snooze | nothing. The card goes away for 30 minutes, or until it needs you |
 | Share | nothing. You send its last answer to another agent |
@@ -89,7 +89,7 @@ TokTok can type into your terminals, so it is strict.
 | Name | Default | Meaning |
 | --- | --- | --- |
 | `buttons` | see Settings | what heart, double tap, comment, bookmark, share and picture do |
-| `thumbsText`, `continueText` | `👍`, `Looks good, continue.` | what those buttons send |
+| `thumbsText`, `continueText` | `👍 (just a like, not an approval)`, `Looks good, continue.` | what those buttons send |
 | `order`, `waitingFirst` | as above, `oldest` | the order of the feed |
 | `stuckMinutes`, `snoozeMinutes` | 10, 30 | times |
 | `snoozeWakes` | on | a snoozed agent comes back when it needs you |

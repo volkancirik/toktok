@@ -248,9 +248,10 @@ class Card {
 function act(slot, a, card, e) {
   const what = S.config?.buttons[slot] || 'none';
   if (what === 'thumbs' || what === 'continue' || (what === 'none' && (slot === 'heart' || slot === 'doubleTap'))) {
+    if (what !== 'none' && a.menu) return toast('Pick an answer first. A heart cannot answer a menu.');
+    if (what === 'thumbs' && ['asks', 'question'].includes(a.state)) return toast('Answer the question first. A heart could count as a yes.');
     card?.burst(e);
     if (what === 'none') return;
-    if (a.menu) return toast('Pick an answer first. A heart cannot answer a menu.');
     attempt(api('heart', { key: a.key, double: slot === 'doubleTap' }));
   } else if (what === 'chat') openChat(a);
   else if (what === 'snooze') { attempt(api('snooze', { key: a.key })).then((r) => { if (!r) return; toast(`Snoozed for ${S.config.snoozeMinutes} min${S.config.snoozeWakes ? ', or until it needs you' : ''}`); go(1); }); }

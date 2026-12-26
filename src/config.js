@@ -10,7 +10,7 @@ export const GROUPS = ['waiting', 'trouble', 'done', 'working', 'idle'];
 
 export const DEFAULTS = {
   buttons: { heart: 'thumbs', doubleTap: 'thumbs', comment: 'chat', save: 'snooze', share: 'share', picture: 'project' },
-  thumbsText: '👍',
+  thumbsText: '👍 (just a like, not an approval)',
   continueText: 'Looks good, continue.',
   order: GROUPS,
   waitingFirst: 'oldest',      // oldest | newest

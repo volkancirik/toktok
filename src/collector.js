@@ -23,7 +23,7 @@ export class Collector extends EventEmitter {
     Object.assign(this, { getConfig, state, save, all: terminals, terminals: null, agents: new Map(), procs: new Map(), errors: {} });
   }
 
-  async #processes() {
+  async processes() {
     const out = await sh('/bin/ps', ['-axo', 'pid=,ppid=,tty=,lstart=,command=']), rows = [];
     for (const l of out.split('\n')) {
       const m = l.match(/^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4}|\w{3}\s+\d+\s+\w{3}\s+[\d:]+\s+\d{4})\s+(.*)$/);
@@ -50,7 +50,7 @@ export class Collector extends EventEmitter {
 
   async poll() {
     if (!this.terminals) { this.terminals = []; for (const t of this.all) if (await t.available()) this.terminals.push(t); }
-    const now = Date.now(), cfg = this.getConfig(), byTty = await this.#processes();
+    const now = Date.now(), cfg = this.getConfig(), byTty = await this.processes();
     const need = [...byTty.values()].filter((r) => { const k = this.procs.get(r.pid); return !k || (!k.files.length && ['codex', 'cursor'].includes(r.kind) && now - k.at > 2500) || now - k.at > 20000; }).map((r) => r.pid);
     for (const [pid, f] of await this.#files(need)) this.procs.set(pid, { ...f, at: now });
     const lists = await Promise.all(this.terminals.map((t) => t.list([...byTty.keys()]).then((l) => { this.errors[t.name] = null; return l.map((s) => ({ ...s, terminal: t })); }, (e) => { this.errors[t.name] = e.message; return null; })));
@@ -130,7 +130,7 @@ export class Collector extends EventEmitter {
   // Reads the screen again right now. Nothing may be typed on old knowledge.
   async #fresh(a) {
     const tab = (await a.tab.terminal.list([a.proc.tty])).find((s) => s.id === a.tab.id);
-    const p = (await this.#processes()).get(a.proc.tty);
+    const p = (await this.processes()).get(a.proc.tty);
     if (!tab || p?.pid !== a.proc.pid) throw new Refused('This agent is closed.', 'closed');
     a.tab = { ...tab, terminal: a.tab.terminal };
     return parseMenu(tab.screen);
@@ -177,9 +177,13 @@ export class Collector extends EventEmitter {
   key(key, name) { const a = this.get(key); if (!KEY[name]) throw new Refused('Unknown key.', 'key'); return this.#queue(a, async () => { await this.#fresh(a); await a.tab.terminal.write(a.tab.id, KEY[name]); return { ok: true }; }); }
   type(key, text) { const a = this.get(key); const t = String(text).replace(/[\x00-\x1f\x7f-\x9f]/g, '').slice(0, 4000); return this.#queue(a, async () => { await this.#fresh(a); await a.tab.terminal.write(a.tab.id, t); return { ok: true }; }); }
 
-  async heart(key, text) {
+  async heart(key, text, approves = false) {
     const a = this.get(key), n = this.#name(a);
-    if (text) await this.say(key, text);
+    if (text) {
+      // A thumbs up can read as "yes" when the agent asks something. Read the log again, then decide.
+      if (!approves) { await this.#fresh(a); this.#show(a); if (['asks', 'question'].includes(a.state)) throw new Refused('This agent asks you something, and a heart could count as a yes. Answer it in Chat.', 'asks'); }
+      await this.say(key, text);
+    }
     this.state.hearts[n] = (this.state.hearts[n] || 0) + 1;
     this.save(); this.publish();
     return { ok: true, hearts: this.state.hearts[n] };
