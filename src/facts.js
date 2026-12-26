@@ -101,7 +101,7 @@ export function picture(step, cwd) {
     const p = path.resolve(cwd, m);
     if (!p.startsWith(cwd + path.sep)) continue;
     const st = statSync(p, { throwIfNoEntry: false });
-    if (st?.isFile() && st.size < 12e6 && st.mtimeMs >= (step.t ?? 0) - 5000) return p;
+    if (st?.isFile() && st.size < 12e6 && st.mtimeMs >= (step.from ?? step.t ?? 0) - 5000) return p;
   }
   return null;
 }

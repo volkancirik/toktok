@@ -9,6 +9,7 @@ import { clean, DEFAULTS } from '../src/config.js';
 import { edit, finishRun, loss, run, tests, unfold } from '../src/facts.js';
 import { kindOf } from '../src/kinds.js';
 import { draftBefore, inputText } from '../src/collector.js';
+import { titleOf } from '../src/logs/opencode.js';
 import { Tail } from '../src/logs/tail.js';
 import { qr } from '../src/qr.js';
 
@@ -103,4 +104,10 @@ test('unsent text in the input line', () => {
   assert.equal(draftBefore('› first line of a long message that\n  wraps here\n\n  gpt-6 · 80% left', 'first line of a long message that wraps here'), '');
   const oc = (t) => `  ┃  old message\n\n     hi\n\n  ┃\n  ┃  ${t}\n  ┃\n  ┃  Build · Some Model\n  ╹▀▀▀▀▀▀\n   ~/x   ctrl+p commands`;
   assert.equal(inputText(oc('old draft')), 'old draft'); assert.equal(draftBefore(oc('old drafthello'), 'hello'), 'old draft'); assert.equal(draftBefore(oc('hello'), 'hello'), '');
+});
+
+test('a new OpenCode session shows your first message, not a date', () => {
+  const first = [{ kind: 'user', text: 'Fix the login page\nIt is slow.' }], date = 'New session - 2026-12-26T13:54:56.128Z';
+  assert.equal(titleOf(date, first), 'Fix the login page'); assert.equal(titleOf(date, []), 'New session'); assert.equal(titleOf('Login fix', first), 'Login fix');
+  assert.equal(titleOf(date, [{ kind: 'user', text: 'Our users never touch the mouse. Remove all mouse support.' }]), 'Our users never touch the mouse. Remove all…');
 });

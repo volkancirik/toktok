@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TokTok: one feed for all your coding agents</title>
+<meta name="description" content="TokTok shows your coding agents as a feed. The agent that needs you comes first. Answer with one tap, on your computer or on your phone.">
+<meta property="og:title" content="TokTok: one feed for all your coding agents">
+<meta property="og:description" content="The agent that needs you comes first. Answer with one tap.">
+<meta property="og:image" content="https://volkancirik.github.io/toktok/toktok.png">
+<meta property="og:url" content="https://volkancirik.github.io/toktok/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#e9e8e4">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+  :root { --bg: #e9e8e4; --ink: #0b0b0c; --soft: #55554f; --line: #cfcec8; --card: #0b0b0c; --need: #FFC400; --mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace; }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--bg); color: var(--ink); font: 18px/28px -apple-system, "SF Pro Text", Inter, "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  a { color: inherit; text-underline-offset: 3px; }
+  :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; border-radius: 6px; }
+  .in { max-width: 1160px; margin-inline: auto; padding-inline: 24px; }
+  header { display: flex; justify-content: space-between; align-items: center; padding-top: 22px; padding-bottom: 22px; font-weight: 600; }
+  header .name { display: flex; align-items: center; gap: 10px; font-size: 20px; text-decoration: none; }
+  header img { width: 32px; height: 32px; display: block; }
+  .hero { padding-top: 36px; padding-bottom: 34px; display: grid; grid-template-columns: 1.25fr 1fr; gap: 28px 56px; align-items: end; }
+  h1 { font-size: clamp(40px, 6vw, 72px); line-height: 1.02; letter-spacing: -.035em; font-weight: 800; text-wrap: balance; }
+  h2 { font-size: clamp(28px, 3.4vw, 40px); line-height: 1.1; letter-spacing: -.025em; font-weight: 800; text-wrap: balance; }
+  h3 { font-size: 19px; line-height: 26px; }
+  .hero p { color: var(--soft); margin-bottom: 18px; max-width: 34em; }
+  .cmd { display: flex; align-items: stretch; background: var(--card); color: #fff; border-radius: 14px; overflow: hidden; font: 600 15px/22px var(--mono); }
+  .cmd code { font: inherit; padding: 15px 0 15px 18px; flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
+  .cmd button { font: 600 15px/22px -apple-system, "SF Pro Text", Inter, "Segoe UI", system-ui, sans-serif; color: #fff; background: none; border: 0; border-left: 1px solid #2f2f32; padding: 0 18px; min-width: 88px; cursor: pointer; }
+  .cmd button:hover { background: #222225; } .cmd :focus-visible { outline-color: #fff; outline-offset: -4px; }
+  .cmd + .cmd { margin-top: 8px; }
+  .film { position: relative; max-width: 1400px; margin: 0 auto; }
+  .film video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: var(--bg); }
+  section { padding-top: 84px; }
+  .row { display: grid; gap: 34px; margin-top: 30px; }
+  .hero > *, .row > * { min-width: 0; }
+  .three { grid-template-columns: repeat(3, 1fr); } .two { grid-template-columns: 1fr 1fr; gap: 56px; align-items: start; }
+  .row p, .two p, .two li { color: var(--soft); }
+  ol.row { list-style: none; padding: 0; counter-reset: n; } ol.row li { counter-increment: n; border-top: 2px solid var(--ink); padding-top: 14px; } ol.row h3::before { content: counter(n) ". "; }
+  code.w { font: 600 .88em var(--mono); background: #dcdbd5; border-radius: 6px; padding: 2px 6px; white-space: nowrap; }
+  .logos { display: flex; flex-wrap: wrap; gap: 14px 30px; margin-top: 26px; padding: 0; list-style: none; font-weight: 600; } .logos li { display: flex; align-items: center; gap: 10px; } .logos img { width: 28px; height: 28px; }
+  .note { border-left: 4px solid var(--need); padding-left: 16px; margin-top: 30px; max-width: 46em; color: var(--soft); } .note b { color: var(--ink); }
+  .two ul { padding-left: 20px; } .two li { margin-bottom: 8px; }
+  footer { margin-top: 96px; border-top: 1px solid var(--line); padding: 26px 0 60px; color: var(--soft); font-size: 15px; line-height: 23px; } footer p { max-width: 60em; }
+  @media (max-width: 860px) { .hero, .three, .two { grid-template-columns: 1fr; } .hero { padding-top: 12px; align-items: start; } .two { gap: 34px; } section { padding-top: 64px; } .cmd { font-size: 14px; } }
+  @media (max-width: 640px) { .film video { aspect-ratio: 3 / 4; } .cmd code { white-space: normal; overflow-wrap: anywhere; } .cmd button { min-width: 76px; padding: 0 12px; } code.w { white-space: normal; } }
+</style>
+</head>
+<body>
+<header class="in"><a class="name" href="./"><img src="icon.svg" alt="">TokTok</a><a href="https://github.com/volkancirik/toktok">GitHub</a></header>
+<main>
+  <div class="in hero">
+    <h1>The agent that needs you comes first.</h1>
+    <div>
+      <p>You run many coding agents at the same time. TokTok shows them as one feed. You answer with one tap, on your computer or on your phone.</p>
+      <div class="cmd"><code>npm install -g github:volkancirik/toktok</code><button type="button">Copy</button></div>
+      <div class="cmd"><code>toktok</code><button type="button">Copy</button></div>
+    </div>
+  </div>
+
+  <div class="film">
+    <video id="film" muted playsinline loop controls preload="metadata" poster="toktok.png" width="1920" height="1080" aria-label="Video with captions: TokTok on a phone, next to the terminals of four real coding agents. One tap answers an agent, stops it, or sends it a message.">
+      <source src="toktok-phone.mp4" type="video/mp4" media="(max-width: 640px)">
+      <source src="toktok.mp4" type="video/mp4">
+    </video>
+  </div>
+
+  <section class="in">
+    <h2>Use it on your phone</h2>
+    <ol class="row three">
+      <li><h3>Use the same Wi-Fi</h3><p>Connect your phone to the same Wi-Fi as your computer.</p></li>
+      <li><h3>Run one command</h3><p>Run <code class="w">toktok phone</code>. A code appears in the terminal.</p></li>
+      <li><h3>Scan the code</h3><p>Point the camera at the code and tap the link. You do not install an app.</p></li>
+    </ol>
+    <p class="note"><b>Use only a Wi-Fi that you trust.</b> This connection is not encrypted. TokTok closes it when your computer joins a different network. For an encrypted connection from any place, use Tailscale: <code class="w">toktok phone --tailscale</code></p>
+  </section>
+
+  <section class="in">
+    <h2>Works with your agents</h2>
+    <ul class="logos">
+      <li><img src="logos/claude-color.svg" alt="">Claude Code</li><li><img src="logos/codex-color.svg" alt="">Codex</li><li><img src="logos/cursor.svg" alt="">Cursor CLI</li><li><img src="logos/opencode.svg" alt="">OpenCode</li><li><img src="logos/antigravity-color.svg" alt="">Antigravity CLI</li><li><img src="logos/grok.svg" alt="">Grok Build</li>
+    </ul>
+    <p style="margin-top:24px;color:var(--soft);max-width:46em">You start your agents as you do now. TokTok finds them in iTerm2 or in tmux.</p>
+  </section>
+
+  <section class="in two" style="display:grid">
+    <div>
+      <h2>What you can do</h2>
+      <ul style="margin-top:22px">
+        <li>Answer a question or an approval with one tap.</li>
+        <li>See which files an agent wants to delete, before you say yes.</li>
+        <li>Send a message to an agent.</li>
+        <li>Stop an agent that does the wrong thing.</li>
+        <li>See the real terminal, and type into it.</li>
+        <li>Get a notification when an agent needs you.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Your data stays with you</h2>
+      <ul style="margin-top:22px">
+        <li>TokTok runs on your computer. It sends nothing to the internet.</li>
+        <li>You need no account.</li>
+        <li>It reads the screen again before it types. If the menu changed, it types nothing.</li>
+        <li>Each phone has its own key. You can remove it at any time.</li>
+        <li>It is free and open source. <a href="https://github.com/volkancirik/toktok/blob/main/docs/guide.md#safety">Read all safety rules</a></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="in">
+    <h2>Start now</h2>
+    <p style="margin:14px 0 22px;color:var(--soft);max-width:46em">You need Node 22.13 or newer, and iTerm2 on a Mac, or tmux on a Mac or on Linux. To try TokTok without an agent, run <code class="w">toktok --demo</code></p>
+    <div style="max-width:560px"><div class="cmd"><code>npm install -g github:volkancirik/toktok</code><button type="button">Copy</button></div><div class="cmd"><code>toktok</code><button type="button">Copy</button></div></div>
+    <p style="margin-top:22px"><a href="https://github.com/volkancirik/toktok#readme">Read the instructions on GitHub</a></p>
+  </section>
+</main>
+<footer><div class="in"><p>MIT license. TokTok is not connected with TikTok, or with the companies that make these agents. The logos belong to their owners.</p></div></footer>
+<script>
+  for (const b of document.querySelectorAll('.cmd button')) b.onclick = async () => { try { await navigator.clipboard.writeText(b.previousElementSibling.textContent); b.textContent = 'Copied'; } catch { getSelection().selectAllChildren(b.previousElementSibling); b.textContent = 'Selected'; } setTimeout(() => (b.textContent = 'Copy'), 1800); };
+  // The film starts by itself, but not for people who asked their device for less motion.
+  const film = document.getElementById('film'); if (matchMedia('(max-width: 640px)').matches) film.poster = 'toktok-phone.png';
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) film.play().catch(() => {});
+</script>
+</body>
+</html>

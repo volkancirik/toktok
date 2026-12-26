@@ -1,11 +1,40 @@
 {
   "name": "toktok-agents",
   "version": "0.1.0",
-  "description": "A vertical video feed for your coding agents. The one that needs you comes first.",
+  "description": "One feed for all your coding agents. The agent that needs you comes first.",
+  "keywords": [
+    "coding-agents",
+    "claude-code",
+    "codex",
+    "cursor",
+    "opencode",
+    "grok",
+    "antigravity",
+    "iterm2",
+    "tmux"
+  ],
+  "homepage": "https://volkancirik.github.io/toktok/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/volkancirik/toktok.git"
+  },
+  "bugs": "https://github.com/volkancirik/toktok/issues",
   "type": "module",
-  "bin": { "toktok": "bin/toktok.js" },
-  "scripts": { "start": "node bin/toktok.js", "test": "node --test" },
-  "engines": { "node": ">=22.13" },
+  "bin": {
+    "toktok": "bin/toktok.js"
+  },
+  "scripts": {
+    "start": "node bin/toktok.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
   "license": "MIT",
-  "files": ["bin", "src", "public", "skill"]
+  "files": [
+    "bin",
+    "src",
+    "public",
+    "skill"
+  ]
 }

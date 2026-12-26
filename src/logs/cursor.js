@@ -21,7 +21,7 @@ export default class CursorLog {
     const file = this.proc.files.find((f) => CursorLog.openFile.test(f));
     if (file && file !== this.file) { if (this.file) release(this.file); this.reset(); this.file = file; this.id = path.basename(path.dirname(file)); }
     if (!this.file) return { steps: [] };
-    const m = meta(path.dirname(this.file)), now = this.fresh ? m.updatedAtMs || Date.now() : Date.now();
+    const m = meta(path.dirname(this.file)), now = this.fresh ? m.updatedAtMs || Date.now() : Date.now(); this.born = m.createdAtMs || 0;
     for (const r of query(this.file, 'select rowid r, data from blobs where rowid > ? order by rowid', this.row)) {
       this.row = r.r;
       if (r.data[0] === 123) { try { this.#add(JSON.parse(Buffer.from(r.data).toString('utf8')), now); } catch { /* not a message */ } }
@@ -51,7 +51,8 @@ export default class CursorLog {
   }
 
   #tool(name, i, t) {
-    const x = { t, open: true };
+    // The step can be older than the moment TokTok reads it, but not older than the step before it.
+    const x = { t, open: true, from: this.fresh ? this.born : this.steps.at(-1)?.t };
     if (name === 'Shell') return F.run(i.command, { ...x, about: i.description });
     if (name === 'Write') return F.edit(i.path, '', i.contents, x);
     if (name === 'StrReplace' || name === 'Edit') return F.edit(i.path, i.old_string, i.new_string, x);

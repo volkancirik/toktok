@@ -17,7 +17,7 @@ toktok
 
 It opens the page in the browser. If TokTok runs already, the command only opens the page again. `toktok status` tells if it runs, and `toktok stop` stops it.
 
-If the command does not exist, run `npx toktok-agents` in its place. TokTok needs Node 22.13 or newer.
+If the command does not exist, ask the user to install it: `npm install -g github:volkancirik/toktok`. TokTok needs Node 22.13 or newer.
 
 ## Options
 

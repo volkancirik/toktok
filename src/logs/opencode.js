@@ -7,6 +7,10 @@ import * as F from '../facts.js';
 
 const DB = path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local/share'), 'opencode', 'opencode.db');
 
+// A new session has only a date as its title. Your first message says more.
+const short = (t) => (t.length <= 44 ? t : `${t.slice(0, 44).replace(/\s+\S*$/, '')}…`);
+export const titleOf = (title, steps) => (/^New session - \d{4}-/.test(title) ? short(steps.find((x) => x.kind === 'user')?.text.split('\n')[0] || 'New session') : title);
+
 export default class OpenCodeLog {
   static resume = (id) => ['opencode', '-s', id];
   static start = (prompt) => ['opencode', ...(prompt ? ['--prompt', prompt] : [])];
@@ -29,7 +33,7 @@ export default class OpenCodeLog {
     // After a "Reject" OpenCode stops, but the last message still looks like work.
     const refused = tool?.status === 'error' && /^The user (rejected permission to use this specific tool call\.$|dismissed this question)/.test(tool.error || '');
     return (this.cache = {
-      id: s.id, title: s.title, steps, model: last?.modelID, tokens: tk ? tk.total ?? (tk.input + tk.output + tk.reasoning + tk.cache.read + tk.cache.write) : null,
+      id: s.id, title: titleOf(s.title, steps), steps, model: last?.modelID, tokens: tk ? tk.total ?? (tk.input + tk.output + tk.reasoning + tk.cache.read + tk.cache.write) : null,
       busy: end ? end.data.role === 'user' || !end.data.time?.completed || (end.data.finish === 'tool-calls' && !refused) : false,
       since: end?.data.time?.completed || end?.time_created || null, error: last?.error && last.error.name !== 'MessageAbortedError' ? F.cut(last.error.data?.message || last.error.name, 200) : null,
     });
