@@ -8,7 +8,7 @@ const isEnd = (k) => k.startsWith('end-');
 const mark = (a) => `${a.group === 'idle' ? 'done' : a.group}|${a.since}|${a.menu?.sig || ''}`;
 
 // The address brings the key once, after the "#", which a browser never sends. Then this browser keeps it for this page only.
-const HOME = ['127.0.0.1', 'localhost'].includes(location.hostname), given = location.hash.match(/^#k=(\w+\.[0-9a-f]+)$/)?.[1], who = given || localStorage.getItem('toktok-key') || '';
+const HOME = ['127.0.0.1', 'localhost'].includes(location.hostname), FAR = /^100\./.test(location.hostname), given = location.hash.match(/^#k=(\w+\.[0-9a-f]+)$/)?.[1], who = given || localStorage.getItem('toktok-key') || '';
 if (given) localStorage.setItem('toktok-key', given);
 // On a phone the key stays in the address, because a home screen icon keeps only the address.
 if (HOME || who) history.replaceState(null, '', HOME ? '/' : `/#k=${who}`);
@@ -399,7 +399,7 @@ function mePage() {
   const perm = canNotify && Notification.permission;
   if (S.own) api('phone').then((r) => { const now = `${r.devices.length} ${r.state}`; if (now === S.phoneNow) return; S.phoneNow = now; S.phones = r.devices.length; S.phoneState = r.state; if (S.page?.name === 'me') drawPage(true); }).catch(() => {});
   $('page').replaceChildren(el('h2', {}, 'Settings'),
-    ...(S.own ? [el('h4', {}, 'Your phone'), row('Use TokTok on my phone', S.phoneState === 'away' ? 'Closed, because this computer is in another network' : S.phones ? `${count(S.phones, 'phone')} with access` : 'In the same Wi-Fi, or over Tailscale', el('button.do', { onclick: openPhone }, S.phones ? 'Change' : 'Set up')), ...(S.demo ? [] : [row('Key', 'A new key ends the access of all phones and all other open pages', renew)])] : []),
+    ...(S.own ? [el('h4', {}, 'Your phone'), row('Use TokTok on my phone', S.phoneState === 'away' ? 'Closed, because this computer is in another network' : S.phones ? `${count(S.phones, 'phone')} with access` : 'In the same Wi-Fi, or over Tailscale', el('button.do', { onclick: openPhone }, S.phones ? 'Change' : 'Set up')), ...(S.awake ? [sw('awake', 'Keep this Mac awake', 'While a phone has access. Keep the lid open. Without the power cable, it stops at 20% battery')] : []), ...(S.demo ? [] : [row('Key', 'A new key ends the access of all phones and all other open pages', renew)])] : []),
     ...(canNotify ? [el('h4', {}, 'Notifications'), ...(perm === 'granted' ? [sw('notify', 'Mac notifications', 'When an agent needs you and you do not look at this page. Keep it open in a tab'), sw('notifyDone', 'Also when an agent finishes')] : [row('Mac notifications', perm === 'denied' ? 'Your browser blocks them. Change this in its settings for 127.0.0.1' : 'When an agent needs you and you do not look at this page', perm === 'default' ? el('button.do', { onclick: allowNotify }, 'Turn on') : '')])] : []),
     el('h4', {}, 'Buttons'), ...[['heart', 'Heart'], ['doubleTap', 'Double tap'], ['comment', 'Comment'], ['save', 'Bookmark'], ['share', 'Share'], ['picture', 'Profile picture']].map(([k, t]) => row(t, '', sel(c.buttons[k], every, (v) => save({ buttons: { ...S.config.buttons, [k]: v } })))),
     row('Thumbs up sends', '', txt('thumbsText')), row('Continue sends', '', txt('continueText')),
@@ -477,7 +477,7 @@ async function connect() {
       S.build = S.link.build; clearTimeout(S.lost); S.lost = 0; if (S.gone) { S.gone = false; $('toast').hidden = true; }
     }, onData);
     if (end === 403) return locked();
-    S.lost ||= setTimeout(() => { S.gone = true; toast(HOME ? 'TokTok stopped, so these cards are old. Start it again with: toktok' : 'No line to your computer, so these cards are old. Is it awake, and in the same Wi-Fi?', true); }, 4000);
+    S.lost ||= setTimeout(() => { S.gone = true; toast(HOME ? 'TokTok stopped, so these cards are old. Start it again with: toktok' : FAR ? 'No line to your computer, so these cards are old. Is it awake, and is Tailscale on, on both?' : 'No line to your computer, so these cards are old. Is it awake, and in the same Wi-Fi?', true); }, 4000);
     await new Promise((r) => setTimeout(r, 1200));
   }
 }
@@ -508,24 +508,26 @@ async function openPhone() {
   const ago = (d) => `added ${new Date(d.added).toLocaleDateString()}`;
   const people = (r) => r.devices.length > 0 && el('div', {}, el('h5', {}, 'Phones with access'), r.devices.map((d) => el('div.device', {}, el('span', {}, d.name, el('small', {}, ago(d))), el('button', { onclick: () => load({ remove: d.id }) }, 'Remove'))));
   const pickWay = (r, note) => box.replaceChildren(...[note && el('p', {}, note),
-    el('button.main', { onclick: () => load({ mode: 'wifi', invite: true }) }, 'Same Wi-Fi'), small('For home. Nothing to install. Your phone and this computer must use the same Wi-Fi. It is not encrypted: others in this Wi-Fi could read the text of your agents, and an attacker could take control. So use it only in a Wi-Fi that you trust. In another network, it closes by itself.'),
-    r.tailscale && el('button.main.second', { onclick: () => load({ mode: 'tailscale', invite: true }) }, 'Tailscale'), r.tailscale && small('From any place, and encrypted. Your phone needs the Tailscale app with the same account.'), people(r)].filter(Boolean));
+    r.tailscale && el('button.main', { onclick: () => load({ mode: 'tailscale', invite: true }) }, 'From any place, with Tailscale'), r.tailscale && small('Encrypted. Your phone needs the Tailscale app with the same account.', r.tailPhone === 'on' ? '' : ` ${r.tailHelp}`),
+    el(`button.main${r.tailscale ? '.second' : ''}`, { onclick: () => load({ mode: 'wifi', invite: true }) }, 'Same Wi-Fi'), small('For home. Nothing to install. Your phone and this computer must use the same Wi-Fi. It is not encrypted: others in this Wi-Fi could read the text of your agents, and an attacker could take control. So use it only in a Wi-Fi that you trust. In another network, it closes by itself.'),
+    !r.tailscale && small('To use TokTok from any place: install Tailscale on this computer and on your phone, with the same account. Then open this again.'), people(r)].filter(Boolean));
   async function load(ask) {
     const r = await (ask ? api('phone', ask) : api('phone')).catch((e) => { toast(e.message); return null; }); if (!here()) return; if (!r) return closeSheet();
     S.phones = r.devices.length; render();
     if (r.state === 'off') return pickWay(r);
-    if (r.state === 'away') return pickWay(r, 'This computer is in another network now, so phone access is closed. Open it in this network?');
-    if (r.state === 'offline') return pickWay(r, 'This computer has no network now.');
+    if (r.state === 'away') return pickWay(r, 'This computer is in another network now, so phone access over Wi-Fi is closed. How do you want to open it?');
+    if (r.state === 'offline') return pickWay(r, r.mode === 'tailscale' ? 'Tailscale is off on this computer. Turn it on, and phone access opens again by itself.' : 'This computer has no network now.');
     if (!r.qr) return load({ invite: true });
     const status = el('p.status', {}, el('i'), 'Waits for your phone'), n = r.qr.length, w = 210;
     box.replaceChildren(...[el('div.qr', {}, svg(w, w, [['path', { fill: '#000', 'shape-rendering': 'crispEdges', d: r.qr.flatMap((l, y) => [...l].map((b, x) => (b === '1' ? `M${(x * w) / n} ${(y * w) / n}h${w / n}v${w / n}h-${w / n}z` : ''))).join('') }]])),
-      el('ol', {}, el('li', {}, r.mode === 'wifi' ? 'Connect your phone to the same Wi-Fi.' : 'Turn on Tailscale on your phone.'), el('li', {}, 'Point its camera at this code.'), el('li', {}, 'Tap the link.')), status,
-      small('The code is for one phone, and works for 10 minutes. It can type into your terminals, so do not share it.', r.firewall ? ' The firewall of this Mac is on. If macOS asks about "node", allow it.' : ''), people(r), el('button.main.second', { onclick: () => load({ mode: 'off' }) }, 'Turn off phone access')].filter(Boolean));
+      el('ol', {}, el('li', {}, r.mode === 'wifi' ? 'Connect your phone to the same Wi-Fi.' : 'Open the Tailscale app on your phone, and turn it on.'), el('li', {}, 'Point its camera at this code.'), el('li', {}, 'Tap the link.')), status,
+      small('The code is for one phone, and works for 10 minutes. It can type into your terminals, so do not share it.', r.firewall ? ' The firewall of this Mac is on. If macOS asks about "node", allow it.' : ''), people(r), r.mode === 'wifi' && r.tailscale && el('button.main.second', { onclick: () => load({ mode: 'tailscale', invite: true }) }, 'Change to any place, with Tailscale'), el('button.main.second', { onclick: () => load({ mode: 'off' }) }, 'Turn off phone access')].filter(Boolean));
     for (let i = 0; here() && status.isConnected; i++) {
       await new Promise((ok) => setTimeout(ok, 1500)); if (!here() || !status.isConnected) return;
-      const d = (await api('phone').catch(() => null))?.devices.find((x) => x.id === r.invite);
-      if (d) { S.phones++; render(); return box.replaceChildren(el('div.big.m.center', {}, `${d.name} is connected`), small('Tip: in the browser of the phone, tap Share, then "Add to Home Screen". Then TokTok opens like an app.'), el('button.main', { onclick: closeSheet }, 'Done'), el('button.main.second', { onclick: () => load({ invite: true }) }, 'Add another phone')); }
-      if (i === 14) status.replaceChildren('Nothing yet. Do both use the same Wi-Fi, and not a guest network? Is a VPN on in the phone? If the phone asks for access to your local network, allow it.');
+      const p = await api('phone').catch(() => null), d = p?.devices.find((x) => x.id === r.invite);
+      if (d) { S.phones++; render(); return box.replaceChildren(el('div.big.m.center', {}, `${d.name} is connected`), small('Tip: in the browser of the phone, tap Share, then "Add to Home Screen". Then TokTok opens like an app.', r.mode === 'tailscale' ? ' It works from any place while Tailscale is on, on both.' : '', p.awake === 'on' ? ' This Mac stays awake now. Keep its lid open.' : ''), el('button.main', { onclick: closeSheet }, 'Done'), el('button.main.second', { onclick: () => load({ invite: true }) }, 'Add another phone')); }
+      if (i === 14 && r.mode === 'tailscale') status.replaceChildren(`Nothing yet. ${p?.tailHelp || 'TokTok does not answer.'}`);
+      else if (i === 14) status.replaceChildren('Nothing yet. Do both use the same Wi-Fi, and not a guest network? Is a VPN on in the phone? If the phone asks for access to your local network, allow it.');
     }
   }
   load();
@@ -554,6 +556,6 @@ addEventListener('keydown', (e) => {
 });
 async function begin() {
   if (!who) return locked();
-  for (;;) try { const r = await api('config'); Object.assign(S, { config: r.config, kinds: r.kinds, own: r.own, phones: r.phones }); if (r.demo) { S.demo = true; $('demo').hidden = false; } drawNav(); connect(); if (!HOME) settlePhone(r.nice); return; } catch (e) { if (e.code === 'key') return locked(); toast(e.message); await new Promise((r) => setTimeout(r, 2000)); }
+  for (;;) try { const r = await api('config'); Object.assign(S, { config: r.config, kinds: r.kinds, own: r.own, phones: r.phones, awake: r.awake }); if (r.demo) { S.demo = true; $('demo').hidden = false; } drawNav(); connect(); if (!HOME) settlePhone(r.nice); return; } catch (e) { if (e.code === 'key') return locked(); toast(e.message); await new Promise((r) => setTimeout(r, 2000)); }
 }
 begin();

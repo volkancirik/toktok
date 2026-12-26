@@ -38,7 +38,7 @@ test('toktok starts in the background, prints no key, and stops', async () => {
   const call = async (...a) => { const p = spawn(process.execPath, [bin, '--port', String(port), '--no-open', ...a], { env: { TOKTOK_HOME: home, HOME: home, PATH: home } }); let t = ''; for (const s of [p.stdout, p.stderr]) s.on('data', (d) => (t += d)); await new Promise((ok) => p.on('close', ok)); return t; };
   try {
     const first = await call(); assert.match(first, /runs in the background/); assert.ok(!first.includes(readFileSync(path.join(home, 'token'), 'utf8')), 'an agent may read this text');
-    assert.match(await call(), /runs already/); assert.match(await call('status'), /Phone access: off/);
+    assert.match(await call(), /runs already/); const status = await call('status'); assert.match(status, /Phone access: off/); assert.doesNotMatch(status, /Error/);
     assert.match(await call('--only', '/mine'), /TokTok runs in the background/, 'other folders: it starts again'); assert.match(await call('--only', '/mine'), /runs already/); assert.match(await call('--only'), /needs a value/);
   } finally { assert.match(await call('stop'), /TokTok stopped/); }
   assert.match(await call('status'), /does not run/);

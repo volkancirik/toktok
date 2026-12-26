@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import os from 'node:os';
 
 const MAC = process.platform === 'darwin';
-const sh = (cmd, args) => new Promise((res) => execFile(cmd, args, { timeout: 3000 }, (e, out) => res(e ? '' : String(out))));
+const sh = (cmd, args) => new Promise((res) => execFile(cmd, args, { timeout: 3000, maxBuffer: 32e6 }, (e, out) => res(e ? '' : String(out))));
 const num = (ip) => String(ip || '').replace('::ffff:', '').split('.').reduce((n, x) => n * 256 + +x, 0), and = (a, b) => (num(a) & num(b)) >>> 0;
 export const sameNet = (a, b, mask) => and(a, mask) === and(b, mask);
 export const isTailnet = (ip) => sameNet(ip, '100.64.0.0', '255.192.0.0');
@@ -11,7 +11,29 @@ const isPrivate = (ip) => /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(ip);
 const VIRTUAL = /^(utun|tun|tap|wg|ppp|bridge|vmnet|vnic|docker|br-|veth|virbr|vboxnet|feth|awdl|llw)/;
 const addresses = () => Object.entries(os.networkInterfaces()).flatMap(([name, l]) => l.filter((a) => a.family === 'IPv4' && !a.internal).map((a) => ({ name, ip: a.address, mask: a.netmask })));
 
-export const tailscale = async () => addresses().find((a) => isTailnet(a.ip)) || null;
+// Some internet companies and other VPNs also use 100.64.x.x, without the protection of Tailscale. Only Tailscale adds an address that starts with fd7a:115c:a1e0.
+export function tailscaleIn(all) {
+  for (const [name, l] of Object.entries(all)) {
+    const a = l.find((x) => x.family === 'IPv4' && isTailnet(x.address));
+    if (a && (/^tailscale/.test(name) || l.some((x) => /^fd7a:115c:a1e0:/i.test(x.address)))) return { name, ip: a.address, mask: a.netmask };
+  }
+  return null;
+}
+export const tailscale = async () => tailscaleIn(os.networkInterfaces());
+
+// Your own phones in your Tailscale network: 'on', 'off' (not connected now) or 'none'. Null: no answer from Tailscale.
+export function phonesIn(status) {
+  try { const { Self, Peer } = JSON.parse(status), l = Object.values(Peer || {}).filter((p) => /^(ios|android)$/i.test(p.OS) && p.UserID === Self.UserID); return !l.length ? 'none' : l.some((p) => p.Online) ? 'on' : 'off'; } catch { return null; }
+}
+export const tailHelp = (state) => ({
+  on: 'Tailscale is on, on your phone. Scan the code again.',
+  off: 'Tailscale is off on your phone. Open the Tailscale app and turn it on.',
+  none: 'Your phone is not in your Tailscale network yet. Install the Tailscale app on it, and sign in with the account of this computer.',
+}[state] || 'Check that Tailscale is on, on your phone, with the account of this computer.');
+export async function tailPhone() {
+  for (const cmd of ['tailscale', '/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale', '/Applications/Tailscale.app/Contents/MacOS/Tailscale']) { const r = phonesIn(await sh(cmd, ['status', '--json'])); if (r) return r; }
+  return null;
+}
 
 export async function wifi() {
   const own = addresses().filter((a) => isPrivate(a.ip) && !VIRTUAL.test(a.name));
@@ -29,9 +51,13 @@ export const localName = async () => (MAC ? (await sh('/usr/sbin/scutil', ['--ge
 export const firewall = async () => MAC && /State = [12]/.test(await sh('/usr/libexec/ApplicationFirewall/socketfilterfw', ['--getglobalstate']));
 
 export class Phone {
-  constructor({ make, port, getConfig, setConfig, find = { wifi, tailscale }, name = localName }) { Object.assign(this, { make, port, getConfig, setConfig, find, name, at: null, state: 'off', odd: 0 }); }
+  constructor({ make, port, getConfig, setConfig, find = { wifi, tailscale, tailPhone }, name = localName }) { Object.assign(this, { make, port, getConfig, setConfig, find, name, at: null, state: 'off', odd: 0 }); }
+
+  // Tailscale works from any place, so it comes first when your phone can use it.
+  async best() { return (await this.find.tailscale()) && (['on', 'off'].includes(await this.find.tailPhone()) || !(await this.find.wifi())) ? 'tailscale' : 'wifi'; }
 
   async set(mode) {
+    if (mode === 'auto') mode = await this.best();
     if (mode !== 'off') {
       const a = await this.find[mode]?.();
       if (!a) throw new Error(mode === 'tailscale' ? 'Tailscale is not running on this machine.' : 'This machine is in no Wi-Fi or local network.');

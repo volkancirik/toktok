@@ -16,7 +16,8 @@ if (has('--help') || has('-h')) {
   console.log(`TokTok: a video feed for your coding agents. The one that needs you comes first.
 
   toktok                  start in the background and open the page
-  toktok phone            show a code that opens TokTok on your phone, in the same Wi-Fi
+  toktok phone            show a code that opens TokTok on your phone. It uses Tailscale if your
+                          phone has it (from any place), else the same Wi-Fi
   toktok phone off        close phone access
   toktok status           does it run, and who has access
   toktok stop             stop it
@@ -26,7 +27,7 @@ if (has('--help') || has('-h')) {
   --only <folder>         show only agents in this folder, for this run
   --port <n>              use another port (default 4747)
   --no-open               do not open the browser
-  --tailscale             with "phone": use your Tailscale network, from any place
+  --tailscale, --wifi     with "phone": use this way and no other
   --foreground            stay in this terminal and show errors here`);
   process.exit(0);
 }
@@ -50,6 +51,7 @@ const port = Number(val('--port')) || loadConfig().port + (demo ? 1 : 0), base =
 // What answers on this port? Returns the build of TokTok, 'other' for another program, or null.
 const probe = () => new Promise((res) => { const r = http.request({ host: '127.0.0.1', port, path: '/api/hello', method: 'POST', timeout: 1500 }, (x) => { let b = ''; x.on('data', (d) => (b += d)); x.on('end', () => { try { res(JSON.parse(b).build || 'other'); } catch { res('other'); } }); }); r.on('timeout', () => { res('other'); r.destroy(); }).on('error', () => res(null)).end(); });
 const link = () => new Link(`mac.${token()}`, base);
+const AWAKE = { on: 'This Mac stays awake while a phone has access. Keep its lid open.', low: 'The battery is low, so this Mac can go to sleep. Then no phone can reach it.' };
 const busy = () => stop(`Another program uses port ${port}. Try: toktok --port ${port + 2}`);
 const gone = async () => { for (let i = 0; i < 50 && await probe(); i++) await wait(100); };
 
@@ -82,8 +84,8 @@ async function main() {
   }
   if (job === 'status') {
     const now = await probe(); if (!now || now === 'other') return console.log('TokTok does not run. Start it with: toktok');
-    const p = await link().json('phone'), way = { on: { wifi: 'on, in this Wi-Fi', tailscale: 'on, over Tailscale' }[p.mode], away: 'closed, because this machine is in another network', offline: 'waits for the network', off: 'off' }[p.state];
-    console.log(`TokTok runs at ${base}${now === build() ? '' : ' (an older version: "toktok" starts the new one)'}\nPhone access: ${way}`); for (const d of p.devices) console.log(`  ${d.name}, added ${new Date(d.added).toLocaleDateString()}`); return;
+    const p = await link().json('phone'), way = { on: { wifi: 'on, in this Wi-Fi', tailscale: 'on, from any place over Tailscale' }[p.mode], away: `closed, because this machine is in another network${p.tailscale ? '. To use it from any place: toktok phone' : ''}`, offline: p.mode === 'tailscale' ? 'waits, because Tailscale is off on this computer' : 'waits for the network', off: 'off' }[p.state];
+    console.log(`TokTok runs at ${base}${now === build() ? '' : ' (an older version: "toktok" starts the new one)'}\nPhone access: ${way}`); for (const d of p.devices) console.log(`  ${d.name}, added ${new Date(d.added).toLocaleDateString()}`); if (AWAKE[p.awake]) console.log(AWAKE[p.awake]); return;
   }
   const fresh = await start();
   if (job === 'phone') return phone();
@@ -93,17 +95,17 @@ async function main() {
 }
 
 async function phone() {
-  const t = link(), off = args.includes('off'), mode = off ? 'off' : has('--tailscale') ? 'tailscale' : 'wifi', r = await t.json('phone', { mode, invite: !off }).catch((e) => stop(e.message));
+  const t = link(), off = args.includes('off'), was = await t.json('phone').catch((e) => stop(e.message)), r = await t.json('phone', { mode: off ? 'off' : has('--tailscale') ? 'tailscale' : has('--wifi') ? 'wifi' : 'auto', invite: !off }).catch((e) => stop(e.message)), far = r.mode === 'tailscale';
   if (off) return console.log('Phone access is off.');
   if (!process.stdout.isTTY) return console.log('Phone access is on. The code is private, so TokTok shows it only in a terminal and in Settings.');
   // Two rows of the code fit in one line of text. The colors are fixed, so that it also works in a light terminal.
   const q = r.qr.map((l) => `0000${l}0000`), pad = ['0', '0', '0', '0'].map(() => '0'.repeat(q[0].length)), rows = [...pad, ...q, ...pad]; if (rows.length % 2) rows.push(pad[0]);
   for (let y = 0; y < rows.length; y += 2) console.log(`\x1b[30;107m${[...rows[y]].map((c, x) => [' ', '▄', '▀', '█'][+c * 2 + +rows[y + 1][x]]).join('')}\x1b[0m`);
-  console.log(`\n1. ${mode === 'wifi' ? 'Connect your phone to the same Wi-Fi as this computer.' : 'Turn on Tailscale on your phone.'}\n2. Point its camera at the code, and tap the link.\n\nThe code is for one phone and works for 10 minutes. It can type into your terminals, so do not share it.${r.firewall ? '\nThe firewall of this Mac is on. If macOS asks about "node", allow it.' : ''}\nWaiting for your phone...`);
+  console.log(`\n1. ${!far ? 'Connect your phone to the same Wi-Fi as this computer.' : r.tailPhone === 'none' ? 'Install the Tailscale app on your phone, and sign in with the account of this computer.' : 'Open the Tailscale app on your phone, and turn it on.'}\n2. Point its camera at the code, and tap the link.\n\nThe code is for one phone and works for 10 minutes. It can type into your terminals, so do not share it.${r.firewall ? '\nThe firewall of this Mac is on. If macOS asks about "node", allow it.' : ''}${was.devices.length && was.mode !== r.mode ? '\nTokTok has a new address now. Phones that you added before must scan a new code too.' : ''}${!far && r.tailscale ? '\nTo use TokTok from any place, install Tailscale on your phone, and run: toktok phone --tailscale' : ''}\nWaiting for your phone...`);
   for (let i = 0; i < 400; i++) {
-    await wait(1500); const d = (await t.json('phone').catch(() => ({}))).devices?.find((x) => x.id === r.invite);
-    if (d) return console.log(`${d.name} is connected. Tip: in the browser of the phone, tap Share, then "Add to Home Screen".`);
-    if (i === 20) console.log('Nothing yet. Check that both use the same Wi-Fi, not a guest network, and that no VPN runs on the phone.');
+    await wait(1500); const p = await t.json('phone').catch(() => ({})), d = p.devices?.find((x) => x.id === r.invite);
+    if (d) return console.log(`${d.name} is connected. Tip: in the browser of the phone, tap Share, then "Add to Home Screen".${far ? '\nIt works from any place while Tailscale is on, on both.' : ''}${AWAKE[p.awake] ? `\n${AWAKE[p.awake]}` : ''}`);
+    if (i === 20) console.log(!far ? 'Nothing yet. Check that both use the same Wi-Fi, not a guest network, and that no VPN runs on the phone.' : `Nothing yet. ${p.tailHelp || 'TokTok does not answer.'}`);
   }
   console.log('The code has ended. Run "toktok phone" again for a new one.');
 }

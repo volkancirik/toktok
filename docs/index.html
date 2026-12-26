@@ -71,11 +71,11 @@
   <section class="in">
     <h2>Use it on your phone</h2>
     <ol class="row three">
-      <li><h3>Use the same Wi-Fi</h3><p>Connect your phone to the same Wi-Fi as your computer.</p></li>
+      <li><h3>Turn on Tailscale</h3><p>Install <a href="https://tailscale.com">Tailscale</a> on your computer and on your phone, with the same account.</p></li>
       <li><h3>Run one command</h3><p>Run <code class="w">toktok phone</code>. A code appears in the terminal.</p></li>
-      <li><h3>Scan the code</h3><p>Point the camera at the code and tap the link. You do not install an app.</p></li>
+      <li><h3>Scan the code</h3><p>Point the camera at the code and tap the link. Now you can see and answer your agents from any place.</p></li>
     </ol>
-    <p class="note"><b>Use only a Wi-Fi that you trust.</b> This connection is not encrypted. TokTok closes it when your computer joins a different network. For an encrypted connection from any place, use Tailscale: <code class="w">toktok phone --tailscale</code></p>
+    <p class="note"><b>No Tailscale?</b> Then <code class="w">toktok phone</code> uses your Wi-Fi. Use only a Wi-Fi that you trust, because this connection is not encrypted. TokTok closes it when your computer joins a different network.</p>
   </section>
 
   <section class="in">
@@ -112,7 +112,7 @@
 
   <section class="in">
     <h2>Start now</h2>
-    <p style="margin:14px 0 22px;color:var(--soft);max-width:46em">You need Node 22.13 or newer, and iTerm2 on a Mac, or tmux on a Mac or on Linux. To try TokTok without an agent, run <code class="w">toktok --demo</code></p>
+    <p style="margin:14px 0 22px;color:var(--soft);max-width:46em">You need git, Node 22.13 or newer, and iTerm2 on a Mac, or tmux on a Mac or on Linux. To try TokTok without an agent, run <code class="w">toktok --demo</code></p>
     <div style="max-width:560px"><div class="cmd"><code>npm install -g github:volkancirik/toktok</code><button type="button">Copy</button></div><div class="cmd"><code>toktok</code><button type="button">Copy</button></div></div>
     <p style="margin-top:22px"><a href="https://github.com/volkancirik/toktok#readme">Read the instructions on GitHub</a></p>
   </section>
