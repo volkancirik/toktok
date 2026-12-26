@@ -1,6 +1,6 @@
 // Antigravity CLI (agy): ~/.gemini/antigravity-cli/brain/<session>/.system_generated/logs/transcript_full.jsonl
 // Each process keeps files with the session id in their name open. That tells which session belongs to which terminal.
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';

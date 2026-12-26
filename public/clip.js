@@ -48,7 +48,7 @@ function editScene(s) {
   };
 }
 
-function command(cmd, open) {
+function command(cmd) {
   const t = cmd.length > 420 ? cmd.slice(0, 420) + '…' : cmd, gap = `${Math.max(3, Math.min(26, 900 / t.length))}ms`;
   return { node: el(`div.cmd${t.length <= 34 ? '' : t.length <= 130 ? '.m' : '.s'}`, {}, chars(t, gap)), ms: t.length * parseFloat(gap) };
 }

@@ -21,7 +21,18 @@ npm test
 node bin/toktok.js --demo
 ```
 
-TokTok uses no packages. Please keep it that way.
+TokTok uses no packages when it runs. Please keep it that way. Only the linter is a package, and users do not get it.
+
+Send your change as a pull request. Nobody can push to `main` directly. GitHub runs these checks, and you can run them first:
+
+| Command | What it checks |
+| --- | --- |
+| `npm install && npm run lint` | unknown names, unused code |
+| `npm test` | the rules of TokTok, with a real tmux |
+| `npm run test:package` | installs TokTok in a new folder, and runs the command |
+| `npm run test:page` | uses the page in Chrome, as a computer and as a phone |
+
+GitHub also looks for keys and private text in all commits, and for unsafe code (CodeQL).
 
 | Folder | What is in it |
 | --- | --- |
@@ -29,6 +40,7 @@ TokTok uses no packages. Please keep it that way.
 | `src/` | finds the agents, reads their logs and screens, types the answers |
 | `public/` | the page |
 | `test/` | the tests |
+| `ci/` | the checks that need an installed package or a browser |
 
 ## Add an agent
 
