@@ -2,9 +2,9 @@
 
 **One feed for all your coding agents. The agent that needs you comes first.**
 
-[![TokTok on a phone, next to four real coding agents](docs/toktok.gif)](https://volkancirik.github.io/toktok/)
+[![TokTok on a phone, next to four real coding agents](docs/toktok.gif)](https://volkancirik.com/toktok/)
 
-[Watch the video](https://volkancirik.github.io/toktok/) (52 seconds)
+[Watch the video](https://volkancirik.com/toktok/) (52 seconds)
 
 You run many coding agents at the same time. One waits for your approval. One failed. One is done. TokTok shows you which one, and you answer with one tap. Your answer goes into the real terminal.
 
