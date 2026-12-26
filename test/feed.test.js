@@ -1,0 +1,83 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { classify, endsWithQuestion, facts, isSnoozed, rank, why } from '../src/feed.js';
+import { clean, DEFAULTS } from '../src/config.js';
+import { edit, finishRun, loss, run, tests, unfold } from '../src/facts.js';
+import { kindOf } from '../src/kinds.js';
+import { Tail } from '../src/logs/tail.js';
+import { qr } from '../src/qr.js';
+
+const cfg = DEFAULTS, MIN = 60000, now = 1e12;
+const say = (text, t = now) => ({ kind: 'say', text, t }), base = { steps: [say('Done.', now - MIN)], since: now - MIN };
+
+test('states', () => {
+  const g = (a) => { const r = classify({ ...base, ...a }, cfg, now); return `${r.group}/${r.state}`; };
+  assert.equal(g({ menu: { kind: 'question' }, busy: true }), 'waiting/question');
+  assert.equal(g({ menu: { kind: 'approval' } }), 'waiting/approval');
+  assert.equal(g({ error: 'Limit reached' }), 'trouble/error');
+  assert.equal(g({ busy: true }), 'working/working');
+  assert.equal(g({ busy: true, steps: [say('x', now - 20 * MIN)] }), 'trouble/stuck');
+  assert.equal(g({ busy: true, steps: [{ kind: 'run', open: true, t: now - 20 * MIN }] }), 'working/working', 'a long command is not stuck');
+  assert.equal(g({}), 'done/done');
+  assert.equal(g({ seenAt: now }), 'idle/idle');
+  assert.equal(g({ seenAt: now, steps: [say('Do you want A or B?')] }), 'waiting/asks', 'a question stays on top after you saw it');
+});
+test('order: longest wait first, then trouble, new results, work, idle', () => {
+  const a = (key, group, since) => ({ key, group, since, steps: [] });
+  const all = [a('idle', 'idle', 1), a('work', 'working', 1), a('done-old', 'done', 1), a('done-new', 'done', 9), a('bad', 'trouble', 5), a('wait-new', 'waiting', 8), a('wait-old', 'waiting', 2)];
+  assert.deepEqual(rank(all, cfg).map((x) => x.key), ['wait-old', 'wait-new', 'bad', 'done-new', 'done-old', 'work', 'idle']);
+  assert.equal(rank(all, clean({ order: ['working', 'waiting', 'trouble', 'done', 'idle'], waitingFirst: 'newest' })).slice(0, 2).map((x) => x.key).join(), 'work,wait-new');
+});
+test('snooze ends early only for a new wait', () => {
+  const z = { at: now - 5 * MIN, until: now + 25 * MIN };
+  assert.equal(isSnoozed({ group: 'done', since: now }, z, cfg, now), true);
+  assert.equal(isSnoozed({ group: 'waiting', since: now - 9 * MIN }, z, cfg, now), true);
+  assert.equal(isSnoozed({ group: 'waiting', since: now - MIN }, z, cfg, now), false);
+  assert.equal(isSnoozed({ group: 'done', since: now }, z, cfg, now + 30 * MIN), false);
+});
+test('a question at the end of a message', () => {
+  assert.equal(endsWithQuestion('All done.\n\n**Do you want A, B or C?**'), true);
+  assert.equal(endsWithQuestion('Why? Because it was old.\n\nI removed it.\n\nAll tests pass.'), false);
+});
+test('reasons and facts', () => {
+  assert.equal(why({ state: 'approval', since: now - 4 * MIN, steps: [] }, now), 'Waits for approval, 4 min');
+  assert.equal(facts([{ kind: 'user' }, { kind: 'edit', file: 'a' }, { kind: 'edit', file: 'a' }, { kind: 'edit', file: 'b' }, { kind: 'run', tests: { pass: 14, fail: 0 } }]), 'Edited 2 files, 14 tests pass');
+});
+test('test counts of common runners', () => {
+  assert.deepEqual(tests('ℹ tests 200\nℹ pass 198\nℹ fail 2'), { pass: 198, fail: 2 });
+  assert.deepEqual(tests('# pass 3\n# fail 0'), { pass: 3, fail: 0 });
+  assert.deepEqual(tests('==== 2 failed, 14 passed in 0.31s ===='), { pass: 14, fail: 2 });
+  assert.deepEqual(tests('Tests:       1 failed, 15 passed, 16 total'), { pass: 15, fail: 1 });
+  assert.deepEqual(tests('test result: ok. 9 passed; 0 failed; 0 ignored'), { pass: 9, fail: 0 });
+  assert.deepEqual(tests('Ran 12 tests in 0.1s\n\nFAILED (failures=2, errors=1)'), { pass: 9, fail: 3 });
+  assert.equal(tests('I pass 3 files to the compiler'), null);
+});
+test('what rm would delete: only plain commands inside the folder', () => {
+  const d = mkdtempSync(path.join(os.tmpdir(), 'toktok-')); mkdirSync(path.join(d, 'x')); writeFileSync(path.join(d, 'x/a.ts'), 'a\nb\n'); writeFileSync(path.join(d, 'x/b.ts'), 'a\n');
+  assert.deepEqual([loss('rm -r x/', d).count, loss('rm -r x/', d).lines], [2, 3]);
+  for (const c of ['rm -r ..', 'rm -r /', 'rm -r .', 'rm -r $X', 'rm -r x; ls', 'ls x', 'rm -r ~', 'rm -r nothing']) assert.equal(loss(c, d), null, c);
+});
+test('a file written through the shell is an edit', () => {
+  const s = finishRun(run("cat > a.js <<'EOF'\none\ntwo\nEOF\nnode --test"), '# pass 1\n# fail 0', 0), [e, r] = unfold(s);
+  assert.deepEqual([e.kind, e.file, e.plus, r.cmd, r.tests.pass], ['edit', 'a.js', 2, 'node --test', 1]);
+  assert.equal(edit('a', 'x\ny\nz', 'x\nQ\nz').plus, 1);
+});
+test('which process is an agent', () => {
+  assert.equal(kindOf('claude --chrome'), 'claude'); assert.equal(kindOf('node /opt/x/bin/gemini'), 'gemini'); assert.equal(kindOf('/Users/x/.local/bin/cursor-agent --use-system-ca /x/index.js'), 'cursor');
+  assert.equal(kindOf('opencode --prompt please run this'), 'opencode', 'words of the first message must not hide the agent'); assert.equal(kindOf('opencode serve'), null); assert.equal(kindOf('codex exec hi'), null);
+  assert.equal(kindOf('vim claude'), null); assert.equal(kindOf('-zsh'), null);
+});
+test('the log reader takes the end of a large file, then only new lines', () => {
+  const f = path.join(mkdtempSync(path.join(os.tmpdir(), 'toktok-')), 'log.jsonl'); writeFileSync(f, Array.from({ length: 50000 }, (_, n) => JSON.stringify({ n, pad: 'x'.repeat(60) })).join('\n') + '\n');
+  const t = new Tail(f, { chunk: 50000 }), first = t.read();
+  assert.equal(first.at(-1).n, 49999); assert.ok(first.length < 2000); assert.deepEqual(t.read(), []);
+  appendFileSync(f, '{"n":1,"s":"é'); assert.deepEqual(t.read(), []); appendFileSync(f, '"}\n{"n":2}\n'); assert.deepEqual(t.read(), [{ n: 1, s: 'é' }, { n: 2 }]);
+});
+test('settings: bad values fall back to the default', () => {
+  const c = clean({ order: ['waiting'], buttons: { heart: 'explode' }, stuckMinutes: -1, port: 'x', hideFolders: ['~/a', ' '], sound: false, evil: 1 });
+  assert.deepEqual([c.order, c.buttons, c.stuckMinutes, c.port, c.hideFolders, c.sound, c.evil], [DEFAULTS.order, DEFAULTS.buttons, 10, 4747, ['~/a'], false, undefined]);
+});
+test('QR code has the right size', () => { assert.equal(qr('http://100.101.102.103:4747/?k=' + 'a'.repeat(48)).length, 37); });

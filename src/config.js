@@ -1,0 +1,71 @@
+// Settings live in ~/.toktok/config.json. Unknown keys are dropped, missing keys take the default.
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import os from 'node:os';
+import path from 'node:path';
+
+export const DIR = process.env.TOKTOK_HOME || path.join(os.homedir(), '.toktok');
+export const ACTIONS = ['thumbs', 'continue', 'chat', 'snooze', 'pin', 'share', 'terminal', 'openTab', 'project', 'none'];
+export const GROUPS = ['waiting', 'trouble', 'done', 'working', 'idle'];
+
+export const DEFAULTS = {
+  buttons: { heart: 'thumbs', doubleTap: 'thumbs', comment: 'chat', save: 'snooze', share: 'share', picture: 'project' },
+  thumbsText: '👍',
+  continueText: 'Looks good, continue.',
+  order: GROUPS,
+  waitingFirst: 'oldest',      // oldest | newest
+  stuckMinutes: 10,
+  snoozeMinutes: 30,
+  snoozeWakes: true,           // a snoozed agent comes back early when it needs you
+  questionsInText: true,       // a last message that ends with a question counts as waiting
+  banner: true,
+  why: true,
+  caughtUp: true,
+  sound: true,
+  onlyFolders: [],             // show only agents in these folders
+  hideFolders: [],             // never show agents in these folders
+  phone: false,
+  unsetEnv: [],                // environment names to remove when TokTok starts an agent
+  port: 4747,
+};
+
+const okay = {
+  buttons: (v) => v && typeof v === 'object' && Object.values(v).every((a) => ACTIONS.includes(a)),
+  order: (v) => Array.isArray(v) && v.length === GROUPS.length && GROUPS.every((g) => v.includes(g)),
+  waitingFirst: (v) => v === 'oldest' || v === 'newest',
+};
+const list = (v) => Array.isArray(v) && v.every((x) => typeof x === 'string' && x.length < 500);
+
+export function clean(input = {}) {
+  const out = structuredClone(DEFAULTS);
+  for (const [k, d] of Object.entries(DEFAULTS)) {
+    const v = input[k];
+    if (v === undefined) continue;
+    if (okay[k]) { if (okay[k](v)) out[k] = k === 'buttons' ? { ...d, ...Object.fromEntries(Object.entries(v).filter(([n]) => n in d)) } : v; }
+    else if (Array.isArray(d)) { if (list(v)) out[k] = v.map((x) => x.trim()).filter(Boolean); }
+    else if (typeof d === 'number') { if (Number.isFinite(v) && v > 0) out[k] = Math.round(v); }
+    else if (typeof v === typeof d) out[k] = typeof v === 'string' ? v.slice(0, 500) : v;
+  }
+  return out;
+}
+
+const file = (n) => path.join(DIR, n);
+const read = (n) => { try { return JSON.parse(readFileSync(file(n), 'utf8')); } catch { return {}; } };
+function write(n, data) {
+  mkdirSync(DIR, { recursive: true, mode: 0o700 });
+  const tmp = file(`${n}.${process.pid}.tmp`);
+  writeFileSync(tmp, typeof data === 'string' ? data : JSON.stringify(data, null, 2), { mode: 0o600 });
+  renameSync(tmp, file(n));
+}
+
+export const loadConfig = () => clean(read('config.json'));
+export const saveConfig = (c) => { const x = clean(c); write('config.json', x); return x; };
+export const loadState = () => ({ seen: {}, snoozed: {}, pins: [], hearts: {}, ...read('state.json') });
+export const saveState = (s) => write('state.json', s);
+
+export function token() {
+  try { const t = readFileSync(file('token'), 'utf8').trim(); if (/^[0-9a-f]{48}$/.test(t)) return t; } catch { /* first start */ }
+  const t = randomBytes(24).toString('hex');
+  write('token', t);
+  return t;
+}

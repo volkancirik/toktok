@@ -1,0 +1,40 @@
+// Which terminal programs count as agents, and how to read their logs.
+import path from 'node:path';
+import ClaudeLog from './logs/claude.js';
+import CodexLog from './logs/codex.js';
+import OpenCodeLog from './logs/opencode.js';
+import CursorLog from './logs/cursor.js';
+import GeminiLog from './logs/gemini.js';
+import GrokLog from './logs/grok.js';
+
+export const KINDS = {
+  claude: { label: 'claude-code', logo: 'claude-color', bin: 'claude', Log: ClaudeLog, match: (b, c) => b === 'claude' || /@anthropic-ai\/claude-code|\/claude\/versions\//.test(c) },
+  codex: { label: 'codex', logo: 'codex-color', bin: 'codex', Log: CodexLog, match: (b, c) => b === 'codex' && !/^\S+\s+(app-server|exec|e|mcp|mcp-server|login|exec-server|review)\b/.test(c) },
+  cursor: { label: 'cursor', logo: 'cursor', bin: 'cursor-agent', Log: CursorLog, match: (b, c) => b === 'cursor-agent' || /\/cursor-agent\/versions\//.test(c) },
+  opencode: { label: 'opencode', logo: 'opencode', bin: 'opencode', Log: OpenCodeLog, match: (b, c) => /^\.?opencode$/.test(b) && !/^\S+\s+(serve|web|run|acp)\b/.test(c) },
+  gemini: { label: 'gemini', logo: 'gemini-color', bin: 'gemini', Log: GeminiLog, match: (b, c) => b === 'gemini' || /\/(bin\/gemini|gemini-cli\/)/.test(c) },
+  grok: { label: 'grok', logo: 'grok', bin: 'grok', Log: GrokLog, match: (b, c) => b === 'grok' || b === 'agent-host' || /\/\.grok\/bin\//.test(c) },
+  // These have no log reader yet. TokTok reads their screen, so answers, comments and the terminal view work.
+  copilot: { label: 'copilot', logo: 'githubcopilot', bin: 'copilot', match: (b) => b === 'copilot' },
+  goose: { label: 'goose', logo: 'goose', bin: 'goose', match: (b) => b === 'goose' },
+  amp: { label: 'amp', logo: 'amp-color', bin: 'amp', match: (b, c) => b === 'amp' || /\/bin\/amp\b/.test(c) },
+  qwen: { label: 'qwen-code', logo: 'qwen-color', bin: 'qwen', match: (b, c) => b === 'qwen' || /\/bin\/qwen\b/.test(c) },
+  aider: { label: 'aider', logo: null, bin: 'aider', match: (b, c) => b === 'aider' || /\/bin\/aider\b/.test(c) },
+  droid: { label: 'droid', logo: null, bin: 'droid', match: (b) => b === 'droid' },
+  crush: { label: 'crush', logo: null, bin: 'crush', match: (b) => b === 'crush' },
+};
+
+export function kindOf(command) {
+  const first = command.trim().split(/\s+/)[0], base = path.basename(first).replace(/^-/, '');
+  const probe = /^(node|bun|deno|python[\d.]*|uv)$/i.test(base) ? path.basename(command.trim().split(/\s+/)[1] || '').replace(/\.(js|mjs|cjs|py)$/, '') : base;
+  if (/^(z|ba|fi)?sh$|^(vim|nvim|less|tail|grep|ssh|git)$/.test(base)) return null;
+  for (const [k, v] of Object.entries(KINDS)) if (v.match(probe, command)) return k;
+  return null;
+}
+
+// The company that made the model, for the spinning disc.
+export function makerOf(model, kind) {
+  const m = String(model || '').toLowerCase();
+  const hit = [[/claude|opus|sonnet|haiku|fable/, 'claude-color'], [/gpt|codex|^o\d/, 'openai'], [/gemini|gemma/, 'gemini-color'], [/qwen/, 'qwen-color'], [/kimi/, 'kimi-color'], [/deepseek/, 'deepseek-color'], [/grok/, 'grok'], [/glm/, 'zhipu-color'], [/llama|muse/, 'meta-color'], [/mistral|codestral|devstral/, 'mistral-color'], [/minimax/, 'minimax-color'], [/nemotron/, 'nvidia-color']].find(([re]) => re.test(m));
+  return hit ? hit[1] : KINDS[kind]?.logo || null;
+}

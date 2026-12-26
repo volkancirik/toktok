@@ -1,0 +1,58 @@
+// Small helpers: elements, icons, text.
+export const $ = (id) => document.getElementById(id);
+export function el(tag, props = {}, ...kids) {
+  const [name, ...cls] = tag.split('.'), e = document.createElement(name || 'div');
+  if (cls.length) e.className = cls.join(' ');
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k === 'style') for (const [n, x] of Object.entries(v)) n.startsWith('--') ? e.style.setProperty(n, x) : (e.style[n] = x);
+    else if (k in e && k !== 'list') e[k] = v; else e.setAttribute(k, v === true ? '' : v);
+  }
+  e.append(...kids.flat(9).filter((x) => x !== null && x !== undefined && x !== false));
+  return e;
+}
+const P = {
+  heart: ['M12 20.5S3.500 15.600 3.500 9.400A4.700 4.700 0 0 1 12 6.700a4.700 4.700 0 0 1 8.500 2.700c0 6.200-8.500 11.100-8.500 11.100z', 1],
+  chat: ['M12 3.500c-5 0-9 3.300-9 7.500 0 2.500 1.500 4.700 3.700 6l-.5 3.600 4-2.200c.6.1 1.200.1 1.800.1 5 0 9-3.300 9-7.500s-4-7.500-9-7.500z', 1],
+  save: ['M6 3.500h12v17l-6-4.400-6 4.400z', 1], share: ['M13.500 5l7.500 6.800-7.500 6.800v-4C8 14.600 5 16 3 19c.4-6 4-9.600 10.500-10z', 1],
+  home: ['M4 11l8-7 8 7v9h-5.500v-6h-5v6H4z', 1], grid: ['M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z'], box: ['M4 5h16v12h-5l-3 3-3-3H4z'], me: ['M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20.500c0-4 3.600-6.500 8-6.500s8 2.500 8 6.500'],
+  find: ['M11 17.500a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM16 16l4.500 4.500'], x: ['M6 6l12 12M18 6L6 18'], up: ['M12 19V5M6 11l6-6 6 6'], wide: ['M3 9V4h5M21 15v5h-5M3 4l7 7M21 20l-7-7'], term: ['M4 5h16v14H4zM7.500 9.500l3 2.500-3 2.500M12.500 15h4'], copy: ['M8 8h11v12H8zM5 16V4h11'], pin: ['M12 21v-6M7 15h10l-2-4V4H9v7z'], check: ['M5 12.500l4.500 4.500L19 7.500'], pause: ['M8 5h3v14H8zM13 5h3v14h-3z', 1], play: ['M8 5l11 7-11 7z', 1],
+};
+export function icon(name, size = 24) {
+  const [d, solid] = P[name], s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  for (const [k, v] of Object.entries({ width: size, height: size, viewBox: '0 0 24 24', fill: solid ? 'currentColor' : 'none', stroke: solid ? 'none' : 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': true })) s.setAttribute(k, v);
+  p.setAttribute('d', d); s.append(p); return s;
+}
+export function svg(w, h, kids, cls = '') {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('width', w); s.setAttribute('height', h); s.setAttribute('viewBox', `0 0 ${w} ${h}`); if (cls) s.setAttribute('class', cls);
+  for (const [tag, a, text] of kids) { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(a)) k === 'style' ? (e.style.cssText = v) : e.setAttribute(k, v); if (text !== undefined) e.textContent = text; s.append(e); }
+  return s;
+}
+export const avatar = (logo, label) => el('div.av', {}, logo ? el('img', { src: `/logos/${logo}.svg`, alt: label || '' }) : (label || '?')[0].toUpperCase());
+
+// Plain words for the clip: no markdown signs.
+export const words = (t) => t.replace(/```[\s\S]*?```/g, '').replace(/^#{1,6}\s+/gm, '').replace(/^\s*[-*]\s+/gm, '• ').replace(/\*\*|__|`/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/^\s*\|.*\|\s*$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
+
+// A little markdown for the chat. Text only ever goes in as text, never as HTML.
+export function markdown(t) {
+  const out = [];
+  t = t.replace(/\[([^\]\n]+)\]\([^)\n]+\)/g, '$1');
+  t.split(/```\w*\n?/).forEach((part, i) => {
+    if (i % 2) { out.push(el('pre', {}, part.replace(/\n$/, ''))); return; }
+    for (const para of part.split(/\n\s*\n/)) {
+      if (!para.trim()) continue;
+      const p = el('p');
+      para.replace(/^#{1,6}\s+/gm, '').trim().split('\n').forEach((l, j) => {
+        if (j) p.append(el('br'));
+        for (const bit of l.replace(/^\s*[-*]\s+/, '• ').split(/(\*\*[^*]+\*\*|`[^`]+`)/)) p.append(/^\*\*.+\*\*$/.test(bit) ? el('b', {}, bit.slice(2, -2)) : /^`.+`$/.test(bit) ? el('code', {}, bit.slice(1, -1)) : bit);
+      });
+      out.push(p);
+    }
+  });
+  return out;
+}
+export const count = (n, w) => `${n.toLocaleString('en-US')} ${w}${n === 1 ? '' : 's'}`;
+export const short = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
+export const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'now' : m < 60 ? `${m} min` : m < 2880 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} days`; };

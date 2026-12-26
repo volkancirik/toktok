@@ -1,0 +1,237 @@
+// Finds the open agents, reads them, and types into them.
+import { execFile } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { randomBytes } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { DIR } from './config.js';
+import iterm from './terminals/iterm.js';
+import tmux from './terminals/tmux.js';
+import { KINDS, kindOf, makerOf } from './kinds.js';
+import { KEY, looksBusy, parseMenu } from './screen.js';
+import { classify, facts, isSnoozed, rank, why } from './feed.js';
+import { cut, loss, picture, unfold } from './facts.js';
+
+const sh = (cmd, args, timeout = 6000) => new Promise((res) => execFile(cmd, args, { timeout, maxBuffer: 32e6, env: { ...process.env, LC_ALL: 'en_US.UTF-8' } }, (e, out) => res(out || '')));
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const inside = (dir, list) => list.some((d) => { const x = d.replace(/^~(?=\/|$)/, process.env.HOME).replace(/\/+$/, ''); return dir === x || dir.startsWith(x + '/'); });
+export class Refused extends Error { constructor(message, code) { super(message); this.code = code; } }
+
+export class Collector extends EventEmitter {
+  constructor({ getConfig, state, save, terminals = [iterm, tmux] }) {
+    super();
+    Object.assign(this, { getConfig, state, save, all: terminals, terminals: null, agents: new Map(), procs: new Map(), errors: {} });
+  }
+
+  async #processes() {
+    const out = await sh('/bin/ps', ['-axo', 'pid=,ppid=,tty=,lstart=,command=']), rows = [];
+    for (const l of out.split('\n')) {
+      const m = l.match(/^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4}|\w{3}\s+\d+\s+\w{3}\s+[\d:]+\s+\d{4})\s+(.*)$/);
+      if (!m || m[3].startsWith('?')) continue;
+      const kind = kindOf(m[5]);
+      if (kind) rows.push({ pid: +m[1], ppid: +m[2], tty: m[3].startsWith('/dev/') ? m[3] : `/dev/${m[3]}`, started: Date.parse(m[4]), kind });
+    }
+    const pids = new Set(rows.map((r) => r.pid)), byTty = new Map();
+    for (const r of rows) if (!pids.has(r.ppid) && !byTty.has(r.tty)) byTty.set(r.tty, r);
+    return byTty;
+  }
+
+  // Working folder and the log files that a process holds open.
+  async #files(pids) {
+    const out = pids.length ? await sh('lsof', ['-a', '-p', pids.join(','), '-Ffn']) : '', found = new Map();
+    let p, fd;
+    for (const l of out.split('\n')) {
+      if (l[0] === 'p') found.set((p = +l.slice(1)), { cwd: null, exe: null, files: [] });
+      else if (l[0] === 'f') fd = l.slice(1);
+      else if (l[0] === 'n' && p) { if (fd === 'cwd') found.get(p).cwd = l.slice(1); else if (fd === 'txt') found.get(p).exe ??= l.slice(1); else if (/\/\.(codex\/sessions|cursor\/chats)\//.test(l)) found.get(p).files.push(l.slice(1)); }
+    }
+    return found;
+  }
+
+  async poll() {
+    if (!this.terminals) { this.terminals = []; for (const t of this.all) if (await t.available()) this.terminals.push(t); }
+    const now = Date.now(), cfg = this.getConfig(), byTty = await this.#processes();
+    const need = [...byTty.values()].filter((r) => { const k = this.procs.get(r.pid); return !k || (!k.files.length && ['codex', 'cursor'].includes(r.kind) && now - k.at > 2500) || now - k.at > 20000; }).map((r) => r.pid);
+    for (const [pid, f] of await this.#files(need)) this.procs.set(pid, { ...f, at: now });
+    const lists = await Promise.all(this.terminals.map((t) => t.list([...byTty.keys()]).then((l) => { this.errors[t.name] = null; return l.map((s) => ({ ...s, terminal: t })); }, (e) => { this.errors[t.name] = e.message; return null; })));
+    if (lists.every((l) => l === null)) return this.snapshot;
+    const alive = new Set();
+    for (const tab of lists.flat().filter(Boolean)) {
+      const p = byTty.get(tab.tty), more = p && this.procs.get(p.pid);
+      if (!more?.cwd) continue;
+      if (cfg.onlyFolders.length && !inside(more.cwd, cfg.onlyFolders)) continue;
+      if (inside(more.cwd, cfg.hideFolders)) continue;
+      // The command `cursor-agent` can start Grok Build. The program file tells which one runs.
+      if (p.kind === 'cursor' && /\/\.grok\//.test(more.exe || '')) p.kind = 'grok';
+      const key = `${p.kind}-${p.pid}`;
+      alive.add(key);
+      let a = this.agents.get(key);
+      if (!a) { const K = KINDS[p.kind]; a = { key, kind: p.kind, proc: { ...p, ...more }, steps: [], changedAt: null }; a.log = K.Log ? new K.Log(a.proc) : null; this.agents.set(key, a); }
+      Object.assign(a.proc, more, { tabName: tab.name });
+      this.#read(a, tab, cfg, now);
+    }
+    for (const k of this.agents.keys()) if (!alive.has(k)) this.agents.delete(k);
+    for (const pid of this.procs.keys()) if (![...byTty.values()].some((r) => r.pid === pid)) this.procs.delete(pid);
+    return this.publish();
+  }
+
+  #read(a, tab, cfg, now) {
+    let r = {};
+    try { r = a.log?.refresh() || {}; a.logError = null; } catch (e) { a.logError = e.message; r = a.last || {}; }
+    a.last = r;
+    a.tab = tab;
+    a.menu = parseMenu(tab.screen);
+    a.menu = complete(a.menu, r.steps);
+    a.steps = r.steps?.length ? r.steps.flatMap(unfold) : a.log ? [] : screenSteps(tab.screen);
+    a.busy = r.busy ?? (looksBusy(tab.screen) || (!a.log && tab.processing === true));
+    if (a.menu) a.busy = false;
+    a.waiting = r.waiting && !a.menu ? r.waiting : null;
+    a.error = r.error || null;
+    a.id = r.id; a.model = r.model; a.tokens = r.tokens;
+    a.title = r.title || tab.name.replace(/^[^\w~/"'(]+/, '').replace(/ \([\w.-]+\)$/, '');
+    // Agents without a clock in their log: note when the state changed.
+    const mark = `${a.menu?.sig || ''}|${a.busy}|${a.steps.length}`;
+    if (mark !== a.mark) { a.changedAt = a.mark === undefined ? (a.steps.findLast((s) => s.t)?.t ?? a.proc.started) : now; a.mark = mark; }
+    a.since0 = a.menu && a.sigSeen === a.menu.sig ? a.menuSince : a.menu ? (a.menuSince = r.since && r.waiting ? r.since : a.changedAt) : r.since;
+    a.sigSeen = a.menu?.sig;
+    a.seenAt = this.state.seen[this.#name(a)];
+    Object.assign(a, { replies: [] }, classify({ ...a, since: a.since0 ?? a.changedAt }, cfg, now));
+  }
+
+  // The session id survives a restart of TokTok. The process id does not.
+  #name(a) { return a.id || a.key; }
+
+  publish() {
+    const now = Date.now(), cfg = this.getConfig();
+    const shown = rank([...this.agents.values()], cfg);
+    const agents = shown.map((a) => ({ ...this.#view(a, now), snoozed: isSnoozed(a, this.state.snoozed[this.#name(a)], cfg, now) }));
+    this.snapshot = { agents, errors: Object.entries(this.errors).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`) };
+    const stamp = JSON.stringify(this.snapshot, (k, v) => (k === 'why' ? undefined : v)) + agents.map((a) => a.why).join();
+    if (stamp !== this.stamp) { this.stamp = stamp; this.emit('change', this.snapshot); }
+    return this.snapshot;
+  }
+
+  #view(a, now) {
+    const steps = a.steps.slice(-80), lastUser = steps.findLastIndex((s) => s.kind === 'user'), name = this.#name(a);
+    for (const s of steps) if (s.kind === 'run' && !s.open && s.picFile === undefined) s.picFile = picture(s, a.proc.cwd);
+    return {
+      key: a.key, id: a.id, kind: a.kind, label: KINDS[a.kind].label, logo: KINDS[a.kind].logo, maker: makerOf(a.model, a.kind), model: a.model, tokens: a.tokens,
+      title: cut(a.title, 120), cwd: a.proc.cwd, folder: path.basename(a.proc.cwd), group: a.group, state: a.state, since: a.since, why: why(a, now), facts: facts(steps),
+      error: a.error, menu: a.menu && { kind: a.menu.kind, title: a.menu.title, command: a.menu.command, context: a.menu.context, edit: a.menu.edit && { ...a.menu.edit, file: path.relative(a.proc.cwd, path.resolve(a.proc.cwd, a.menu.edit.file)) }, sig: a.menu.sig, options: a.menu.options.map(({ label, note, checked }) => ({ label, note, checked })), loss: loss(a.menu.command, a.proc.cwd) },
+      needsTerminal: Boolean(a.waiting), replies: a.replies || [], pinned: this.state.pins.includes(name), hearts: this.state.hearts[name] || 0,
+      chats: a.steps.filter((s) => s.kind === 'say' || s.kind === 'user').length, turn: lastUser + 1,
+      steps: steps.map((s, i) => ({ ...s, n: a.steps.length - steps.length + i, file: s.file && (path.relative(a.proc.cwd, s.file).startsWith('..') ? path.basename(s.file) : path.relative(a.proc.cwd, path.resolve(a.proc.cwd, s.file))), image: s.image ? true : undefined, pic: s.picFile ? path.relative(a.proc.cwd, s.picFile) : undefined, picFile: undefined, full: undefined })),
+      cols: a.tab.cols, rows: a.tab.rows, terminal: a.tab.terminal.label, logError: a.logError,
+    };
+  }
+
+  get(key) { const a = this.agents.get(key); if (!a) throw new Refused('This agent is closed.', 'closed'); return a; }
+
+  // Reads the screen again right now. Nothing may be typed on old knowledge.
+  async #fresh(a) {
+    const tab = (await a.tab.terminal.list([a.proc.tty])).find((s) => s.id === a.tab.id);
+    const p = (await this.#processes()).get(a.proc.tty);
+    if (!tab || p?.pid !== a.proc.pid) throw new Refused('This agent is closed.', 'closed');
+    a.tab = { ...tab, terminal: a.tab.terminal };
+    return parseMenu(tab.screen);
+  }
+
+  // Shows the new state of one agent at once. The next full round can be a second away.
+  #show(a) { if (this.agents.get(a.key) !== a) return; this.#read(a, { ...a.tab, tty: a.proc.tty }, this.getConfig(), Date.now()); this.publish(); }
+
+  async screen(key) { const a = this.get(key); await this.#fresh(a); return { screen: a.tab.screen, cols: a.tab.cols, rows: a.tab.rows }; }
+
+  // One write at a time per agent, so two quick taps cannot mix their keys.
+  #queue(a, job) { const run = (a.lock || Promise.resolve()).then(job, job); a.lock = run.catch(() => {}); return run; }
+
+  answer(key, sig, index) {
+    const a = this.get(key);
+    return this.#queue(a, async () => {
+      const menu = await this.#fresh(a);
+      if (!menu) throw new Refused('The menu is gone. Someone answered it already.', 'gone');
+      if (menu.sig !== sig || !menu.options[index]) throw new Refused('The menu changed. Read it again before you answer.', 'changed');
+      for (const k of menu.options[index].keys) { await a.tab.terminal.write(a.tab.id, k); await wait(70); }
+      for (let i = 0; i < 12; i++) { await wait(200); if ((await this.#fresh(a))?.sig !== sig) { this.#show(a); return { ok: true, label: menu.options[index].label }; } }
+      if (menu.options[index].checked !== undefined) return { ok: true, label: menu.options[index].label };
+      throw new Refused('The agent did not react to this answer. Open the terminal to check.', 'stuck');
+    });
+  }
+
+  say(key, text) {
+    const a = this.get(key);
+    // Only text and line breaks. Control characters could press keys.
+    const t = String(text).replace(/\r\n?/g, '\n').replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, ' ').trim().slice(0, 20000);
+    if (!t) throw new Refused('The message is empty.', 'empty');
+    return this.#queue(a, async () => {
+      if (await this.#fresh(a)) throw new Refused('A menu is open. Answer it first, because typed text could pick a choice.', 'menu');
+      await a.tab.terminal.write(a.tab.id, t.includes('\n') ? `\x1b[200~${t}\x1b[201~` : t);
+      await wait(Math.min(1200, 250 + t.length / 4));
+      if (await this.#fresh(a)) throw new Refused('A menu opened while TokTok typed. The text was not sent. Open the terminal to check.', 'menu');
+      await a.tab.terminal.write(a.tab.id, KEY.enter);
+      wait(400).then(() => this.#fresh(a)).then(() => this.#show(a)).catch(() => {});
+      return { ok: true };
+    });
+  }
+
+  // Raw keys, only from the terminal view, where you see the real screen.
+  key(key, name) { const a = this.get(key); if (!KEY[name]) throw new Refused('Unknown key.', 'key'); return this.#queue(a, async () => { await this.#fresh(a); await a.tab.terminal.write(a.tab.id, KEY[name]); return { ok: true }; }); }
+  type(key, text) { const a = this.get(key); const t = String(text).replace(/[\x00-\x1f\x7f-\x9f]/g, '').slice(0, 4000); return this.#queue(a, async () => { await this.#fresh(a); await a.tab.terminal.write(a.tab.id, t); return { ok: true }; }); }
+
+  async heart(key, text) {
+    const a = this.get(key), n = this.#name(a);
+    if (text) await this.say(key, text);
+    this.state.hearts[n] = (this.state.hearts[n] || 0) + 1;
+    this.save(); this.publish();
+    return { ok: true, hearts: this.state.hearts[n] };
+  }
+
+  seen(key) { const a = this.get(key); this.state.seen[this.#name(a)] = Date.now(); this.save(); return { ok: true }; }
+  pin(key) { const n = this.#name(this.get(key)), p = this.state.pins; const i = p.indexOf(n); if (i < 0) p.push(n); else p.splice(i, 1); this.save(); this.publish(); return { ok: true, pinned: i < 0 }; }
+  snooze(key, minutes) { const n = this.#name(this.get(key)); if (minutes) this.state.snoozed[n] = { at: Date.now(), until: Date.now() + minutes * 60000 }; else delete this.state.snoozed[n]; this.save(); this.publish(); return { ok: true }; }
+  async focus(key) { const a = this.get(key); await a.tab.terminal.focus(a.tab.id); return { ok: true }; }
+
+  closed(cwd) {
+    const open = new Set([...this.agents.values()].map((a) => a.id)), out = [];
+    for (const [kind, K] of Object.entries(KINDS)) { if (!K.Log) continue; try { for (const s of K.Log.closed(cwd)) if (!open.has(s.id)) out.push({ ...s, kind, label: K.label, logo: K.logo }); } catch { /* this agent has no history here */ } }
+    return out.sort((x, y) => y.t - x.t).slice(0, 30);
+  }
+
+  // Starts a new agent, or opens a closed session again, in a new terminal tab.
+  async start({ kind, cwd, prompt, resume }) {
+    const K = KINDS[kind];
+    if (!K) throw new Refused('Unknown agent.', 'kind');
+    const words = resume ? K.Log?.resume(resume) : K.Log ? K.Log.start(prompt) : [K.bin];
+    if (!words) throw new Refused('This agent cannot open old sessions.', 'kind');
+    const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`, shell = process.env.SHELL || '/bin/zsh';
+    const unset = this.getConfig().unsetEnv.filter((n) => /^\w+$/.test(n)).map((n) => `unset ${n}; `).join('');
+    const line = `cd ${q(cwd)} && ${unset}exec ${words.map(q).join(' ')}`;
+    const near = [...this.agents.values()].find((a) => a.proc.cwd === cwd) || [...this.agents.values()][0];
+    const terminal = near?.tab.terminal || this.terminals[0];
+    if (!terminal) throw new Refused('TokTok found no terminal that it can use.', 'terminal');
+    // Terminals read quote marks in a command in different ways. A script file, which deletes itself, keeps the message as it is.
+    mkdirSync(DIR, { recursive: true, mode: 0o700 });
+    const file = path.join(DIR, `start-${randomBytes(6).toString('hex')}.sh`);
+    writeFileSync(file, `rm -f ${q(file)}\n${line}\n`, { mode: 0o600 });
+    await terminal.open(`${shell} -li ${/^[\w/.+-]+$/.test(file) ? file : `"${file}"`}`, near?.tab.id || '');
+    return { ok: true };
+  }
+}
+
+// The screen may show only a part of a command. The log has all of it, so take it from there when both agree.
+export function complete(menu, steps) {
+  const last = menu?.kind === 'approval' && steps?.findLast((s) => s.open);
+  if (!last) return menu;
+  const squash = (x) => x.replace(/[\s│┃]+/g, '');
+  if (last.kind === 'run') {
+    const all = last.full ?? last.cmd, seen = menu.command && squash(menu.command.split('\n').findLast((l) => l.trim().length > 3) ?? '').slice(0, 40);
+    if (!seen || squash(all).includes(seen)) return { ...menu, command: all, context: undefined };
+  }
+  if (last.kind === 'edit' && !menu.command) return { ...menu, edit: last };
+  return menu;
+}
+
+// Agents without a log reader: show the last part of their screen as one step.
+function screenSteps(screen) {
+  const l = screen.split('\n').map((x) => x.trimEnd()).filter((x) => x.trim() && !/^[\s─━═╭╮╰╯│┃▀▄]+$/.test(x));
+  return l.length ? [{ kind: 'say', text: l.slice(-14).join('\n'), size: l.length, raw: true, t: null }] : [];
+}

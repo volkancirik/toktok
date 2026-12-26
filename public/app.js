@@ -1,0 +1,456 @@
+import { $, el, icon, svg, avatar, words, markdown, count, short, ago } from './ui.js';
+import { pick, scene, approvalScene } from './clip.js';
+
+const S = { agents: [], byKey: new Map(), tab: 'foryou', trail: [], at: 0, visited: new Map(), config: null, kinds: [], known: null, ends: 0, page: null };
+const feed = $('feed'), cards = new Map();
+const isEnd = (k) => k.startsWith('end-');
+const mark = (a) => `${a.group === 'idle' ? 'done' : a.group}|${a.since}|${a.menu?.sig || ''}`;
+
+async function api(path, body) {
+  const r = await fetch(`/api/${path}`, body ? { method: 'POST', headers: { 'content-type': 'application/json', 'x-toktok': '1' }, body: JSON.stringify(body) } : {});
+  const j = await r.json().catch(() => ({ error: 'No answer from TokTok.' }));
+  if (!r.ok) throw Object.assign(new Error(j.error), { code: j.code });
+  return j;
+}
+const attempt = (p) => p.catch((e) => { toast(e.message || 'TokTok does not answer.'); return null; });
+
+let toastTimer;
+function toast(text) { const t = $('toast'); t.textContent = text; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 2600); }
+
+/* ---------- the feed ---------- */
+// trail: cards you have seen, in the order you saw them. S.at: your place in it.
+// All after the trail is free to change order. The card you watch never moves.
+const visible = () => S.agents.filter((a) => !a.snoozed && (S.tab === 'foryou' || a.pinned));
+const currentKey = () => S.trail[S.at];
+
+function plan() {
+  const now = currentKey(), alive = new Set(visible().map((a) => a.key));
+  S.trail = S.trail.filter((k, i) => {
+    if (i === S.at) return isEnd(k) || S.byKey.has(k);
+    if (isEnd(k)) return i < S.at;
+    // A card that changed since you saw it comes back as new.
+    return alive.has(k) && (i < S.at || S.visited.get(k) === mark(S.byKey.get(k)));
+  });
+  S.at = Math.max(0, now ? S.trail.indexOf(now) : 0);
+  const next = visible().filter((a) => !S.trail.includes(a.key) || (S.trail.indexOf(a.key) < S.at && S.visited.get(a.key) !== mark(a)));
+  if (!S.trail.length && next.length) { S.trail = [next.shift().key]; S.at = 0; }
+  const again = new Set(next.map((a) => a.key));
+  S.trail = S.trail.filter((k, i) => i === S.at || !again.has(k)); S.at = Math.max(0, S.trail.indexOf(currentKey() ?? now)); if (now && S.trail.includes(now)) S.at = S.trail.indexOf(now);
+  const list = [...S.trail, ...next.map((a) => a.key)];
+  if (!isEnd(list.at(-1) || '')) {
+    if (S.config?.caughtUp !== false || !list.length) list.push(`end-${S.ends}`);
+    else if (!next.length && S.at === S.trail.length - 1) { const k = currentKey(); S.trail = [k]; S.at = 0; S.visited.clear(); return [k, ...visible().filter((a) => a.key !== k).map((a) => a.key)]; }
+  }
+  return list;
+}
+
+let settling = 0;
+function render() {
+  const list = plan(), h = feed.clientHeight, before = feed.scrollTop, oldIndex = [...feed.children].findIndex((c) => c.dataset.key === currentKey());
+  for (const [k, c] of cards) if (!list.includes(k)) { c.stop(); c.root.remove(); cards.delete(k); }
+  list.forEach((k, i) => {
+    let c = cards.get(k);
+    if (!c) { c = isEnd(k) ? endCard(k) : new Card(k); cards.set(k, c); }
+    c.update(S.byKey.get(k));
+    if (feed.children[i] !== c.root) feed.insertBefore(c.root, feed.children[i] || null);
+  });
+  const newIndex = list.indexOf(currentKey());
+  if (newIndex >= 0 && oldIndex >= 0 && newIndex !== oldIndex) { feed.style.scrollSnapType = 'none'; feed.scrollTop = before + (newIndex - oldIndex) * h; requestAnimationFrame(() => (feed.style.scrollSnapType = '')); }
+  activate();
+}
+
+function activate() {
+  const k = currentKey();
+  for (const [key, c] of cards) key === k && !S.page && !S.term ? c.play() : c.stop();
+}
+
+// Called when a scroll comes to rest on a card.
+function settle() {
+  const i = Math.round(feed.scrollTop / feed.clientHeight), key = feed.children[i]?.dataset.key;
+  if (!key || key === currentKey()) return;
+  const old = S.byKey.get(currentKey());
+  if (old) S.visited.set(old.key, mark(old));
+  const t = S.trail.indexOf(key);
+  if (t >= 0) S.at = t;
+  else { S.trail = [...S.trail.filter((k) => k !== key), key]; S.at = S.trail.length - 1; }
+  if (isEnd(key)) S.ends++;
+  render();
+}
+feed.addEventListener('scroll', () => { clearTimeout(settling); settling = setTimeout(settle, 90); }, { passive: true });
+
+function go(by) { settle(); const i = Math.round(feed.scrollTop / feed.clientHeight) + by; if (i >= 0 && i < feed.children.length) feed.scrollTo({ top: i * feed.clientHeight, behavior: 'smooth' }); }
+
+function jump(key) {
+  closePage(); closeSheet(); closeTerm(); $('banner').hidden = true;
+  const a = S.byKey.get(key);
+  if (!a || key === currentKey()) return;
+  if (S.tab === 'following' && !a.pinned) setTab('foryou');
+  if (a.snoozed) attempt(api('snooze', { key, off: true }));
+  let i = [...feed.children].findIndex((c) => c.dataset.key === key);
+  const here = [...feed.children].findIndex((c) => c.dataset.key === currentKey());
+  if (i < 0) return;
+  if (i > here + 1) { feed.insertBefore(cards.get(key).root, feed.children[here + 1]); i = here + 1; }
+  feed.scrollTo({ top: i * feed.clientHeight, behavior: 'smooth' });
+}
+
+// Starts the feed from the top. It drops the old cards first, because the browser scrolls to keep an old card in view.
+function restart() { for (const c of cards.values()) c.stop(); cards.clear(); feed.replaceChildren(); S.trail = []; S.at = 0; S.visited.clear(); feed.scrollTop = 0; render(); }
+
+function setTab(t) { S.tab = t; for (const b of document.querySelectorAll('.tabs [data-tab]')) b.classList.toggle('on', b.dataset.tab === t); restart(); }
+
+function endCard(key) {
+  const root = el('section.card.end', {}); root.dataset.key = key;
+  let was = '';
+  return {
+    root, play() {}, stop() {},
+    update() {
+      const all = visible(), busy = all.filter((a) => a.group === 'working').length, need = all.filter((a) => a.group === 'waiting').length;
+      const sum = `${all.length} ${busy} ${need} ${S.tab}`; if (sum === was) return; was = sum;
+      const none = !all.length;
+      root.replaceChildren(svg(74, 74, [['circle', { cx: 37, cy: 37, r: 34, fill: 'none', stroke: '#fff', 'stroke-width': 2.5 }], ['path', { d: 'M22 38l10.500 10.500L53 27', fill: 'none', stroke: '#fff', 'stroke-width': 3.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }]]),
+        el('div.big', {}, none ? (S.tab === 'following' ? 'No pinned agents' : 'No agents are open') : 'You are all caught up'),
+        el('p', {}, none ? (S.tab === 'following' ? 'Tap the + on a profile picture to pin an agent.' : 'Start one with the + button, or open one in your terminal.') : need ? `${count(need, 'agent')} still ${need === 1 ? 'waits' : 'wait'} for you.` : busy ? `${count(busy, 'agent')} ${busy === 1 ? 'works' : 'work'} now. TokTok tells you when one needs you.` : 'No agent needs you.'),
+        !none && el('button.main', { onclick: restart }, 'Watch again'));
+    },
+  };
+}
+
+/* ---------- one card ---------- */
+const ACTIONS = {
+  thumbs: ['heart', 'Thumbs up'], continue: ['heart', 'Continue'], chat: ['chat', 'Chat'], snooze: ['save', 'Snooze'], pin: ['pin', 'Pin'], share: ['share', 'Share'],
+  terminal: ['wide', 'Terminal'], openTab: ['term', 'Open tab'], project: ['grid', 'Project'], none: [null, 'Nothing'],
+};
+
+class Card {
+  constructor(key) {
+    this.key = key; this.playing = false; this.index = 0; this.seenTimer = 0;
+    const b = (slot, ico, size) => el('button', { onclick: (e) => { e.stopPropagation(); act(slot, this.a, this); } }, icon(ico, size), el('u'));
+    this.root = el('section.card', { onclick: (e) => this.tap(e) },
+      this.shot = el('div.shot'),
+      el('div.col', {}, this.scene = el('div.scene'), this.ask = el('div.ask', { hidden: true, onclick: (e) => e.stopPropagation() }),
+        this.cap = el('div.cap', {}, this.full = el('button.full', { onclick: (e) => { e.stopPropagation(); openTerm(this.a); } }, icon('wide', 13), 'Full terminal'), this.why = el('div.why'), this.name = el('h3'), this.text = el('p'), this.fact = el('p.fact'), this.snd = el('p.snd'))),
+      this.pauseMark = icon('play', 68),
+      el('div.rail', {}, this.face = el('button.face', { onclick: (e) => { e.stopPropagation(); act('picture', this.a, this); } }), this.heart = b('heart', 'heart', 34), this.comment = b('comment', 'chat', 34), this.save = b('save', 'save', 31), this.share = b('share', 'share', 33), this.disc = el('div.disc')),
+      this.scrub = el('div.scrub'), this.tip = el('div.scrubtip', { hidden: true }));
+    this.pauseMark.classList.add('pausemark'); this.root.dataset.key = key;
+    this.#scrubbing();
+  }
+
+  update(a) {
+    if (!a) return;
+    const old = this.a; this.a = a;
+    const put = (n, t) => { if (n.textContent !== t) n.textContent = t; n.hidden = !t; };
+    const need = a.group === 'waiting' || a.group === 'trouble';
+    put(this.why, S.config?.why === false ? '' : a.why); this.why.className = `why${need ? ' need' : ''}${a.group === 'working' ? ' live' : ''}`;
+    if (old?.label !== a.label || old?.folder !== a.folder) this.name.replaceChildren(a.label, el('span', {}, `  ${a.folder}`));
+    put(this.text, a.title || ''); put(this.fact, a.error && a.group === 'trouble' ? a.error : a.facts);
+    put(this.snd, `♫ ${[a.model || a.label, a.tokens && `${short(a.tokens)} tokens`].filter(Boolean).join(', ')}`);
+    const face = `${a.logo}${a.pinned}${need}`;
+    if (face !== this.faceWas) { this.faceWas = face; this.face.className = `face${need ? ' need' : ''}`; this.face.setAttribute('aria-label', `${a.label}, project ${a.folder}`); this.face.replaceChildren(avatar(a.logo, a.label), el(`span.pin${a.pinned ? '.on' : ''}`, { onclick: (e) => { e.stopPropagation(); attempt(api('pin', { key: a.key })).then((r) => r && toast(r.pinned ? 'Pinned to Following' : 'Not pinned')); } }, a.pinned ? '✓' : '+')); }
+    if (old?.maker !== a.maker || !old) this.disc.replaceChildren(avatar(a.maker, a.model || a.label));
+    this.disc.classList.toggle('turn', a.group === 'working');
+    for (const [slot, n] of [['heart', this.heart], ['comment', this.comment], ['save', this.save], ['share', this.share]]) this.#button(slot, n, a);
+    this.#asks(a, old); this.#bars();
+    // New work arrived: play it next. A new question: show it at once.
+    const sig = `${a.menu?.sig || ''}|${a.steps.at(-1)?.n}|${a.steps.at(-1)?.open}|${a.group}`;
+    if (sig !== this.sig) { const first = !this.sig; this.sig = sig; this.scenes = this.#list(a); if (!first && this.playing && !this.held) { this.index = a.group === 'working' ? this.scenes.length - 1 : 0; this.show(); } else if (!first && !this.playing) { this.scene.replaceChildren(); this.shot.classList.remove('on'); } }
+  }
+
+  #button(slot, n, a) {
+    const what = S.config?.buttons[slot] || { heart: 'thumbs', comment: 'chat', save: 'snooze', share: 'share' }[slot];
+    const text = what === 'thumbs' || what === 'continue' || (slot === 'heart' && what === 'none') ? String(a.hearts) : what === 'chat' ? String(a.chats) : what === 'pin' && a.pinned ? 'Pinned' : ACTIONS[what][1];
+    const ico = slot === 'heart' && what === 'none' ? 'heart' : ACTIONS[what][0];
+    n.hidden = !ico; const stamp = `${what}${text}`; if (n.stamp === stamp) return; n.stamp = stamp;
+    if (ico) n.replaceChildren(icon(ico, ico === 'save' ? 31 : 34), el('u', {}, text)); n.setAttribute('aria-label', ACTIONS[what][1]);
+  }
+
+  #asks(a, old) {
+    const m = a.menu, stamp = m ? m.sig + JSON.stringify(m.options.map((o) => o.checked)) : a.replies.length ? JSON.stringify(a.replies) : a.needsTerminal ? 'term' : a.state === 'asks' ? 'reply' : '';
+    if (stamp === this.askWas) return;
+    this.askWas = stamp; this.ask.hidden = !stamp; this.ask.className = 'ask';
+    if (!stamp) return this.ask.replaceChildren();
+    const send = (button, job) => { if (this.ask.classList.contains('sent')) return; this.ask.classList.add('sent'); button.classList.add('pick'); job().then(() => { S.quiet = Date.now(); }, (e) => { toast(e.message); this.ask.classList.remove('sent'); button.classList.remove('pick'); }); };
+    const opt = (label, key, alt, note, job) => { const b = el(`button.opt${alt ? '.alt' : ''}`, { onclick: () => send(b, job) }, el('i', {}, key), el('span', {}, label, note && el('em', {}, note))); return b; };
+    if (m) {
+      const alts = m.kind !== 'question', few = m.options.length <= 3;
+      const yes = m.options.findIndex((o) => !/^(no\b|reject|deny|refuse|quit|skip|cancel|exit)/i.test(o.label));
+      const list = m.options.map((o, i) => opt((o.checked === undefined ? '' : o.checked ? '☑ ' : '☐ ') + o.label, String(i + 1), alts && i !== yes, few && !alts && o.note, () => api('answer', { key: a.key, sig: m.sig, index: i })));
+      const brief = m.options.length === 2 && m.options.every((o) => o.label.length < 16);
+      this.ask.replaceChildren(...[!(m.kind === 'approval' && m.command) && el('h4', {}, m.title), brief ? el('div.pair', {}, list) : list].flat().filter(Boolean));
+    } else if (a.replies.length) this.ask.replaceChildren(...a.replies.map((r) => opt(r.label, r.key, false, '', () => api('say', { key: a.key, text: r.say }))), el('button.opt.alt', { onclick: () => openChat(this.a) }, el('span', {}, 'Write a reply')));
+    else if (a.needsTerminal) this.ask.replaceChildren(el('button.opt', { onclick: () => openTerm(this.a) }, el('span', {}, 'Open the terminal to answer')));
+    else this.ask.replaceChildren(el('button.opt', { onclick: () => openChat(this.a) }, el('span', {}, 'Write a reply')));
+  }
+
+  // The progress bar is the session: one bar for each step, a taller bar for more lines. Yellow: the wait.
+  #bars() {
+    const a = this.a, st = a.steps.slice(-64), need = a.group === 'waiting', W = 366, tail = need ? W * Math.min(.38, .07 + .05 * Math.log2(1 + (Date.now() - a.since) / 60000)) : 0;
+    const now = this.held ? this.held.n : this.scenes?.[this.index]?.n ?? Infinity, stamp = `${st.length}|${st.at(-1)?.size}|${st.at(-1)?.n}|${now}|${Math.round(tail)}`;
+    if (stamp === this.barsWas) return; this.barsWas = stamp;
+    const dx = (W - tail) / Math.max(st.length, 24);
+    this.barSteps = st; this.barDx = dx;
+    this.scrub.replaceChildren(svg(W, 24, [...st.map((s, i) => { const h = s.kind === 'user' ? 23 : 2.5 + 19 * Math.min(1, Math.log2(1 + s.size) / 8); return ['rect', { x: (i * dx + (s.kind === 'user' ? dx / 2 - .75 : 0)).toFixed(1), y: (23 - h).toFixed(1), width: s.kind === 'user' ? 1 : Math.max(1, Math.min(dx, 14) - 1.6).toFixed(1), height: h.toFixed(1), fill: '#fff', opacity: s.kind === 'user' ? .35 : s.n <= now ? .92 : .32 }]; }), ...(need ? [['rect', { x: W - tail, y: 21, width: tail, height: 2, fill: '#FFC400' }]] : [])]));
+  }
+
+  #scrubbing() {
+    const at = (e) => { const r = this.scrub.getBoundingClientRect(), i = Math.floor(((e.clientX - r.left) / r.width) * 366 / this.barDx); return this.barSteps[Math.max(0, Math.min(this.barSteps.length - 1, i))]; };
+    const move = (e) => { const s = at(e); if (!s || s === this.held) return; this.held = s; this.#draw(scene(s, this.a), false); this.tip.hidden = false; this.tip.textContent = `Step ${this.a.steps.indexOf(s) + 1} of ${this.a.steps.length}${s.t ? `, ${new Date(s.t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}`; this.cap.style.visibility = 'hidden'; this.#bars(); };
+    this.scrub.addEventListener('click', (e) => e.stopPropagation());
+    this.scrub.addEventListener('pointerdown', (e) => { if (!this.barSteps?.length) return; this.scrub.setPointerCapture(e.pointerId); clearTimeout(this.timer); move(e); });
+    this.scrub.addEventListener('pointermove', (e) => { if (this.held) move(e); });
+    const end = () => { if (!this.held) return; this.tip.hidden = true; this.cap.style.visibility = ''; clearTimeout(this.timer); this.timer = setTimeout(() => { this.held = null; if (this.playing) this.show(); }, 2500); };
+    this.scrub.addEventListener('pointerup', end); this.scrub.addEventListener('pointercancel', end);
+  }
+
+  #list(a) { const ap = a.menu && approvalScene(a.menu, a) ? [{ kind: 'approval', n: a.steps.at(-1)?.n }] : null; return ap || pick(a); }
+
+  show() {
+    clearTimeout(this.timer);
+    const a = this.a, list = this.scenes || [];
+    if (!list.length) { this.scene.replaceChildren(el('div.play', {}, el('div.big.m', {}, el('span.w', { style: { '--i': 1 } }, a.menu ? '' : a.group === 'working' ? 'Thinks about it' : 'Ready for a first message')))); return; }
+    this.index %= list.length;
+    const s = list[this.index], fresh = s.n === undefined ? s : a.steps.find((x) => x.n === s.n) || s, out = s.kind === 'approval' ? approvalScene(a.menu, a) || scene(a.steps.at(-1), a) : scene(s.kind === 'looks' || s.kind === 'image' ? s : fresh, a);
+    this.#draw(out, true); this.#bars();
+    // A working agent stays on its newest step until the next one arrives.
+    const hold = !Number.isFinite(out.ms) || list.length === 1 || (a.group === 'working' && this.index === list.length - 1);
+    if (!hold) this.timer = setTimeout(() => { this.index++; this.show(); }, out.ms);
+  }
+
+  #draw(out, moving) {
+    this.shot.classList.toggle('on', Boolean(out.image));
+    if (out.image) this.shot.replaceChildren(el('img', { src: out.image, alt: 'Picture from the agent', draggable: false }));
+    this.scene.classList.toggle('fade', Boolean(out.fade)); this.scene.classList.toggle('mid', Boolean(out.mid)); this.scene.classList.toggle('roll', Boolean(out.scroll)); if (out.scroll) this.scene.scrollTop = 0;
+    this.scene.replaceChildren(el(moving ? 'div.play' : 'div', {}, out.nodes));
+  }
+
+  play() {
+    if (this.playing) return; this.playing = true; this.root.classList.remove('paused');
+    this.index = this.a?.group === 'working' ? Math.max(0, (this.scenes?.length || 1) - 1) : 0; this.show();
+    this.seenTimer = setTimeout(() => api('seen', { key: this.key }).catch(() => {}), 1500);
+  }
+  stop() { if (!this.playing) return; this.playing = false; this.held = null; clearTimeout(this.timer); clearTimeout(this.seenTimer); }
+
+  // One tap pauses. Two taps are a heart, as in the real app.
+  tap(e) {
+    const now = Date.now(), two = now - (this.lastTap || 0) < 280; this.lastTap = now;
+    clearTimeout(this.tapTimer);
+    if (two) { this.lastTap = 0; act('doubleTap', this.a, this, e); return; }
+    this.tapTimer = setTimeout(() => { const p = this.root.classList.toggle('paused'); if (p) clearTimeout(this.timer); else this.show(); }, 285);
+  }
+
+  burst(e) {
+    const r = this.root.getBoundingClientRect(), z = r.width / this.root.offsetWidth, h = icon('heart', 92);
+    h.classList.add('heart'); h.style.left = `${e ? (e.clientX - r.left) / z : 180}px`; h.style.top = `${e ? (e.clientY - r.top) / z : 330}px`; this.root.append(h); setTimeout(() => h.remove(), 850);
+  }
+}
+
+/* ---------- actions ---------- */
+function act(slot, a, card, e) {
+  const what = S.config?.buttons[slot] || 'none';
+  if (what === 'thumbs' || what === 'continue' || (what === 'none' && (slot === 'heart' || slot === 'doubleTap'))) {
+    card?.burst(e);
+    if (what === 'none') return;
+    if (a.menu) return toast('Pick an answer first. A heart cannot answer a menu.');
+    attempt(api('heart', { key: a.key, double: slot === 'doubleTap' }));
+  } else if (what === 'chat') openChat(a);
+  else if (what === 'snooze') { attempt(api('snooze', { key: a.key })).then((r) => { if (!r) return; toast(`Snoozed for ${S.config.snoozeMinutes} min${S.config.snoozeWakes ? ', or until it needs you' : ''}`); go(1); }); }
+  else if (what === 'pin') attempt(api('pin', { key: a.key })).then((r) => r && toast(r.pinned ? 'Pinned to Following' : 'Not pinned'));
+  else if (what === 'share') openShare(a);
+  else if (what === 'terminal') openTerm(a);
+  else if (what === 'openTab') attempt(api('focus', { key: a.key }));
+  else if (what === 'project') openPage('projects', a.cwd);
+}
+
+/* ---------- sheets ---------- */
+function openSheet(title, tall, ...kids) {
+  const s = $('sheet'); s.className = `sheet${tall ? ' tall' : ''}`; s.hidden = false; $('shade').hidden = false;
+  s.replaceChildren(el('header', {}, title, el('button.x', { onclick: closeSheet, 'aria-label': 'Close' }, icon('x', 20))), ...kids.flat().filter(Boolean)); return s;
+}
+function closeSheet() { S.chat = null; $('sheet').hidden = true; $('shade').hidden = true; }
+$('shade').addEventListener('click', closeSheet);
+
+const grow = (t) => { t.style.height = '38px'; t.style.height = `${Math.min(120, t.scrollHeight)}px`; };
+function openChat(a) {
+  const list = el('div.chat'), note = el('div.note', { hidden: true });
+  const box = el('textarea', { placeholder: 'Add a comment…', rows: 1, oninput: () => { grow(box); send.disabled = !box.value.trim(); }, onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); post(); } if (e.key === 'Escape') closeSheet(); e.stopPropagation(); } });
+  const send = el('button.go', { disabled: true, 'aria-label': 'Send', onclick: () => post() }, icon('up', 20));
+  const post = async () => {
+    const text = box.value.trim(); if (!text || send.disabled) return;
+    send.disabled = true; const m = bubble({ kind: 'user', text, t: Date.now() }, S.byKey.get(a.key) || a); m.classList.add('wait'); list.append(m); list.scrollTop = 1e9; box.value = ''; grow(box);
+    try { await api('say', { key: a.key, text }); S.chat && (S.chat.sent = { text, m }); } catch (e) { m.remove(); box.value = text; grow(box); send.disabled = false; toast(e.message); }
+  };
+  const head = el('span');
+  openSheet(head, true, list, note, el('div.write', {}, box, send));
+  S.chat = { key: a.key, list, note, box, head, was: '', sent: null }; drawChat(); list.scrollTop = 1e9; if (matchMedia('(hover: hover)').matches) box.focus();
+}
+function bubble(s, a) {
+  const me = s.kind === 'user';
+  return el('div.msg', {}, me ? el('div.av', {}, 'Y') : avatar(a.logo, a.label), el('div', {}, el('h5', {}, `${me ? 'You' : a.label}${s.t ? `  ${ago(s.t)}` : ''}`), s.raw ? el('pre', {}, s.text) : markdown(s.text)));
+}
+function drawChat() {
+  const c = S.chat, a = c && S.byKey.get(c.key); if (!c) return; if (!a) return closeSheet();
+  const talk = a.steps.filter((s) => s.kind === 'say' || s.kind === 'user'), stamp = `${talk.length}|${talk.at(-1)?.n}|${talk.at(-1)?.text.length}`;
+  c.head.textContent = count(a.chats, 'message');
+  if (stamp !== c.was) { const low = c.list.scrollHeight - c.list.scrollTop - c.list.clientHeight < 80; c.was = stamp; const keep = c.sent && !talk.slice(-4).some((s) => s.kind === 'user' && s.text.trim() === c.sent.text) ? c.sent.m : null; if (!keep) c.sent = null; c.list.replaceChildren(...talk.map((s) => bubble(s, a)), ...(keep ? [keep] : [])); if (low) c.list.scrollTop = 1e9; }
+  c.note.hidden = !a.menu && a.group !== 'working'; c.box.disabled = Boolean(a.menu);
+  const n = a.menu ? 'menu' : 'work'; if (c.note.stamp !== n) { c.note.stamp = n; c.note.replaceChildren(...(a.menu ? ['A menu is open. ', el('button', { onclick: closeSheet }, 'Pick an answer first')] : [`${a.label} works now. It reads your comment when it can.`])); }
+}
+
+function openShare(a) {
+  const others = S.agents.filter((o) => o.key !== a.key), last = a.steps.findLast((s) => s.kind === 'say')?.text || '';
+  const ico = (name, label, fn) => el('button', { onclick: fn }, el('div.av.ico', {}, icon(name, 22)), label);
+  openSheet('Share', false, others.length > 0 && el('div.note', {}, 'Send this result to another agent'),
+    others.length > 0 && el('div.row', {}, others.map((o) => el('button', { onclick: () => handOff(a, o, last) }, avatar(o.logo, o.label), o.label, el('span', {}, o.folder)))),
+    el('div.row', {}, ico('term', `Open in ${a.terminal}`, () => { attempt(api('focus', { key: a.key })); closeSheet(); }), ico('wide', 'Full terminal', () => { closeSheet(); openTerm(a); }),
+      ico('copy', 'Copy last answer', () => navigator.clipboard.writeText(last).then(() => { closeSheet(); toast('Copied'); }, () => toast('The browser did not allow the copy.'))), ico('pin', a.pinned ? 'Remove pin' : 'Pin', () => { attempt(api('pin', { key: a.key })); closeSheet(); })));
+}
+function handOff(a, o, last) {
+  const t = el('textarea', { onkeydown: (e) => e.stopPropagation(), style: { height: '190px' } }); t.value = `Review this result from ${a.label} in ${a.cwd}:\n\n${last}`;
+  openSheet(`To ${o.label}`, false, el('div.form', {}, t, el('button.main', { onclick: async (e) => { e.target.disabled = true; if (await attempt(api('say', { key: o.key, text: t.value }))) { closeSheet(); toast(`Sent to ${o.label}`); } else e.target.disabled = false; } }, 'Send')));
+}
+
+function openNew(cwd) {
+  let kind = S.kinds[0]?.kind; const stop = (e) => e.stopPropagation();
+  const folders = [...new Set([cwd, ...S.agents.map((a) => a.cwd)].filter(Boolean))].slice(0, 5);
+  const dir = el('input', { value: folders[0] || '~', onkeydown: stop, spellcheck: false, 'aria-label': 'Folder' }), text = el('textarea', { placeholder: 'What should it do?', onkeydown: stop, 'aria-label': 'First message' });
+  const row = el('div.row', { style: { padding: '6px 0 4px' } }, S.kinds.map((k) => { const b = el(`button${k.kind === kind ? '.pick' : ''}`, { onclick: () => { kind = k.kind; for (const x of row.children) x.classList.toggle('pick', x === b); } }, avatar(k.logo, k.label), k.label); return b; }));
+  openSheet('New agent', false, el('div.form', {}, row, el('label', {}, 'Folder'), dir, folders.length > 1 && el('div.chips', {}, folders.map((f) => el('button', { onclick: () => (dir.value = f) }, f.split('/').pop()))), el('label', {}, 'First message'), text,
+    el('button.main', { onclick: async (e) => { e.target.disabled = true; if (await attempt(api('start', { kind, cwd: dir.value, prompt: text.value.trim() }))) { closeSheet(); toast('Opens in a new terminal tab'); } else e.target.disabled = false; } }, 'Start')));
+}
+
+/* ---------- pages ---------- */
+const PAGES = { inbox: inboxPage, projects: projectsPage, me: mePage };
+function openPage(name, arg) { closeSheet(); $('screen').classList.add('paged'); S.page = { name, arg, was: '' }; $('page').hidden = false; $('page').scrollTop = 0; drawPage(true); drawNav(); activate(); }
+function closePage() { if (!S.page) return; S.page = null; $('screen').classList.remove('paged'); $('page').hidden = true; $('page').replaceChildren(); drawNav(); activate(); }
+function drawPage(force) { if (S.page && (force || S.page.name !== 'me')) PAGES[S.page.name](S.page.arg, force); }
+const needs = (a) => a.group === 'waiting' || a.group === 'trouble';
+
+function inboxPage(focus) {
+  const p = $('page'), q = (S.page.q || '').toLowerCase(), hit = (a) => !q || [a.title, a.folder, a.label, ...a.steps.map((s) => s.text || s.cmd || s.file || '')].join(' ').toLowerCase().includes(q);
+  const stamp = JSON.stringify([q, S.agents.map((a) => [a.key, a.why, a.title, a.snoozed])]); if (stamp === S.page.was) return; S.page.was = stamp;
+  const item = (a) => el('button.item', { onclick: () => jump(a.key) }, avatar(a.logo, a.label), el('div', {}, el('b', {}, a.menu?.title && a.menu.kind === 'question' ? a.menu.title : a.title), el(`span${needs(a) ? '.need' : ''}`, {}, a.snoozed ? 'Snoozed' : a.why), el('span', {}, `  ${a.folder}`)));
+  const body = [['Needs you', (a) => needs(a) && !a.snoozed], ['Finished', (a) => a.group === 'done' && !a.snoozed], ['Works now', (a) => a.group === 'working' && !a.snoozed], ['Idle', (a) => a.group === 'idle' && !a.snoozed], ['Snoozed', (a) => a.snoozed]].flatMap(([t, f]) => { const l = S.agents.filter((a) => f(a) && hit(a)); return l.length ? [el('h4', {}, t), ...l.map(item)] : []; });
+  let box = p.querySelector('.search'), list = p.querySelector('.list');
+  if (!box) { box = el('input.search', { type: 'search', placeholder: 'Search agents, files and commands', oninput: () => { S.page.q = box.value; inboxPage(); }, onkeydown: (e) => e.stopPropagation() }); p.replaceChildren(el('h2', {}, 'Inbox'), box, list = el('div.list')); if (focus) box.focus(); }
+  list.replaceChildren(...(body.length ? body : [el('h4', {}, q ? 'Nothing found' : 'No agents are open')]));
+}
+
+function projectsPage(cwd) {
+  const stamp = JSON.stringify([S.agents.map((a) => [a.key, a.why, a.title, a.cwd]), S.page.closed && Object.keys(S.page.closed)]); if (stamp === S.page.was) return; S.page.was = stamp;
+  S.page.closed ||= {};
+  const dirs = [...new Set([cwd, ...S.agents.map((a) => a.cwd)].filter(Boolean))];
+  const load = (d) => attempt(api(`closed?cwd=${encodeURIComponent(d)}`)).then((r) => { if (r && S.page?.closed) { S.page.closed[d] = r.sessions; projectsPage(cwd); } });
+  $('page').replaceChildren(el('h2', {}, 'Projects'), ...dirs.map((d) => {
+    const open = S.agents.filter((a) => a.cwd === d), old = S.page.closed[d];
+    return el('div', {}, el('div.fold', {}, el('b', {}, d.split('/').pop()), el('p', {}, d.replace(/^\/(Users|home)\/[^/]+/, '~')), el('p', {}, `${open.length} open${old ? `, ${old.length} closed` : ''}`)),
+      el('div.grid', {}, open.map((a) => el('button.tile', { onclick: () => jump(a.key) }, avatar(a.logo, a.label), el('b', {}, a.title), el(`span${needs(a) ? '.need' : ''}`, {}, a.why))),
+        (old || []).map((s) => el('button.tile.old', { onclick: () => { attempt(api('start', { kind: s.kind, cwd: d, resume: s.id })).then((r) => r && toast('Opens again in a new terminal tab')); } }, avatar(s.logo, s.label), el('b', {}, s.title), el('span', {}, `Closed, ${ago(s.t)}`)))),
+      !old && el('button.more', { onclick: () => load(d) }, 'Show closed sessions'), el('button.more', { onclick: () => openNew(d) }, 'New agent here'));
+  }));
+  if (cwd && !S.page.closed[cwd] && !S.page.asked) { S.page.asked = true; load(cwd); }
+}
+
+const GROUP_NAMES = { waiting: 'Waits for you', trouble: 'Failed or stuck', done: 'Finished, not seen', working: 'Works now', idle: 'Idle' };
+function mePage() {
+  const c = S.config, stop = (e) => e.stopPropagation();
+  const save = async (part) => { const r = await attempt(api('config', { ...S.config, ...part })); if (r) { S.config = r.config; for (const x of cards.values()) x.a && x.update(x.a); render(); } };
+  const row = (label, small, control) => el('label.set', {}, el('span', {}, label, small && el('small', {}, small)), control);
+  const sw = (k, label, small) => { const b = el('button.sw', { role: 'switch', 'aria-checked': String(c[k]), 'aria-label': label, onclick: () => { const v = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', String(v)); save({ [k]: v }); } }); return el('div.set', {}, el('span', {}, label, small && el('small', {}, small)), b); };
+  const sel = (value, options, fn) => el('select', { onchange: (e) => fn(e.target.value), onkeydown: stop }, options.map(([v, t]) => el('option', { value: v, selected: v === value }, t)));
+  const num = (k) => el('input', { type: 'number', min: 1, value: c[k], onkeydown: stop, onchange: (e) => save({ [k]: +e.target.value }) });
+  const txt = (k) => el('input', { type: 'text', value: c[k], onkeydown: stop, onchange: (e) => save({ [k]: e.target.value }) });
+  const lines = (k, label, small) => el('div.set.col2', {}, label, el('small', {}, small), el('textarea', { value: c[k].join('\n'), spellcheck: false, onkeydown: stop, onchange: (e) => save({ [k]: e.target.value.split('\n') }) }));
+  const every = Object.entries(ACTIONS).map(([v, [, t]]) => [v, t]);
+  const order = el('div'); const drawOrder = () => order.replaceChildren(...S.config.order.map((g, i, l) => { const move = (d) => { const o = [...l]; [o[i], o[i + d]] = [o[i + d], o[i]]; save({ order: o }).then(drawOrder); }; return el('div.set.ord', {}, `${i + 1}. ${GROUP_NAMES[g]}`, el('span', {}, el('button', { disabled: !i, onclick: () => move(-1), 'aria-label': 'Move up' }, '↑'), el('button', { disabled: i === l.length - 1, onclick: () => move(1), 'aria-label': 'Move down' }, '↓'))); })); drawOrder();
+  const qrBox = el('div'); const phone = el('button.sw', { role: 'switch', 'aria-checked': String(c.phone), 'aria-label': 'Phone access', onclick: async () => { const on = phone.getAttribute('aria-checked') !== 'true', r = await attempt(api('phone', { on })); if (!r) return; if (r.error) toast(r.error); phone.setAttribute('aria-checked', String(r.on)); S.config.phone = r.on; drawQr(r); } });
+  const drawQr = (r) => { if (!r?.on) return qrBox.replaceChildren(); const n = r.qr.length; qrBox.replaceChildren(el('div.qr', {}, svg(186, 186, [['path', { fill: '#000', d: r.qr.flatMap((l, y) => [...l].map((b, x) => (b === '1' ? `M${(x * 186) / n} ${(y * 186) / n}h${186 / n}v${186 / n}h-${186 / n}z` : ''))).join('') }]])), el('div.note', { style: { textAlign: 'center' } }, 'Scan this with your phone. The code holds your secret key, so do not share it.')); };
+  if (c.phone) attempt(api('phone', { on: true })).then(drawQr);
+  $('page').replaceChildren(el('h2', {}, 'Settings'),
+    el('h4', {}, 'Buttons'), ...[['heart', 'Heart'], ['doubleTap', 'Double tap'], ['comment', 'Comment'], ['save', 'Bookmark'], ['share', 'Share'], ['picture', 'Profile picture']].map(([k, t]) => row(t, '', sel(c.buttons[k], every, (v) => save({ buttons: { ...S.config.buttons, [k]: v } })))),
+    row('Thumbs up sends', '', txt('thumbsText')), row('Continue sends', '', txt('continueText')),
+    el('h4', {}, 'Order of the feed'), order, row('Agents that wait', 'Which one comes first', sel(c.waitingFirst, [['oldest', 'Longest wait'], ['newest', 'Newest']], (v) => save({ waitingFirst: v }))),
+    el('h4', {}, 'Rules'), sw('questionsInText', 'Questions in plain text', 'A last message with a question counts as waiting'), sw('banner', 'Banner', 'Tells you when another agent needs you'), sw('sound', 'Sound', 'One short sound when an agent starts to wait'), sw('why', 'Reason on each card'), sw('caughtUp', 'Stop at the end', 'Off: the feed starts again'),
+    row('Stuck after', 'Minutes without progress', num('stuckMinutes')), row('Snooze for', 'Minutes', num('snoozeMinutes')), sw('snoozeWakes', 'End the snooze early', 'When the agent needs you'),
+    el('h4', {}, 'Phone access'), el('div.set', {}, el('span', {}, 'Open on my phone', el('small', {}, 'Only over your own Tailscale network')), phone), qrBox,
+    el('h4', {}, 'Folders'), lines('hideFolders', 'Never show', 'One folder on each line'), lines('onlyFolders', 'Show only', 'Empty: show all'), lines('unsetEnv', 'Remove from new agents', 'Names of environment values, one on each line'));
+}
+
+/* ---------- the real terminal ---------- */
+function fit() { const w = Math.min(innerWidth - 40, 1500), h = innerHeight - 40, z = Math.min(1.2, (innerHeight - 36) / 862); $('phone').style.setProperty('--fit', z); $('phone').style.setProperty('--k', Math.max(.5, Math.min(w / 862, h / 408) / z)); }
+addEventListener('resize', () => { fit(); feed.scrollTop = [...feed.children].findIndex((c) => c.dataset.key === currentKey()) * feed.clientHeight; }); fit();
+
+function openTerm(a) {
+  closeSheet(); S.term = { key: a.key, big: false }; $('phone').classList.add('wide'); activate();
+  const pre = el('pre', { tabIndex: 0 }), key = (n, t) => el('button', { onclick: () => attempt(api('key', { key: a.key, name: n })).then(tick) }, t);
+  const line = el('input', { placeholder: 'Type into the real terminal', spellcheck: false, autocapitalize: 'off', onkeydown: async (e) => { e.stopPropagation(); if (e.key === 'Escape') return closeTerm(); if (e.key !== 'Enter' || e.isComposing) return; const t = line.value; line.value = ''; if (t) { if (!(await attempt(api('type', { key: a.key, text: t })))) { line.value = t; return; } await new Promise((r) => setTimeout(r, 200)); } await attempt(api('key', { key: a.key, name: 'enter' })); tick(); } });
+  $('term').replaceChildren(pre, el('div.tbar', {}, el('button.back', { onclick: closeTerm }, 'Turn back'), el('span.t', {}, `${a.label}  ${a.title}`), line, key('up', '↑'), key('down', '↓'), key('enter', 'Enter'), key('tab', 'Tab'), key('esc', 'Esc'), el('button', { onclick: (e) => { S.term.big = !S.term.big; e.target.textContent = S.term.big ? 'Fit' : 'A+'; S.term.was = ''; tick(); } }, 'A+')));
+  $('term').hidden = false;
+  const mine = S.term;
+  async function tick() {
+    if (S.term !== mine) return; clearTimeout(mine.timer);
+    try {
+      const r = await api(`screen?key=${encodeURIComponent(a.key)}`), text = r.screen.replace(/\s+$/, '');
+      if (S.term !== mine) return;
+      if (text !== mine.was) { const low = !mine.was || pre.scrollHeight - pre.scrollTop - pre.clientHeight < 40; mine.was = text; const room = pre.clientWidth || 750; pre.style.fontSize = `${mine.big ? 12 : Math.min(12, room / (r.cols * .6022))}px`; pre.textContent = text; if (low) pre.scrollTop = 1e9; }
+    } catch (e) { toast(e.message); return closeTerm(); }
+    mine.timer = setTimeout(tick, 600);
+  }
+  tick();
+}
+function closeTerm() { if (!S.term) return; clearTimeout(S.term.timer); S.term = null; $('term').hidden = true; $('phone').classList.remove('wide'); activate(); }
+
+/* ---------- sound, banner, nav ---------- */
+let audio;
+addEventListener('pointerdown', () => { audio ||= new AudioContext(); audio.resume(); }, { capture: true });
+addEventListener('keydown', () => { audio ||= new AudioContext(); audio.resume(); }, { capture: true });
+function ding() {
+  if (!audio || audio.state !== 'running') return;
+  [[880, 0], [1318.5, .11]].forEach(([f, d]) => { const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + d; o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.16, t + .012); g.gain.exponentialRampToValueAtTime(.0001, t + .42); o.connect(g).connect(audio.destination); o.start(t); o.stop(t + .45); });
+}
+let bannerTimer;
+function banner(a) {
+  const b = $('banner'); b.replaceChildren(avatar(a.logo, a.label), el('div', {}, el('b', {}, `${a.label} needs you`), el('span', {}, a.menu?.command ? `Wants to run: ${a.menu.command}` : a.menu?.title || a.title)));
+  b.onclick = () => jump(a.key); b.hidden = true; void b.offsetWidth; b.hidden = false; clearTimeout(bannerTimer); bannerTimer = setTimeout(() => (b.hidden = true), 7000);
+}
+function drawNav() {
+  const n = S.agents.filter((a) => needs(a) && !a.snoozed).length, on = S.page?.name || 'home', stamp = `${n}${on}`; if (stamp === $('nav').stamp) return; $('nav').stamp = stamp;
+  const b = (id, ico, label, fn, extra) => el(`button${on === id ? '.on' : ''}`, { onclick: fn }, icon(ico, 24), el('u', {}, label), extra);
+  $('nav').replaceChildren(b('home', 'home', 'Home', closePage), b('projects', 'grid', 'Projects', () => openPage('projects')), el('button.plus', { onclick: () => openNew(S.byKey.get(currentKey())?.cwd), 'aria-label': 'New agent' }, '+'), b('inbox', 'box', 'Inbox', () => openPage('inbox'), n > 0 && el('span.badge', {}, String(n))), b('me', 'me', 'Settings', () => openPage('me')));
+}
+document.title = 'TokTok';
+
+/* ---------- live data ---------- */
+function onData(snap) {
+  S.agents = snap.agents; S.byKey = new Map(S.agents.map((a) => [a.key, a]));
+  const waits = new Map(S.agents.filter((a) => a.group === 'waiting' && !a.snoozed).map((a) => [a.key, mark(a)]));
+  if (S.known && !snap.loading) {
+    const fresh = [...waits].filter(([k]) => !S.known.has(k)).map(([k]) => S.byKey.get(k));
+    if (fresh.length) { if (S.config?.sound) ding(); const other = fresh.find((a) => a.key !== currentKey() || S.page || S.term); if (other && S.config?.banner) banner(other); }
+  }
+  if (!snap.loading) S.known = waits;
+  const b = $('banner'); if (!b.hidden && !waits.size) b.hidden = true;
+  document.title = waits.size ? `(${waits.size}) TokTok` : 'TokTok';
+  render(); drawNav(); drawChat(); drawPage();
+  if (snap.errors?.length && snap.errors.join() !== S.err) { S.err = snap.errors.join(); toast(snap.errors[0]); }
+}
+function connect() {
+  const s = new EventSource('/api/stream');
+  s.onmessage = (e) => onData(JSON.parse(e.data));
+  s.onerror = () => { if (s.readyState === 2) setTimeout(connect, 2000); toast('TokTok stopped. Start it again with: toktok'); };
+}
+
+$('find').append(icon('find', 24)); $('find').onclick = () => openPage('inbox', true);
+for (const b of document.querySelectorAll('.tabs [data-tab]')) b.onclick = () => { closePage(); setTab(b.dataset.tab); };
+const clock = () => { $('clock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }); }; clock(); setInterval(clock, 5000);
+navigator.getBattery?.().then((b) => { const d = () => $('battery').replaceChildren(svg(27, 13, [['rect', { x: .5, y: .5, width: 22, height: 12, rx: 3.5, fill: 'none', stroke: '#fff', opacity: .5 }], ['rect', { x: 2, y: 2, width: 19 * b.level, height: 9, rx: 2, fill: '#fff' }], ['rect', { x: 24, y: 4.5, width: 1.6, height: 4, rx: .8, fill: '#fff', opacity: .5 }]])); d(); b.onlevelchange = d; });
+addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+  if (e.key === 'Escape') { S.term ? closeTerm() : !$('sheet').hidden ? closeSheet() : closePage(); return; }
+  if (S.term || S.page || !$('sheet').hidden) return;
+  const a = S.byKey.get(currentKey()), n = +e.key;
+  if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); go(1); } else if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); go(-1); }
+  else if (!a) return;
+  else if (n >= 1 && n <= 9) cards.get(a.key).ask.querySelectorAll('.opt')[n - 1]?.click();
+  else if (e.key === 'c') { e.preventDefault(); openChat(a); } else if (e.key === 't') openTerm(a); else if (e.key === 'l') act('heart', a, cards.get(a.key)); else if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); cards.get(a.key).tap(e); }
+});
+api('config').then((r) => { S.config = r.config; S.kinds = r.kinds; drawNav(); connect(); }, () => toast('TokTok does not answer.'));

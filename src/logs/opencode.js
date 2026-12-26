@@ -1,0 +1,58 @@
+// OpenCode: one SQLite file with sessions, messages and parts.
+import { existsSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { query } from './sqlite.js';
+import * as F from '../facts.js';
+
+const DB = path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local/share'), 'opencode', 'opencode.db');
+
+export default class OpenCodeLog {
+  static resume = (id) => ['opencode', '-s', id];
+  static start = (prompt) => ['opencode', ...(prompt ? ['--prompt', prompt] : [])];
+
+  constructor(proc) { this.proc = proc; this.cache = null; }
+
+  refresh() {
+    if (!existsSync(DB)) return {};
+    const s = this.#session();
+    if (!s) return { steps: [] };
+    const stamp = `${s.id} ${query(DB, 'select max(time_updated) m, count(*) n from part where session_id = ?', s.id).map((r) => `${r.m} ${r.n}`)} ${s.time_updated}`;
+    if (stamp === this.stamp) return this.cache;
+    this.stamp = stamp;
+    const messages = query(DB, 'select id, time_created, data from message where session_id = ? order by time_created desc limit 60', s.id).reverse().map((m) => ({ ...m, data: JSON.parse(m.data) }));
+    const parts = messages.length ? query(DB, 'select message_id, time_created, data from part where session_id = ? and time_created >= ? order by time_created, id', s.id, messages[0].time_created) : [];
+    const role = new Map(messages.map((m) => [m.id, m.data.role])), steps = [];
+    for (const p of parts) { const d = JSON.parse(p.data), x = this.#step(d, role.get(p.message_id), p.time_created); if (x) steps.push(x); }
+    const last = messages.findLast((m) => m.data.role === 'assistant')?.data, end = messages.at(-1);
+    const tk = last?.tokens;
+    return (this.cache = {
+      id: s.id, title: s.title, steps, model: last?.modelID, tokens: tk ? tk.total ?? (tk.input + tk.output + tk.reasoning + tk.cache.read + tk.cache.write) : null,
+      busy: end ? end.data.role === 'user' || !end.data.time?.completed || end.data.finish === 'tool-calls' : false,
+      since: end?.data.time?.completed || end?.time_created || null, error: last?.error ? F.cut(last.error.data?.message || last.error.name, 200) : null,
+    });
+  }
+
+  // Two OpenCode tabs can share a folder. The tab title ends with the session title, so prefer that match.
+  #session() {
+    const rows = query(DB, 'select id, title, time_updated from session where directory = ? and parent_id is null and time_updated >= ? order by time_updated desc limit 12', this.proc.cwd, this.proc.started - 5000);
+    const name = (this.proc.tabName || '').replace(/^OC \| /, '').replace(/ \([^)]*\)$/, '').replace(/…$|\.\.\.$/, '');
+    return rows.find((r) => name.length > 6 && r.title.startsWith(name)) || rows.find((r) => r.id === this.cache?.id) || rows[0];
+  }
+
+  #step(d, role, t) {
+    if (d.type === 'text' && d.text?.trim() && !d.synthetic) return role === 'user' ? F.user(d.text, { t }) : F.say(d.text, { t });
+    if (d.type !== 'tool') return null;
+    const st = d.state || {}, i = st.input || {}, x = { t: st.time?.start || t, open: st.status === 'running' || st.status === 'pending' };
+    if (d.tool === 'bash') { const s = F.run(i.command, x); if (!x.open) F.finishRun(s, st.output ?? st.error ?? '', st.status === 'error' ? 1 : st.metadata?.exit); return s; }
+    if (d.tool === 'edit') return F.edit(i.filePath, i.oldString, i.newString, x);
+    if (d.tool === 'write') return F.edit(i.filePath, '', i.content, x);
+    if (d.tool === 'question') return { kind: 'ask', questions: (i.questions || []).map((q) => ({ q: q.question, options: (q.options || []).map((o) => o.label) })), size: 1, ...x };
+    return F.look(`${d.tool} ${i.filePath || i.pattern || i.url || i.description || ''}`.trim(), x);
+  }
+
+  static closed(cwd) {
+    if (!existsSync(DB)) return [];
+    return query(DB, 'select id, title, time_updated t from session where directory = ? and parent_id is null and time_archived is null order by time_updated desc limit 24', cwd).map((r) => ({ ...r }));
+  }
+}
