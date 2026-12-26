@@ -48,7 +48,7 @@ async function visit(name, size, url, allowed = null) {
   };
   return p;
 }
-const button = (text, inside = 'document') => `[...${inside}.querySelectorAll('button')].find((b) => b.textContent.includes(${JSON.stringify(text)}) && b.offsetParent)`;
+const button = (text, inside = 'document') => `[...${inside}.querySelectorAll('button')].find((b) => b.textContent.includes('${text}') && b.offsetParent)`;
 const badge = "+(document.querySelector('.badge')?.textContent || 0)";
 
 const t = await demo(), web = (name) => pathToFileURL(path.resolve('docs', name)).href;
@@ -61,7 +61,7 @@ async function use(name, size, url) {
   await p.tap('a choice', "document.querySelector('.card .opt')"); await p.see('the agent got the answer', `${badge} < ${before}`);
   await p.press('ArrowDown'); await p.see('the next card', "document.getElementById('feed').scrollTop > 200");
   await p.press('t'); await p.see('the terminal', "!document.getElementById('term').hidden"); await p.press('Escape'); await p.see('the terminal closes', "document.getElementById('term').hidden");
-  for (const page of ['Projects', 'Inbox', 'Settings']) { await p.tap(page, button(page, "document.getElementById('nav')")); await p.see(`the page ${page}`, `document.querySelector('#page h2')?.textContent.includes(${JSON.stringify(page)})`); }
+  for (const page of ['Projects', 'Inbox', 'Settings']) { await p.tap(page, button(page, "document.getElementById('nav')")); await p.see(`the page ${page}`, `document.querySelector('#page h2')?.textContent.includes('${page}')`); }
   await p.end();
 }
 try {
