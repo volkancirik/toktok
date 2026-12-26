@@ -26,6 +26,8 @@ export function parseMenu(screen) {
   // No command found: keep the text above the menu, so that nobody approves something unseen.
   if (m.kind === 'approval' && !m.command) m.context = L.slice(Math.max(0, m.top - 22), m.top).filter((l) => l.trim() && !RULE.test(l)).slice(-14);
   delete m.top; delete m.approval;
+  // "Yes to everything" stays out on purpose, so that no tap can allow it. Pick it in the terminal.
+  if (m.kind === 'approval') m.options = m.options.filter((o) => !/^run everything|again for anything/i.test(o.label));
   // In a narrow pane the end of a label is on the next line.
   if (m.kind !== 'question') for (const o of m.options) if (o.note) { o.label += ` ${o.note}`; delete o.note; }
   m.sig = createHash('sha1').update(JSON.stringify([m.title, m.command, m.options.map((o) => o.label)])).digest('hex').slice(0, 12);
@@ -98,7 +100,7 @@ function radio(L) {
   const many = at(L[rows[0]])[2][0] === '[';
   if (many && !L.slice(rows.at(-1) + 1).some((l) => /Enter:submit/i.test(l))) return null;
   const top = rows[0], above = L.slice(Math.max(0, top - 24), top), from = above.findLastIndex((l) => /^\s*›\s+\S/.test(l));
-  // "Yes to everything" has no key of its own. It stays out on purpose: pick it in the terminal.
+  // A line without a key cannot be picked safely, so it stays out.
   const options = rows.map((r) => { const [, key, box, text] = at(L[r]), [label, ...note] = text.split(/\s{2,}/); return { label, ...(note.length && { note: note.join(' ') }), ...(many && { checked: box[1] !== ' ' }), keys: [key] }; }).filter((o) => o.keys[0]);
   if (options.length < 2) return null;
   if (many) options.push({ label: 'Submit', keys: [KEY.enter] });
@@ -161,7 +163,7 @@ function findCommand(L, top) {
 }
 
 // Signs on the screen that the agent works at this moment.
-export const looksBusy = (screen) => /esc (to )?interrupt|ctrl\+c to stop|⠋|⠙|⠹|⠸|⠼|⠴|⠦|⠧|⠇|⠏/.test(String(screen).split('\n').slice(-25).join('\n'));
+export const looksBusy = (screen) => /esc (to )?interrupt|ctrl\+c to stop|⠋|⠙|⠹|⠸|⠼|⠴|⠦|⠧|⠇|⠏/.test(String(screen).trimEnd().split('\n').slice(-25).join('\n'));
 
 // The agent may end its turn with "A, B or C?" in plain text. Offer those as buttons.
 export function quickReplies(text) {

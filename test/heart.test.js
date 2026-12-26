@@ -30,3 +30,12 @@ test('a button that you set to "continue" may answer a question', async () => {
   assert.equal(typed[0], 'Looks good, continue.');
 });
 test('the default heart says that it is not an approval', () => { assert.match(clean().thumbsText, /not an approval/); });
+
+test('Cursor: a lost Enter key is pressed again', async () => {
+  const { c, typed } = await agent('Ready.'), a = c.agents.get('k'); a.kind = 'cursor';
+  const list = a.tab.terminal.list; let enters = 0;
+  a.tab.terminal.write = async (id, text) => { typed.push(text); if (text === '\r') enters++; a.tab.screen = enters < 2 ? '  → hello potato' : '  hello potato\n  → Add a follow-up'; };
+  a.tab.terminal.list = async () => [{ ...(await list())[0], screen: a.tab.screen, terminal: a.tab.terminal }];
+  await c.say('k', 'hello potato');
+  assert.deepEqual(typed, ['hello potato', '\r', '\r']);
+});

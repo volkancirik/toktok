@@ -8,13 +8,15 @@ import GeminiLog from './logs/gemini.js';
 import GrokLog from './logs/grok.js';
 import AntigravityLog from './logs/antigravity.js';
 
+// Cursor can lose the Enter key of the first message after its start. Then the text is still in the input line.
+const cursorUnsent = (screen, text) => { const l = screen.split('\n').findLast((x) => /^\s*→ /.test(x))?.replace(/^\s*→ /, '').trim(); return Boolean(l) && l !== 'Add a follow-up' && text.split('\n')[0].startsWith(l.slice(0, 30)); };
 // Antigravity writes its log late, but its last line on the screen always tells if it works.
 const antigravityBusy = (screen) => { const l = screen.trimEnd().split('\n').at(-1); return /^esc to cancel\b/.test(l) ? true : /^\? for shortcuts\b/.test(l) ? false : null; };
 
 export const KINDS = {
   claude: { label: 'claude-code', logo: 'claude-color', bin: 'claude', Log: ClaudeLog, match: (b, c) => b === 'claude' || /@anthropic-ai\/claude-code|\/claude\/versions\//.test(c) },
   codex: { label: 'codex', logo: 'codex-color', bin: 'codex', Log: CodexLog, match: (b, c) => b === 'codex' && !/^\S+\s+(app-server|exec|e|mcp|mcp-server|login|exec-server|review)\b/.test(c) },
-  cursor: { label: 'cursor', logo: 'cursor', bin: 'cursor-agent', Log: CursorLog, match: (b, c) => b === 'cursor-agent' || /\/cursor-agent\/versions\//.test(c) },
+  cursor: { label: 'cursor', logo: 'cursor', bin: 'cursor-agent', Log: CursorLog, unsent: cursorUnsent, match: (b, c) => b === 'cursor-agent' || /\/cursor-agent\/versions\//.test(c) },
   opencode: { label: 'opencode', logo: 'opencode', bin: 'opencode', Log: OpenCodeLog, match: (b, c) => /^\.?opencode$/.test(b) && !/^\S+\s+(serve|web|run|acp)\b/.test(c) },
   gemini: { label: 'gemini', logo: 'gemini-color', bin: 'gemini', Log: GeminiLog, match: (b, c) => b === 'gemini' || /\/(bin\/gemini|gemini-cli\/)/.test(c) },
   grok: { label: 'grok', logo: 'grok', bin: 'grok', Log: GrokLog, match: (b, c) => b === 'grok' || b === 'agent-host' || /\/\.grok\/bin\//.test(c) },

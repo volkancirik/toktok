@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { looksBusy } from '../src/screen.js';
 import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -80,4 +81,5 @@ test('settings: bad values fall back to the default', () => {
   const c = clean({ order: ['waiting'], buttons: { heart: 'explode' }, stuckMinutes: -1, port: 'x', hideFolders: ['~/a', ' '], sound: false, evil: 1 });
   assert.deepEqual([c.order, c.buttons, c.stuckMinutes, c.port, c.hideFolders, c.sound, c.evil], [DEFAULTS.order, DEFAULTS.buttons, 10, 4747, ['~/a'], false, undefined]);
 });
+test('a working agent at the top of a tall, empty window', () => { assert.equal(looksBusy(`→ Add a follow-up    ctrl+c to stop\n  Auto\n${'\n'.repeat(40)}`), true); });
 test('QR code has the right size', () => { assert.equal(qr('http://100.101.102.103:4747/?k=' + 'a'.repeat(48)).length, 37); });

@@ -39,7 +39,7 @@ test('Codex: approval of a command', () => {
 });
 test('Cursor: approval of a command', () => {
   const m = parseMenu(`  $ node count.js && rm -r old && ls -la Waiting for approval...\n${rule}\n $  node count.js && rm -r old && ls -la in .\n\n Run this command?\n Not in allowlist: node, rm\n  → Run (once) (y)\n    Add Shell(node), Shell(rm) to allowlist? (tab)\n    Run Everything (shift+tab)\n    Skip & tell the agent what to do instead (esc or n)\n`);
-  assert.equal(m.kind, 'approval'); assert.equal(m.command, 'node count.js && rm -r old && ls -la'); assert.deepEqual(keys(m), [['y'], [KEY.tab], [KEY.shiftTab], ['n']]);
+  assert.equal(m.kind, 'approval'); assert.equal(m.command, 'node count.js && rm -r old && ls -la'); assert.deepEqual(keys(m), [['y'], [KEY.tab], ['n']], 'no "Run Everything"');
 });
 test('Cursor: the trust menu in a box', () => {
   const m = parseMenu('  ╭──────────╮\n  │  Do you trust the contents of this directory?   │\n  │     │\n  │    /Users/x/tab   │\n  │    │\n  │  ▶ [a] Trust this workspace    │\n  │    [q] Quit      │\n  │    │\n  │  Use arrow keys to …, Enter to select, or press the key shown  │\n  ╰──────────╯\n');

@@ -69,8 +69,6 @@ You can change the order, the times, and what each button does on the Settings p
 | Gemini CLI | written from its source code, not tested | not tested |
 | Copilot, Goose, Amp, Qwen Code, Aider, Droid, Crush | no, TokTok shows their screen | not tested |
 
-Grok Build has the choice "Yes, and don't ask again for anything". TokTok does not show it, so that no tap can allow everything. You can still pick it in the terminal.
-
 To add an agent, add one entry in `src/kinds.js`. If it writes a log, add a reader in `src/logs/`.
 
 ## Safety
@@ -80,6 +78,7 @@ TokTok can type into your terminals, so it is strict.
 - It listens on `127.0.0.1` only. Each request needs a secret key, and pages from other sites get no access.
 - It reads the screen again just before it types. If the menu changed or is gone, it types nothing.
 - A message or a heart is refused while a menu is open, because the text could pick a choice.
+- It does not show the choices "Run Everything" (Cursor) and "don't ask again for anything" (Grok), so that no tap can allow everything. You can still pick them in the terminal.
 - It sends nothing to the internet. It has no account, no tracking and no AI of its own. All captions come from the logs of your agents.
 - It does not change the settings of your agents.
 

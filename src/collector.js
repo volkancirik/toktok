@@ -170,6 +170,13 @@ export class Collector extends EventEmitter {
       await wait(Math.min(1200, 250 + t.length / 4));
       if (await this.#fresh(a)) throw new Refused('A menu opened while TokTok typed. The text was not sent. Open the terminal to check.', 'menu');
       await a.tab.terminal.write(a.tab.id, KEY.enter);
+      const unsent = KINDS[a.kind].unsent;
+      for (let i = 0; unsent; i++) {
+        await wait(700);
+        if (await this.#fresh(a) || !unsent(a.tab.screen, t)) break;
+        if (i === 6) throw new Refused('The message is typed, but the agent did not take it. Open the terminal and press Enter.', 'stuck');
+        await a.tab.terminal.write(a.tab.id, KEY.enter);
+      }
       wait(400).then(() => this.#fresh(a)).then(() => this.#show(a)).catch(() => {});
       return { ok: true };
     });
