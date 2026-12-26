@@ -1,28 +1,40 @@
 #!/usr/bin/env node
-import { execFile } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync } from 'node:fs';
+import { execFile, spawn } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, openSync, readFileSync } from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Collector } from '../src/collector.js';
-import { createServer, tailscaleIp } from '../src/server.js';
-import { loadConfig, loadState, saveConfig, saveState, token } from '../src/config.js';
+import { Link } from '../public/link.js';
+import { DIR, loadConfig, token } from '../src/config.js';
+import { build, serve } from '../src/serve.js';
 
-const args = process.argv.slice(2), has = (f) => args.includes(f), val = (f) => (has(f) ? args[args.indexOf(f) + 1] : undefined);
+const args = process.argv.slice(2), has = (f) => args.includes(f), val = (f) => (has(f) ? args[args.indexOf(f) + 1] : undefined), MAC = process.platform === 'darwin';
+const wait = (ms) => new Promise((r) => setTimeout(r, ms)), stop = (text) => { console.error(text); process.exit(1); };
 
 if (has('--help') || has('-h')) {
   console.log(`TokTok: a video feed for your coding agents. The one that needs you comes first.
 
-  toktok                  start and open the page
-  toktok --only <folder>  show only agents in this folder, for this run
-  toktok --port <n>       use another port (default 4747)
-  toktok --no-open        do not open the browser
-  toktok install-skill    add the /toktok skill to the agents on this machine`);
+  toktok                  start in the background and open the page
+  toktok phone            show a code that opens TokTok on your phone, in the same Wi-Fi
+  toktok phone off        close phone access
+  toktok status           does it run, and who has access
+  toktok stop             stop it
+  toktok --demo           made-up agents, to try TokTok or to show it
+  toktok install-skill    add the /toktok skill to the agents on this machine
+
+  --only <folder>         show only agents in this folder, for this run
+  --port <n>              use another port (default 4747)
+  --no-open               do not open the browser
+  --tailscale             with "phone": use your Tailscale network, from any place
+  --foreground            stay in this terminal and show errors here`);
   process.exit(0);
 }
 
-if (args[0] === 'install-skill') {
+const job = args.find((a, i) => !a.startsWith('-') && !['--only', '--port'].includes(args[i - 1])) || 'start', demo = has('--demo');
+if (!['start', 'phone', 'status', 'stop', 'install-skill'].includes(job)) stop(`TokTok does not know "${job}". See: toktok --help`);
+
+if (job === 'install-skill') {
   const from = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'skill'), home = os.homedir();
   for (const [name, dir, root = dir] of [['Claude Code', '.claude'], ['Codex', '.codex'], ['Cursor', '.cursor'], ['OpenCode', '.config/opencode'], ['Gemini', '.gemini'], ['Grok Build', '.grok'], ['Antigravity', '.gemini/antigravity-cli', '.gemini/config']]) {
     if (!existsSync(path.join(home, dir))) continue;
@@ -33,38 +45,65 @@ if (args[0] === 'install-skill') {
   process.exit(0);
 }
 
-let config = loadConfig();
-const port = Number(val('--port')) || config.port, only = val('--only'), key = token(), url = `http://127.0.0.1:${port}/?k=${key}`;
-const openPage = () => { if (!has('--no-open')) execFile(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], () => {}); };
+for (const f of ['--only', '--port']) if (has(f) && !val(f)) stop(`${f} needs a value. See: toktok --help`);
+const port = Number(val('--port')) || loadConfig().port + (demo ? 1 : 0), base = `http://127.0.0.1:${port}`;
+// What answers on this port? Returns the build of TokTok, 'other' for another program, or null.
+const probe = () => new Promise((res) => { const r = http.request({ host: '127.0.0.1', port, path: '/api/hello', method: 'POST', timeout: 1500 }, (x) => { let b = ''; x.on('data', (d) => (b += d)); x.on('end', () => { try { res(JSON.parse(b).build || 'other'); } catch { res('other'); } }); }); r.on('timeout', () => { res('other'); r.destroy(); }).on('error', () => res(null)).end(); });
+const link = () => new Link(`mac.${token()}`, base);
+const busy = () => stop(`Another program uses port ${port}. Try: toktok --port ${port + 2}`);
+const gone = async () => { for (let i = 0; i < 50 && await probe(); i++) await wait(100); };
 
-// A second start only opens the page of the first one.
-const running = await new Promise((res) => http.get({ host: '127.0.0.1', port, path: '/', timeout: 1500 }, (r) => { let b = ''; r.on('data', (d) => (b += d)); r.on('end', () => res(b.includes('TokTok') ? 'toktok' : 'other')); }).on('timeout', function () { res('other'); this.destroy(); }).on('error', () => res(null)));
-if (running === 'toktok') { console.log(`TokTok runs already: ${url}`); openPage(); process.exit(0); }
-if (running) { console.error(`Another program uses port ${port}. Try: toktok --port ${port + 1}`); process.exit(1); }
+if (has('--foreground')) {
+  try { await serve({ port, only: val('--only'), demo }); } catch (e) { if (e.code === 'EADDRINUSE') busy(); stop(e.message); }
+  console.log(`TokTok runs at ${base}. Stop it with Ctrl+C.`);
+  if (!has('--no-open')) open();
+} else await main();
 
-const state = loadState();
-let timer; const save = () => { clearTimeout(timer); timer = setTimeout(() => saveState(state), 300); };
-const getConfig = () => (only ? { ...config, onlyFolders: [path.resolve(only)] } : config);
-const collector = new Collector({ getConfig, state, save });
+function open() { execFile(MAC ? 'open' : 'xdg-open', [`${base}/#k=mac.${token()}`], () => {}); }
 
-let phone = null;
-async function setPhone(on) {
-  config = saveConfig({ ...config, phone: on });
-  if (!on) { phone?.close(); phone?.closeAllConnections(); phone = null; return null; }
-  const ip = await tailscaleIp();
-  if (!ip) { config = saveConfig({ ...config, phone: false }); return null; }
-  if (!phone) { phone = web.make(); await new Promise((ok, no) => phone.once('error', no).listen(port, ip, ok)); web.addHost(ip); }
-  return ip;
+async function start() {
+  const now = await probe(), log = path.join(DIR, demo ? 'demo.log' : 'toktok.log');
+  if (now === 'other') busy();
+  // Another version runs, or it shows other folders than you ask for now: start it again. Its state is on disk.
+  if (now === build() && (job !== 'start' || (await link().json('config')).only === (has('--only') ? path.resolve(val('--only')) : ''))) return false;
+  if (now) { await link().json('quit', {}); await gone(); }       // an older version still runs
+  mkdirSync(DIR, { recursive: true, mode: 0o700 }); const out = openSync(log, 'w', 0o600);
+  const more = ['--only', '--port'].flatMap((f) => (has(f) ? [f, f === '--only' ? path.resolve(val(f)) : val(f)] : []));
+  const p = spawn(process.execPath, [fileURLToPath(import.meta.url), '--foreground', '--no-open', ...(demo ? ['--demo'] : []), ...more], { detached: true, stdio: ['ignore', out, out], cwd: os.homedir() });
+  let dead = false; p.on('exit', () => (dead = true));
+  for (let i = 0; i < 100 && !dead; i++) { if (await probe() === build()) { p.unref(); return true; } await wait(100); }
+  stop(`TokTok did not start.\n${readFileSync(log, 'utf8').trim()}`);
 }
-const web = createServer({ collector, token: key, port, getConfig, setPhone, setConfig: (c) => { config = saveConfig({ ...config, ...c, ...(only && { onlyFolders: config.onlyFolders }), phone: config.phone, port: config.port }); return getConfig(); } });
-web.make().on('error', (e) => { console.error(e.code === 'EADDRINUSE' ? `Another program uses port ${port}. Try: toktok --port ${port + 1}` : e.message); process.exit(1); }).listen(port, '127.0.0.1', () => { console.log(`TokTok: ${url}\nKeep this address private. It can type into your terminals. Stop with Ctrl+C.`); openPage(); });
-if (config.phone) setPhone(true).catch((e) => console.error(`Phone access is off: ${e.message}`));
 
-// Poll fast while a page is open, and slowly while no page is open.
-let wake;
-collector.on('client', () => wake?.());
-for (;;) {
-  const t = Date.now();
-  try { await collector.poll(); if (process.env.TOKTOK_DEBUG && Date.now() - t > 600) console.error(`slow round: ${Date.now() - t} ms`); } catch (e) { console.error(e.message); }
-  await new Promise((r) => { wake = r; setTimeout(r, web.clients.size ? Math.min(2000, Math.max(700, 3 * (Date.now() - t))) : 15000); });
+async function main() {
+  if (job === 'stop') {
+    const now = await probe(); if (!now || now === 'other') return console.log('TokTok does not run.');
+    await link().json('quit', {}); await gone(); return console.log('TokTok stopped.');
+  }
+  if (job === 'status') {
+    const now = await probe(); if (!now || now === 'other') return console.log('TokTok does not run. Start it with: toktok');
+    const p = await link().json('phone'), way = { on: { wifi: 'on, in this Wi-Fi', tailscale: 'on, over Tailscale' }[p.mode], away: 'closed, because this machine is in another network', offline: 'waits for the network', off: 'off' }[p.state];
+    console.log(`TokTok runs at ${base}${now === build() ? '' : ' (an older version: "toktok" starts the new one)'}\nPhone access: ${way}`); for (const d of p.devices) console.log(`  ${d.name}, added ${new Date(d.added).toLocaleDateString()}`); return;
+  }
+  const fresh = await start();
+  if (job === 'phone') return phone();
+  // An agent can run this command, and all that it prints goes to the company of its model. So the key is not printed there.
+  console.log(`TokTok ${fresh ? 'runs' : 'runs already'} in the background. ${has('--no-open') && process.stdout.isTTY ? `Open: ${base}/#k=mac.${token()}\nKeep this address private. It can type into your terminals.` : has('--no-open') ? 'Run "toktok" in a terminal to open the page.' : 'The page opens in your browser.'}\nPhone: toktok phone     Stop: toktok stop`);
+  if (!has('--no-open')) open();
+}
+
+async function phone() {
+  const t = link(), off = args.includes('off'), mode = off ? 'off' : has('--tailscale') ? 'tailscale' : 'wifi', r = await t.json('phone', { mode, invite: !off }).catch((e) => stop(e.message));
+  if (off) return console.log('Phone access is off.');
+  if (!process.stdout.isTTY) return console.log('Phone access is on. The code is private, so TokTok shows it only in a terminal and in Settings.');
+  // Two rows of the code fit in one line of text. The colors are fixed, so that it also works in a light terminal.
+  const q = r.qr.map((l) => `0000${l}0000`), pad = ['0', '0', '0', '0'].map(() => '0'.repeat(q[0].length)), rows = [...pad, ...q, ...pad]; if (rows.length % 2) rows.push(pad[0]);
+  for (let y = 0; y < rows.length; y += 2) console.log(`\x1b[30;107m${[...rows[y]].map((c, x) => [' ', '▄', '▀', '█'][+c * 2 + +rows[y + 1][x]]).join('')}\x1b[0m`);
+  console.log(`\n1. ${mode === 'wifi' ? 'Connect your phone to the same Wi-Fi as this computer.' : 'Turn on Tailscale on your phone.'}\n2. Point its camera at the code, and tap the link.\n\nThe code is for one phone and works for 10 minutes. It can type into your terminals, so do not share it.${r.firewall ? '\nThe firewall of this Mac is on. If macOS asks about "node", allow it.' : ''}\nWaiting for your phone...`);
+  for (let i = 0; i < 400; i++) {
+    await wait(1500); const d = (await t.json('phone').catch(() => ({}))).devices?.find((x) => x.id === r.invite);
+    if (d) return console.log(`${d.name} is connected. Tip: in the browser of the phone, tap Share, then "Add to Home Screen".`);
+    if (i === 20) console.log('Nothing yet. Check that both use the same Wi-Fi, not a guest network, and that no VPN runs on the phone.');
+  }
+  console.log('The code has ended. Run "toktok phone" again for a new one.');
 }

@@ -24,7 +24,10 @@ export const DEFAULTS = {
   sound: true,
   onlyFolders: [],             // show only agents in these folders
   hideFolders: [],             // never show agents in these folders
-  phone: false,
+  phone: 'off',                // off | wifi | tailscale
+  phoneNet: '',                // the network where you turned it on
+  notify: true,                // Mac notifications, after you allow them in the browser
+  notifyDone: false,           // also when an agent finishes
   unsetEnv: [],                // environment names to remove when TokTok starts an agent
   port: 4747,
 };
@@ -32,6 +35,7 @@ export const DEFAULTS = {
 const okay = {
   buttons: (v) => v && typeof v === 'object' && Object.values(v).every((a) => ACTIONS.includes(a)),
   order: (v) => Array.isArray(v) && v.length === GROUPS.length && GROUPS.every((g) => v.includes(g)),
+  phone: (v) => ['off', 'wifi', 'tailscale'].includes(v),
   waitingFirst: (v) => v === 'oldest' || v === 'newest',
 };
 const list = (v) => Array.isArray(v) && v.every((x) => typeof x === 'string' && x.length < 500);
@@ -62,6 +66,10 @@ export const loadConfig = () => clean(read('config.json'));
 export const saveConfig = (c) => { const x = clean(c); write('config.json', x); return x; };
 export const loadState = () => ({ seen: {}, snoozed: {}, pins: [], hearts: {}, ...read('state.json') });
 export const saveState = (s) => write('state.json', s);
+
+export const loadDevices = () => { const l = read('devices.json'); return Array.isArray(l) ? l : []; };
+export const saveDevices = (l) => write('devices.json', l);
+export const saveToken = (t) => write('token', t);
 
 export function token() {
   try { const t = readFileSync(file('token'), 'utf8').trim(); if (/^[0-9a-f]{48}$/.test(t)) return t; } catch { /* first start */ }

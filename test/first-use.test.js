@@ -28,7 +28,7 @@ test('an agent that is not installed: the new tab says so and stays open', async
 test('the page puts no "false" on the screen', () => {
   // replaceChildren writes false and null as text. el() drops them.
   const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
-  assert.match(js, /'Watch again'\)\]\.filter\(Boolean\)/);
+  assert.match(js, /'Use TokTok on my phone'\)\]\.filter\(Boolean\)/);
 });
 test('TokTok never asks for the screen of a hidden agent', async () => {
   const asked = [], c = new Collector({ getConfig: () => clean({ hideFolders: ['/secret'] }), state: { seen: {}, snoozed: {}, pins: [], hearts: {} }, save() {}, terminals: [term({ list: async (t) => { asked.push(...t); return []; } })] });

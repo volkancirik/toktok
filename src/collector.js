@@ -181,10 +181,16 @@ export class Collector extends EventEmitter {
       // As a paste, the text cannot press keys if a menu opens at this moment. Commands such as /compact work only as typed text.
       if (/^[/!]\S*[^\n]*$/.test(t)) await a.tab.terminal.write(a.tab.id, t); else await a.tab.terminal.paste(a.tab.id, t);
       await wait(Math.min(1200, 250 + t.length / 4));
-      if (await this.#fresh(a)) throw new Refused('A menu opened while TokTok typed. The text was not sent. Open the terminal to check.', 'menu');
+      // An agent that still starts can lose the text. So wait until its screen shows it.
+      for (let i = 0; ; i++) {
+        if (await this.#fresh(a)) throw new Refused('A menu opened while TokTok typed. The text was not sent. Open the terminal to check.', 'menu');
+        if (shows(a.tab.screen, t)) break;
+        if (i === 6) throw new Refused('The agent does not show your text, so nothing is sent. It may still be starting. Try again, or open the terminal to check.', 'stuck');
+        await wait(500);
+      }
       const draft = draftBefore(a.tab.screen, t);
       if (draft) throw new Refused(`The input line already had the text "${cut(draft, 60)}". Your message is now behind it, and nothing is sent. Open the terminal to check.`, 'draft');
-      await a.tab.terminal.write(a.tab.id, KEY.enter);
+      await a.tab.terminal.write(a.tab.id, KEY.enter); a.sent = t;
       const unsent = KINDS[a.kind].unsent;
       for (let i = 0; unsent; i++) {
         await wait(700);
@@ -195,6 +201,32 @@ export class Collector extends EventEmitter {
       wait(400).then(() => this.#fresh(a)).then(() => this.#show(a)).catch(() => {});
       return { ok: true };
     });
+  }
+
+  // Ends the work of this moment. In an idle agent the same keys can close it, so TokTok looks again before it presses them.
+  stop(key) {
+    const a = this.get(key), rest = 'This agent does not work now, so there is nothing to stop.';
+    return this.#queue(a, async () => {
+      for (const k of KINDS[a.kind].stop ?? [KEY.esc]) {
+        const menu = await this.#fresh(a, true); this.#show(a);
+        if (menu) throw new Refused('A menu is open. Pick an answer there.', 'menu');
+        if (a.group !== 'working' && a.state !== 'stuck') throw new Refused(rest, 'idle');
+        await a.tab.terminal.write(a.tab.id, k); await wait(150);
+      }
+      for (let i = 0; i < 20; i++) { await wait(300); await this.#fresh(a); this.#show(a); if (a.group !== 'working' && a.state !== 'stuck') { await this.#takeBack(a); return { ok: true }; } }
+      throw new Refused('The agent did not stop yet. Open the terminal to check.', 'stuck');
+    });
+  }
+
+  // Some agents put your last message back into the input line when they stop. There it would mix with your next one.
+  // So TokTok deletes it, but only if it is exactly that message. Ctrl+U deletes one line.
+  async #takeBack(a) {
+    const mine = [a.sent, a.steps.findLast((s) => s.kind === 'user')?.text].filter(Boolean).map(tight); await wait(300);
+    if (await this.#fresh(a)) return; let was = tight(inputText(a.tab.screen)); if (!was || !mine.includes(was)) return;
+    for (let i = 0; i < 40; i++) {
+      await a.tab.terminal.write(a.tab.id, KEY.ctrlU); await wait(120); if (await this.#fresh(a)) return;
+      const now = tight(inputText(a.tab.screen)); if (!now || now === was || !was.startsWith(now)) return; was = now;
+    }
   }
 
   // Raw keys, only from the terminal view, where you see the real screen.
@@ -267,11 +299,27 @@ export function complete(menu, steps) {
   return best[0][0] > best[1][0] ? { ...menu, edit: best[0][1] } : menu;
 }
 
+// The text in the input line of the agent, also if it goes over many lines.
+const tight = (t) => t.replace(/\s+/g, '');
+export function inputText(screen) {
+  const l = screen.split('\n').map((x) => x.trimEnd()), end = l.findLastIndex((x) => /^\s*╹▀/.test(x)), out = [];
+  if (end > 0) { for (let i = end - 2; i >= 0 && /^\s*┃/.test(l[i]); i--) out.unshift(l[i].replace(/^\s*┃/, '').trim()); return out.join(' ').trim(); }      // OpenCode: a box without a sign, and its last line names the model
+  const at = l.findLastIndex((x) => /^\s*[│┃▌]?\s*[❯›>→](\s|$)/.test(x)); if (at < 0) return '';
+  for (let i = at; i < l.length; i++) { const x = l[i].replace(/^\s*[│┃▌]/, '').replace(/[│┃]$/, '').trim(); if (i > at && (!x || /^[─━═╭╮╰╯▀▄╹]/.test(x))) break; out.push(i > at ? x : x.replace(/^[❯›>→]\s*/, '')); }
+  return out.join(' ').trim();
+}
+
+// Is the start or the end of the text on the screen? A long paste shows only as "[Pasted text]".
+export function shows(screen, text) {
+  const all = tight(screen.replace(/[│┃▌]/g, '')), l = text.split('\n');
+  return /\[Pasted|\[\d+ lines/i.test(screen) || all.includes(tight(l[0]).slice(0, 12)) || all.includes(tight(l.at(-1)).slice(-12));
+}
+
 // Text that stood in the input line before TokTok typed. An example text in gray goes away when you type, a real one stays.
 export function draftBefore(screen, text) {
-  const line = screen.split('\n').map((l) => l.match(/^\s*[│┃▌]?\s*[❯›>→]\s(.*)$/)?.[1]).findLast((l) => l !== undefined) ?? '';
-  const start = text.split('\n')[0].slice(0, 24).trim(), at = /\[Pasted (text|content)/i.test(line) ? line.search(/\[Pasted/i) : line.lastIndexOf(start);
-  return at > 0 ? line.slice(0, at).trim() : '';
+  const line = inputText(screen), places = [...line.matchAll(/\S/g)].map((m) => m.index), all = tight(line), paste = line.search(/\[Pasted (text|content)/i);
+  let at = all.lastIndexOf(tight(text)); if (at < 0) at = paste >= 0 ? places.indexOf(paste) : all.indexOf(tight(text.split('\n')[0].slice(0, 24)));
+  return at > 0 ? line.slice(0, places[at]).trim() : '';
 }
 
 // Agents without a log reader: show the last part of their screen as one step.

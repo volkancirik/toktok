@@ -1,41 +1,33 @@
-// A small web server. It can type into your terminals, so it lets in only a browser that holds the secret key.
+// A small web server. It can type into your terminals, so it answers only requests that are signed with a key.
 import http from 'node:http';
-import { createReadStream, existsSync, statSync } from 'node:fs';
-import { execFile } from 'node:child_process';
-import { timingSafeEqual } from 'node:crypto';
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Refused } from './collector.js';
 import { MIME } from './facts.js';
 import { KINDS } from './kinds.js';
+import { firewall } from './phone.js';
 import { qr } from './qr.js';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json' };
+const policy = (more = '') => `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'${more}; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 const HEADERS = {
-  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'Content-Security-Policy': policy(),
   'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store',
 };
-const same = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && timingSafeEqual(x, y); };
 const installed = (bin) => (process.env.PATH || '').split(path.delimiter).some((d) => d && existsSync(path.join(d, bin)));
 const pour = (file, res) => createReadStream(file).on('error', () => res.destroy()).pipe(res);
 const isLocal = (ip) => /^(::1|127\.|::ffff:127\.)/.test(ip || '');
-const isTailnet = (ip) => { const m = String(ip || '').replace('::ffff:', '').match(/^100\.(\d+)\./); return Boolean(m && +m[1] >= 64 && +m[1] <= 127); };
 
-export function tailscaleIp() {
-  const tryOne = (bin) => new Promise((res) => execFile(bin, ['ip', '-4'], { timeout: 3000 }, (e, out) => res(e ? null : out.trim().split('\n')[0] || null)));
-  return ['tailscale', '/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale', '/Applications/Tailscale.app/Contents/MacOS/Tailscale'].reduce(async (p, b) => (await p) || tryOne(b), null);
-}
+export function createServer({ collector, auth, getConfig, setConfig, port, phone = null, quit = () => {}, build = '', demo = false, only = '' }) {
+  const clients = new Map(), hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
+  const drop = (id) => { for (const [c, who] of clients) if (!id || who === id) c.destroy(); };
 
-export function createServer({ collector, token, getConfig, setConfig, setPhone, port }) {
-  const clients = new Set();
-  const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
-  const addHost = (ip) => hosts.add(`${ip}:${port}`);
-
-  collector.on('change', (snap) => { const m = `data: ${JSON.stringify(snap)}\n\n`; for (const c of clients) if (c.writableLength > 8e6) c.destroy(); else c.write(m); });   // a page that stopped reading connects again by itself
+  collector.on('change', (snap) => { const m = `data: ${JSON.stringify(snap)}\n\n`; for (const c of clients.keys()) if (c.writableLength > 8e6) c.destroy(); else c.write(m); });   // a page that stopped reading connects again by itself
 
   const api = {
-    'GET /api/config': () => ({ config: getConfig(), kinds: Object.entries(KINDS).filter(([kind, k]) => k.Log && (installed(k.bin) || [...(collector.agents?.values() ?? [])].some((a) => a.kind === kind))).map(([kind, k]) => ({ kind, label: k.label, logo: k.logo })) }),
+    'GET /api/config': (b, q, own) => ({ config: getConfig(), own, demo, only, phones: auth.devices.length, nice: own ? null : phone?.nice(), kinds: Object.entries(KINDS).filter(([kind, k]) => k.Log && (installed(k.bin) || [...(collector.agents?.values() ?? [])].some((a) => a.kind === kind))).map(([kind, k]) => ({ kind, label: k.label, logo: k.logo })) }),
     'POST /api/config': (b) => { const c = setConfig(b); collector.publish(); collector.poll().catch(() => {}); return { config: c }; },
     'GET /api/closed': (b, q) => ({ sessions: collector.closed(folder(q.get('cwd'))) }),
     'GET /api/screen': (b, q) => collector.screen(q.get('key')),
@@ -47,18 +39,25 @@ export function createServer({ collector, token, getConfig, setConfig, setPhone,
     'POST /api/type': (b) => collector.type(b.key, b.text),
     'POST /api/seen': (b) => collector.seen(b.key),
     'POST /api/pin': (b) => collector.pin(b.key),
+    'POST /api/stop': (b) => collector.stop(b.key),
     'POST /api/snooze': (b) => collector.snooze(b.key, b.off ? 0 : getConfig().snoozeMinutes),
     'POST /api/focus': (b) => collector.focus(b.key),
     'POST /api/start': (b) => collector.start({ kind: b.kind, cwd: folder(b.cwd), prompt: b.prompt && String(b.prompt).slice(0, 8000), resume: b.resume && String(b.resume).match(/^[\w-]{8,80}$/)?.[0] }),
-    'POST /api/phone': async (b, q, req) => {
-      if (!isLocal(req.socket.remoteAddress)) throw new Refused('Change this on the Mac itself.', 'local');
-      const ip = await setPhone(Boolean(b.on));
-      if (!ip) return { on: false, error: b.on ? 'Tailscale is not running on this machine.' : null };
-      addHost(ip);
-      const url = `http://${ip}:${port}/?k=${token}`;
-      return { on: true, ip, qr: qr(url) };
-    },
   };
+  // Only this machine itself may do these. A phone cannot let in another phone.
+  const own = {
+    'GET /api/phone': () => phoneNow(),
+    'POST /api/phone': async (b) => {
+      if (['off', 'wifi', 'tailscale'].includes(b.mode)) try { await phone.set(b.mode); } catch (e) { throw new Refused(e.code === 'EADDRINUSE' ? `Another program uses port ${port} in your network.` : e.message, 'phone'); }
+      if (b.remove) { auth.remove(b.remove); drop(b.remove); }
+      const now = await phoneNow(); if (!b.invite || !phone.at) return now;
+      const { id, key } = auth.invite(), url = `http://${phone.at.ip}:${port}/#k=${id}.${key}`;
+      return { ...now, invite: id, url, qr: qr(url) };
+    },
+    'POST /api/renew': () => { if (demo) throw new Refused('The demo uses the key of TokTok. Change it there.', 'demo'); const key = auth.renew(); setTimeout(drop, 100); return { key }; },
+    'POST /api/quit': () => { setTimeout(quit, 100); },
+  };
+  const phoneNow = async () => ({ mode: getConfig().phone, state: phone.state, tailscale: Boolean(await phone.find.tailscale()), firewall: await firewall(), devices: auth.devices.map(({ id, name, added, last }) => ({ id, name, added, last })) });
 
   function folder(cwd) {
     const p = path.resolve(String(cwd || '').replace(/^~(?=\/|$)/, process.env.HOME));
@@ -68,24 +67,26 @@ export function createServer({ collector, token, getConfig, setConfig, setPhone,
 
   async function handle(req, res) {
     const send = (code, body, extra = {}) => { res.writeHead(code, { ...HEADERS, 'Content-Type': 'application/json', ...extra }); res.end(typeof body === 'string' ? body : JSON.stringify(body)); };
-    const ip = req.socket.remoteAddress;
-    // Three checks: who connects, which name the browser used (stops DNS tricks), and the key.
-    if (!isLocal(ip) && !(getConfig().phone && isTailnet(ip))) return req.socket.destroy();
-    if (!hosts.has(req.headers.host)) return send(403, { error: 'Unknown host name.' });
+    const ip = req.socket.remoteAddress, home = isLocal(ip) && hosts.includes(req.headers.host);
+    // Three checks: who connects, which name the browser used (stops DNS tricks), and the signature.
+    if (!isLocal(ip) && !phone?.allows(ip)) return req.socket.destroy();
+    if (![...hosts, ...(phone?.hosts() ?? [])].includes(String(req.headers.host).toLowerCase())) return send(403, { error: 'Unknown host name.' });
     const url = new URL(req.url, `http://${req.headers.host}`);
-    if (url.pathname === '/' && url.searchParams.has('k')) {
-      if (!same(url.searchParams.get('k'), token)) return send(403, { error: 'Wrong key.' });
-      return send(302, '', { Location: '/', 'Set-Cookie': `toktok_${port}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000` });
-    }
-    const cookie = (req.headers.cookie || '').split(/;\s*/).find((c) => c.startsWith(`toktok_${port}=`))?.split('=')[1] || '';
-    if (!same(cookie, token)) return send(403, '<!doctype html><meta charset="utf-8"><title>TokTok</title><body style="font:16px system-ui;padding:40px">Start TokTok with <code>toktok</code> in a terminal. It opens this page with your key.', { 'Content-Type': 'text/html; charset=utf-8' });
+    if (!url.pathname.startsWith('/api/')) return page(req, res, url, home, send);
+    if (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`) return send(403, { error: 'Wrong origin.' });
+    if (url.pathname === '/api/hello') return send(req.method === 'POST' ? 200 : 404, { session: auth.hello(), build });
+
+    const parts = []; let size = 0; for await (const c of req) { parts.push(c); if ((size += c.length) > 200000) return send(413, { error: 'Too large.' }); }
+    const text = Buffer.concat(parts).toString('utf8'), who = auth.check(req.headers['x-toktok'], req.method, req.url, text, req.headers['user-agent']);
+    if (who.error) return send(who.error === 'session' ? 401 : 403, { error: who.error === 'session' ? 'Say hello again.' : 'This key does not work any more.', code: who.error });
+    const mine = home && who.id === 'mac';
 
     if (url.pathname === '/api/stream') {
       res.writeHead(200, { ...HEADERS, 'Content-Type': 'text/event-stream' });
       res.write(`data: ${JSON.stringify(collector.snapshot || { agents: [], errors: [], loading: true })}\n\n`);
-      clients.add(res); collector.emit('client');
+      clients.set(res, who.id); collector.emit('client');
       const beat = setInterval(() => res.write(': beat\n\n'), 20000);
-      return req.on('close', () => { clearInterval(beat); clients.delete(res); });
+      return res.on('close', () => { clearInterval(beat); clients.delete(res); });
     }
     if (url.pathname === '/api/image') {
       const a = collector.agents.get(url.searchParams.get('key')), s = a?.steps[+url.searchParams.get('n') - (a.log?.dropped || 0)];
@@ -93,26 +94,26 @@ export function createServer({ collector, token, getConfig, setConfig, setPhone,
       if (!s?.image || !/^image\/(png|jpeg|webp|gif)$/.test(s.image.mime)) return send(404, { error: 'No image.' });
       res.writeHead(200, { ...HEADERS, 'Content-Type': s.image.mime }); return res.end(Buffer.from(s.image.data, 'base64'));
     }
-    const job = api[`${req.method} ${url.pathname}`];
-    if (job) {
-      let body = {};
-      if (req.method === 'POST') {
-        // A page on another site cannot set this header without our permission, and we never give it.
-        if (req.headers['x-toktok'] !== '1') return send(403, { error: 'Missing header.' });
-        if (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`) return send(403, { error: 'Wrong origin.' });
-        const parts = []; let size = 0; for await (const c of req) { parts.push(c); if ((size += c.length) > 200000) return send(413, { error: 'Too large.' }); }
-        try { body = JSON.parse(Buffer.concat(parts).toString('utf8') || '{}'); } catch { return send(400, { error: 'Not JSON.' }); }
-      }
-      try { return send(200, (await job(body, url.searchParams, req)) ?? { ok: true }); }
-      catch (e) { return send(e instanceof Refused ? 409 : 500, { error: e.message, code: e.code }); }
-    }
+    const name = `${req.method} ${url.pathname}`, job = api[name] || (mine && phone && own[name]);
+    if (!job) return send(own[name] ? 409 : 404, { error: own[name] ? 'You can change this only on the computer that runs TokTok.' : 'Not found.' });
+    let body = {}; if (req.method === 'POST') try { body = JSON.parse(text || '{}'); } catch { return send(400, { error: 'Not JSON.' }); }
+    try { return send(200, (await job(body, url.searchParams, mine)) ?? { ok: true }); }
+    catch (e) { return send(e instanceof Refused ? 409 : 500, { error: e.message, code: e.code }); }
+  }
+
+  // The page itself holds no secret, so it needs no signature.
+  function page(req, res, url, home, send) {
     if (req.method !== 'GET') return send(404, { error: 'Not found.' });
     const file = path.join(PUBLIC, url.pathname === '/' ? 'index.html' : path.normalize(decodeURIComponent(url.pathname)));
     if (!file.startsWith(PUBLIC + path.sep) || !existsSync(file) || !statSync(file).isFile()) return send(404, { error: 'Not found.' });
-    res.writeHead(200, { ...HEADERS, 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream' });
+    const nice = !home && phone?.nice(), head = { ...HEADERS, ...(nice && { 'Content-Security-Policy': policy(` http://${nice}`) }), 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream' };
+    res.writeHead(200, head);
+    // A home screen icon opens the address of the page. A manifest would replace it with one that has no key, so a phone gets none.
+    if (file.endsWith('index.html') && !home) return res.end(readFileSync(file, 'utf8').replace(/<link rel="manifest"[^>]*>\n?/, ''));
     pour(file, res);
   }
 
-  const make = () => http.createServer((req, res) => handle(req, res).catch((e) => { if (!res.headersSent) { res.writeHead(500, HEADERS); } res.end(); console.error(e.message); }));
-  return { make, clients, addHost };
+  // Lines stay open for a while, because a new one costs a phone in a weak Wi-Fi some time.
+  const make = () => http.createServer({ keepAliveTimeout: 75000 }, (req, res) => handle(req, res).catch((e) => { if (!res.headersSent) { res.writeHead(500, HEADERS); } res.end(); console.error(e.message); }));
+  return { make, clients };
 }

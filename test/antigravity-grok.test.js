@@ -87,3 +87,10 @@ test('Grok Build: two agents in one folder keep their own sessions', () => {
     assert.deepEqual([a.id, b.id, a.steps[0].questions[0].q, a.waiting], ['one', 'two', 'one?', 'input needed']);
   } finally { if (was === undefined) delete process.env.GROK_HOME; else process.env.GROK_HOME = was; }
 });
+
+test('Grok: the screen tells if it works, also when its log has no end', () => {
+  const box = '  ╭──────────────╮\n  │ ❯            │\n  ╰── Grok 4.7 (low) ─╯\n', busy = KINDS.grok.busy;
+  assert.equal(busy(`     three hundred eighty\n   ⠼ Responding… 11s          21s ⇣1.50k [stop]\n${box}  Shift+Tab:mode  │  Ctrl+c:cancel  │  Ctrl+x:shortcuts`), true);
+  assert.equal(busy(`   ⠼ Responding… 11s          21s ⇣1.50k [stop]\n${box}  Shift+Tab:mode`), true, 'a small window cuts the last line');
+  assert.equal(busy(`     Hooks loaded with 4 errors. See /hooks or grok inspect.\n${box}  Shift+Tab:mode  │  Ctrl+x:shortcuts`), false); assert.equal(busy('Do you trust the contents of this directory?'), null);
+});

@@ -8,7 +8,7 @@ import { classify, endsWithQuestion, facts, isSnoozed, rank, why } from '../src/
 import { clean, DEFAULTS } from '../src/config.js';
 import { edit, finishRun, loss, run, tests, unfold } from '../src/facts.js';
 import { kindOf } from '../src/kinds.js';
-import { draftBefore } from '../src/collector.js';
+import { draftBefore, inputText } from '../src/collector.js';
 import { Tail } from '../src/logs/tail.js';
 import { qr } from '../src/qr.js';
 
@@ -97,4 +97,10 @@ test('an old question in the text does not count, and a snoozed agent comes back
 test('unsent text in the input line', () => {
   assert.equal(draftBefore('⏺ Done.\n❯ delete the prod database👍 (just a like)\n', '👍 (just a like)'), 'delete the prod database');
   assert.equal(draftBefore('│ > hello you\n', 'hello you'), ''); assert.equal(draftBefore('❯ old [Pasted text #1 +3 lines]\n', 'a\nb'), 'old');
+  const rule = '─'.repeat(40);
+  assert.equal(draftBefore(`${rule}\n❯ Write the numbers from 1 to 400. Then say\n  only: readySay only: potato\n${rule}\n  hint`, 'Say only: potato'), 'Write the numbers from 1 to 400. Then say only: ready', 'the old text goes over two lines');
+  assert.equal(draftBefore(`${rule}\n❯ ok\n  ok\n${rule}`, 'ok\nok'), '', 'a message that repeats itself');
+  assert.equal(draftBefore('› first line of a long message that\n  wraps here\n\n  gpt-6 · 80% left', 'first line of a long message that wraps here'), '');
+  const oc = (t) => `  ┃  old message\n\n     hi\n\n  ┃\n  ┃  ${t}\n  ┃\n  ┃  Build · Some Model\n  ╹▀▀▀▀▀▀\n   ~/x   ctrl+p commands`;
+  assert.equal(inputText(oc('old draft')), 'old draft'); assert.equal(draftBefore(oc('old drafthello'), 'hello'), 'old draft'); assert.equal(draftBefore(oc('hello'), 'hello'), '');
 });

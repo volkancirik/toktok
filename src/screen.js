@@ -2,7 +2,7 @@
 // A menu is the one place where stray keys do harm, so this file decides when TokTok may type.
 import { createHash } from 'node:crypto';
 
-export const KEY = { enter: '\r', esc: '\x1b', tab: '\t', shiftTab: '\x1b[Z', up: '\x1b[A', down: '\x1b[B', right: '\x1b[C', left: '\x1b[D', ctrlC: '\x03', backspace: '\x7f' };
+export const KEY = { enter: '\r', esc: '\x1b', tab: '\t', shiftTab: '\x1b[Z', up: '\x1b[A', down: '\x1b[B', right: '\x1b[C', left: '\x1b[D', ctrlC: '\x03', ctrlU: '\x15', backspace: '\x7f' };
 
 const RULE = /^\s*[─╌━═▔▁-]{8,}\s*$/;
 const NUMBERED = /^(\s*)(?:([❯›>→●])\s*)?(\d{1,2})\.\s+(\S.*)$/;

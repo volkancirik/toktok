@@ -1,0 +1,69 @@
+// toktok --demo: made-up agents that react to your taps. It reads and types nothing on this machine.
+import { EventEmitter } from 'node:events';
+import { Refused } from './collector.js';
+import { edit, finishRun, run, say, user } from './facts.js';
+import { classify, facts, rank, why } from './feed.js';
+import { KINDS, makerOf } from './kinds.js';
+import { quickReplies } from './screen.js';
+
+const MIN = 60000, tests = (pass, fail) => (s) => finishRun(s, `# pass ${pass}\n# fail ${fail}`, fail ? 1 : 0);
+const options = (...l) => l.map((x) => (Array.isArray(x) ? { label: x[0], note: x[1] } : { label: x }));
+
+export class Demo extends EventEmitter {
+  constructor({ getConfig }) {
+    super(); this.getConfig = getConfig; this.agents = new Map(); this.pins = new Set(); this.sleep = new Set(); this.hearts = {}; this.seenAt = {};
+    const now = Date.now(), add = (key, kind, folder, title, model, tokens, ago, steps, more = {}) => this.agents.set(key, { key, kind, folder, title, model, tokens, since: now - ago, steps: steps.map((s, i) => ({ t: now - ago - (steps.length - i) * 20000, ...s })), busy: false, ...more });
+    add('demo-1', 'claude', 'bakery-shop', 'Remove the old price tables', 'claude-opus-5-6', 84000, 6 * MIN, [user('Clean up the price code. Delete what we do not use any more.'), run('grep -rl oldPrice src', { ok: true }), edit('src/price.js', 'import { old } from "./old-prices.js";', ''), tests(41, 0)(run('npm test')), say('Nothing uses the old tables now. I can delete them.')],
+      { menu: { kind: 'approval', title: 'Do you want to proceed?', command: 'rm -r src/old-prices', sig: 'd1', options: options('Yes', "Yes, and don't ask again for rm commands in bakery-shop", 'No, and tell Claude what to do differently'), loss: { count: 3, lines: 1284, files: [{ file: 'src/old-prices/2023.json', lines: 902, bytes: 40000 }, { file: 'src/old-prices/2022.json', lines: 361, bytes: 16000 }, { file: 'src/old-prices/index.js', lines: 21, bytes: 600 }] } } });
+    add('demo-2', 'grok', 'weather-app', 'Pick a chart for the rain forecast', 'grok-4.7', 31000, 2 * MIN, [user('Add a rain forecast to the home page.'), say('I have the data. One question before I draw it.')],
+      { menu: { kind: 'question', title: 'How do you want to see the rain?', sig: 'd2', options: options(['Bars for each hour', 'Easy to read on a phone'], ['One line for the day', 'Shows the trend'], ['Only a sentence', '"Rain from 3 to 5"']) } });
+    add('demo-3', 'codex', 'game-of-snakes', 'Make the snake faster at each level', 'gpt-6.2-sol', 52000, 4 * MIN, [user('The snake must get faster at each level.'), edit('src/snake.js', 'const speed = 5;', 'const speed = 5 + level * 1.5;\nconst turn = Math.max(60, 200 - level * 12);'), tests(17, 2)(run('npm test')), edit('src/snake.js', 'level * 1.5', 'Math.min(level, 9) * 1.5'), tests(19, 0)(run('npm test')), say('Done. The snake gets faster up to level 9, then the speed stays. All 19 tests pass.')]);
+    add('demo-4', 'antigravity', 'recipe-book', 'Import 200 recipes', 'gemini-4-neon', 23000, 40000, [user('Import the recipes from the CSV file.'), run('head -3 recipes.csv', { ok: true, out: ['name,time,serves', 'Lentil soup,40,4', 'Potato pie,75,6'] }), edit('import.js', '', 'const rows = parse(readFileSync("recipes.csv"));\nfor (const r of rows) await save(r);')], { busy: true, script: ['node import.js', 'node check.js --all', 'npm test'] });
+    add('demo-5', 'cursor', 'photo-frame', 'Show pictures from the camera', 'auto', null, 11 * MIN, [user('Show the newest pictures from the camera.'), run('npm install camera-link', { ok: false, out: ['npm error 404 Not Found: camera-link'] })], { error: 'The model does not answer (error 529). Try again.' });
+    add('demo-6', 'opencode', 'team-notes', 'Search in all notes', 'glm-5.3', 18000, 1 * MIN, [user('I want to search in all notes.'), say('I see two ways:\n\n1. Search while you type\n2. Search after you press Enter\n\nWhich one do you want?')]);
+    this.timer = setInterval(() => this.#work(), 2500); this.publish();
+  }
+
+  #work() {
+    for (const a of this.agents.values()) {
+      if (!a.busy) continue;
+      const open = a.steps.findLast((s) => s.open);
+      if (open) { finishRun(open, open.cmd === 'npm test' ? '# pass 24\n# fail 0' : '200 recipes saved', 0); open.open = false; }
+      else if (a.script?.length) a.steps.push(run(a.script.shift(), { t: Date.now(), open: true }));
+      else { a.busy = false; a.since = Date.now(); a.steps.push(say(a.end || 'All 200 recipes are in the book, and all 24 tests pass.', { t: Date.now() })); }
+      a.tokens = (a.tokens || 4000) + 900;
+    }
+    this.publish();
+  }
+
+  #go(a, end, script = ['git status', 'npm test']) { Object.assign(a, { busy: true, menu: null, error: null, since: Date.now(), script, end }); this.publish(); return { ok: true }; }
+  get(key) { const a = this.agents.get(key); if (!a) throw new Refused('This agent is closed.', 'closed'); return a; }
+
+  publish() {
+    const now = Date.now(), cfg = this.getConfig();
+    for (const a of this.agents.values()) Object.assign(a, { replies: [] }, classify({ ...a, menu: a.menu, seenAt: this.seenAt[a.key], changedAt: a.since }, cfg, now));
+    const agents = rank([...this.agents.values()], cfg).map((a) => ({
+      key: a.key, id: a.key, kind: a.kind, label: KINDS[a.kind].label, logo: KINDS[a.kind].logo, maker: makerOf(a.model, a.kind), model: a.model, tokens: a.tokens, title: a.title, cwd: `/demo/${a.folder}`, folder: a.folder,
+      group: a.group, state: a.state, since: a.since, why: why(a, now), facts: facts(a.steps), error: a.error || null, menu: a.menu || null, needsTerminal: false, replies: a.state === 'asks' ? quickReplies(a.steps.at(-1).text) : [], pinned: this.pins.has(a.key), snoozed: this.sleep.has(a.key),
+      hearts: this.hearts[a.key] || 0, chats: a.steps.filter((s) => s.kind === 'say' || s.kind === 'user').length, turn: a.steps.findLastIndex((s) => s.kind === 'user') + 1, steps: a.steps.map((s, n) => ({ ...s, n })), cols: 80, rows: 24, terminal: 'the demo', logError: null,
+    }));
+    this.snapshot = { agents, errors: [] }; this.emit('change', this.snapshot); return this.snapshot;
+  }
+
+  poll = async () => this.snapshot;
+  answer(key, sig, i) {
+    const a = this.get(key); if (a.menu?.sig !== sig || !a.menu.options[i]) throw new Refused('The menu changed. Read it again before you answer.', 'changed');
+    const pick = a.menu.options[i].label;
+    return /^no\b/i.test(pick) ? this.#go(a, 'I did not delete anything. What should I do with the files?', []) : this.#go(a, a.key === 'demo-1' ? 'The old price tables are gone. All 24 tests pass.' : `The home page now shows the rain: ${pick.toLowerCase()}. All 24 tests pass.`, a.key === 'demo-1' ? ['rm -r src/old-prices', 'npm test'] : undefined);
+  }
+  say(key, text) { const a = this.get(key); if (a.menu) throw new Refused('A menu is open. Answer it first, because typed text could pick a choice.', 'menu'); a.steps.push(user(text, { t: Date.now() })); return this.#go(a, 'This is a demo, so I only play a part. In real use, your message goes into the terminal of the agent.', ['npm test']); }
+  heart(key) { this.hearts[key] = (this.hearts[key] || 0) + 1; this.publish(); return { ok: true, hearts: this.hearts[key] }; }
+  stop(key) { const a = this.get(key); if (!a.busy) throw new Refused('This agent does not work now, so there is nothing to stop.', 'idle'); for (const s of a.steps) s.open = false; Object.assign(a, { busy: false, since: Date.now() }); a.steps.push(say('Stopped. Tell me what to do next.', { t: Date.now() })); this.publish(); return { ok: true }; }
+  seen(key) { this.seenAt[key] = Date.now(); return { ok: true }; }
+  pin(key) { const pinned = !this.pins.delete(key); if (pinned) this.pins.add(key); this.publish(); return { ok: true, pinned }; }
+  snooze(key, minutes) { if (minutes) this.sleep.add(key); else this.sleep.delete(key); this.publish(); return { ok: true }; }
+  screen(key) { const a = this.get(key); return { cols: 80, rows: 24, screen: [`${a.kind} (demo)`, '', ...a.steps.slice(-8).map((s) => (s.kind === 'user' ? `> ${s.text}` : s.kind === 'run' ? `$ ${s.cmd}\n${s.out.slice(-3).join('\n')}` : s.kind === 'edit' ? `Edit ${s.file}\n${s.add.map((l) => `+ ${l}`).join('\n')}` : s.text)), '', a.menu ? `${a.menu.title}\n${a.menu.options.map((o, i) => `  ${i + 1}. ${o.label}`).join('\n')}` : '> '].join('\n') }; }
+  closed() { return []; }
+  start() { throw new Refused('This is a demo. It cannot start a real agent.', 'demo'); }
+  focus = this.start; key = this.start; type = this.start;
+}

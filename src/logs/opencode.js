@@ -17,7 +17,7 @@ export default class OpenCodeLog {
     if (!existsSync(DB)) return {};
     const s = this.#session();
     if (!s) return { steps: [] };
-    const stamp = `${s.id} ${query(DB, 'select max(time_updated) m, count(*) n from part where session_id = ?', s.id).map((r) => `${r.m} ${r.n}`)} ${s.time_updated}`;
+    const newest = (table) => query(DB, `select max(time_updated) m, count(*) n from ${table} where session_id = ?`, s.id).map((r) => `${r.m} ${r.n}`), stamp = `${s.id} ${newest('part')} ${newest('message')} ${s.time_updated}`;
     if (stamp === this.stamp) return this.cache;
     this.stamp = stamp;
     const messages = query(DB, 'select id, time_created, data from message where session_id = ? order by time_created desc limit 60', s.id).reverse().map((m) => ({ ...m, data: JSON.parse(m.data) }));
@@ -31,7 +31,7 @@ export default class OpenCodeLog {
     return (this.cache = {
       id: s.id, title: s.title, steps, model: last?.modelID, tokens: tk ? tk.total ?? (tk.input + tk.output + tk.reasoning + tk.cache.read + tk.cache.write) : null,
       busy: end ? end.data.role === 'user' || !end.data.time?.completed || (end.data.finish === 'tool-calls' && !refused) : false,
-      since: end?.data.time?.completed || end?.time_created || null, error: last?.error ? F.cut(last.error.data?.message || last.error.name, 200) : null,
+      since: end?.data.time?.completed || end?.time_created || null, error: last?.error && last.error.name !== 'MessageAbortedError' ? F.cut(last.error.data?.message || last.error.name, 200) : null,
     });
   }
 

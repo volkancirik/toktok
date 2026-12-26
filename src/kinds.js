@@ -1,5 +1,6 @@
 // Which terminal programs count as agents, and how to read their logs.
 import path from 'node:path';
+import { KEY } from './screen.js';
 import ClaudeLog from './logs/claude.js';
 import CodexLog from './logs/codex.js';
 import OpenCodeLog from './logs/opencode.js';
@@ -11,6 +12,8 @@ import AntigravityLog from './logs/antigravity.js';
 // Cursor can lose the Enter key of the first message after its start. Then the text is still in the input line.
 const cursorUnsent = (screen, text) => { const l = screen.split('\n').findLast((x) => /^\s*→ /.test(x))?.replace(/^\s*→ /, '').trim(); return Boolean(l) && l !== 'Add a follow-up' && text.split('\n')[0].startsWith(l.slice(0, 30)); };
 // Antigravity writes its log late, but its last line on the screen always tells if it works.
+// Grok writes no end into its log if you stop it before its first word. Its last lines show how to stop it, but only while it works.
+const grokBusy = (screen) => { const l = screen.split('\n').filter((x) => x.trim()).slice(-14).join('\n'); return /Ctrl\+c:\s*cancel|\[stop\]\s*$/m.test(l) ? true : /Shift\+Tab:\s*mode/.test(l) ? false : null; };
 const antigravityBusy = (screen) => { const l = screen.trimEnd().split('\n').at(-1); return /^esc to cancel\b/.test(l) ? true : /^\? for shortcuts\b/.test(l) ? false : null; };
 
 // A run without a screen of its own, such as "claude -p" or "codex exec", is not an agent that you can talk to.
@@ -28,12 +31,13 @@ function oneShot(command, jobs, flags = ['-p', '--print']) {
 }
 
 export const KINDS = {
+  // stop: the keys that end the work of this moment. The agent itself stays open.
   claude: { label: 'claude-code', logo: 'claude-color', bin: 'claude', Log: ClaudeLog, match: (b, c) => (b === 'claude' || /@anthropic-ai\/claude-code|\/claude\/versions\//.test(c)) && !oneShot(c, ['mcp', 'update', 'upgrade', 'install', 'doctor', 'config', 'plugin', 'auth', 'login', 'logout', 'setup-token', 'migrate-installer', 'remote-control', 'daemon', 'server']) },
   codex: { label: 'codex', logo: 'codex-color', bin: 'codex', Log: CodexLog, match: (b, c) => b === 'codex' && !oneShot(c, ['app-server', 'exec', 'e', 'mcp', 'mcp-server', 'login', 'logout', 'exec-server', 'review', 'update', 'cloud', 'apply', 'sandbox'], []) },
-  cursor: { label: 'cursor', logo: 'cursor', bin: 'cursor-agent', Log: CursorLog, unsent: cursorUnsent, match: (b, c) => (b === 'cursor-agent' || /\/cursor-agent\/versions\//.test(c)) && !oneShot(c, ['login', 'logout', 'update', 'mcp', 'status', 'ls', 'models', 'worker', 'acp']) },
-  opencode: { label: 'opencode', logo: 'opencode', bin: 'opencode', Log: OpenCodeLog, match: (b, c) => /^\.?opencode$/.test(b) && !oneShot(c, ['serve', 'web', 'run', 'acp', 'auth', 'mcp', 'upgrade', 'models', 'stats', 'export', 'import', 'github'], []) },
+  cursor: { label: 'cursor', logo: 'cursor', bin: 'cursor-agent', stop: [KEY.ctrlC], Log: CursorLog, unsent: cursorUnsent, match: (b, c) => (b === 'cursor-agent' || /\/cursor-agent\/versions\//.test(c)) && !oneShot(c, ['login', 'logout', 'update', 'mcp', 'status', 'ls', 'models', 'worker', 'acp']) },
+  opencode: { label: 'opencode', logo: 'opencode', bin: 'opencode', stop: [KEY.esc, KEY.esc], Log: OpenCodeLog, match: (b, c) => /^\.?opencode$/.test(b) && !oneShot(c, ['serve', 'web', 'run', 'acp', 'auth', 'mcp', 'upgrade', 'models', 'stats', 'export', 'import', 'github'], []) },
   gemini: { label: 'gemini', logo: 'gemini-color', bin: 'gemini', Log: GeminiLog, match: (b, c) => (b === 'gemini' || /\/(bin\/gemini|gemini-cli\/)/.test(c)) && !oneShot(c, ['mcp', 'extensions', 'skills', 'hooks'], ['-p', '--prompt']) },
-  grok: { label: 'grok', logo: 'grok', bin: 'grok', Log: GrokLog, match: (b, c) => (b === 'grok' || b === 'agent-host' || /\/\.grok\/bin\//.test(c)) && !oneShot(c, ['login', 'logout', 'update', 'mcp', 'agent', 'models', 'version'], ['-p', '--single', '--prompt-file', '--prompt-json']) },
+  grok: { label: 'grok', logo: 'grok', bin: 'grok', stop: [KEY.ctrlC], Log: GrokLog, busy: grokBusy, match: (b, c) => (b === 'grok' || b === 'agent-host' || /\/\.grok\/bin\//.test(c)) && !oneShot(c, ['login', 'logout', 'update', 'mcp', 'agent', 'models', 'version'], ['-p', '--single', '--prompt-file', '--prompt-json']) },
   antigravity: { label: 'antigravity', logo: 'antigravity-color', bin: 'agy', Log: AntigravityLog, busy: antigravityBusy, match: (b, c) => (b === 'agy' || b === 'antigravity') && !oneShot(c, ['acp', 'server', 'mcp', 'mic-serve', 'remote-control', 'update', 'login'], ['-p', '--print', '--prompt', '--hub', 'mic-serve']) },
   // These have no log reader yet. TokTok reads their screen, so answers, comments and the terminal view work.
   copilot: { label: 'copilot', logo: 'githubcopilot', bin: 'copilot', match: (b) => b === 'copilot' },

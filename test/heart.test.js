@@ -7,7 +7,7 @@ import { clean } from '../src/config.js';
 async function agent(lastWords) {
   const typed = [], c = new Collector({ getConfig: () => clean(), state: { seen: {}, snoozed: {}, pins: [], hearts: {} }, save() {}, terminals: [] });
   const proc = { pid: process.pid, tty: '/dev/ttys999', started: 0, cwd: '/x' }, tab = { id: 't', tty: proc.tty, name: 'x', cols: 80, rows: 24, screen: '> ' };
-  tab.terminal = { label: 'fake', list: async () => [tab], write: async (id, text) => typed.push(text), paste: async (id, text) => tab.terminal.write(id, text) };
+  tab.terminal = { label: 'fake', list: async () => [tab], write: async (id, text) => { typed.push(text); if (text.length > 1 && text[0] !== '\x1b') tab.screen = `> ${text}`; }, paste: async (id, text) => tab.terminal.write(id, text) };
   const steps = [{ kind: 'user', text: 'do it', t: 1 }, { kind: 'say', text: lastWords, t: 2 }];
   c.agents.set('k', { key: 'k', kind: 'claude', proc, tab, steps, changedAt: 2, id: 'i', log: { refresh: () => ({ id: 'i', steps, busy: false, since: 2 }) } });
   c.processes = async () => new Map([[proc.tty, proc]]);
@@ -38,4 +38,13 @@ test('Cursor: a lost Enter key is pressed again', async () => {
   a.tab.terminal.list = async () => [{ ...(await list())[0], screen: a.tab.screen, terminal: a.tab.terminal }];
   await c.say('k', 'hello potato');
   assert.deepEqual(typed, ['hello potato', '\r', '\r']);
+});
+
+test('stop: only while the agent works, and each agent with its own keys', async () => {
+  const { c, typed } = await agent('Ready.'), a = c.agents.get('k'); let busy = false, left = 9;
+  const steps = a.steps, write = a.tab.terminal.write; a.log = { refresh: () => ({ id: 'i', steps, busy, since: Date.now() }) }; a.tab.terminal.write = async (id, t) => { await write(id, t); if (--left <= 0) busy = false; };
+  await assert.rejects(c.stop('k'), { code: 'idle' }); assert.deepEqual(typed, []);
+  busy = true; left = 1; await c.stop('k'); assert.deepEqual(typed, ['\x1b']);
+  typed.length = 0; a.kind = 'opencode'; busy = true; left = 2; await c.stop('k'); assert.deepEqual(typed, ['\x1b', '\x1b']);
+  typed.length = 0; busy = true; left = 1; await assert.rejects(c.stop('k'), { code: 'idle' }); assert.deepEqual(typed, ['\x1b'], 'it stopped after one key, so the second key stays away');
 });

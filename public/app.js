@@ -1,16 +1,25 @@
 import { $, el, icon, svg, avatar, words, markdown, count, short, ago } from './ui.js';
 import { pick, scene, approvalScene } from './clip.js';
+import { Link } from './link.js';
 
 const S = { agents: [], byKey: new Map(), tab: 'foryou', trail: [], at: 0, visited: new Map(), config: null, kinds: [], known: null, ends: 0, page: null };
 const feed = $('feed'), cards = new Map();
 const isEnd = (k) => k.startsWith('end-');
 const mark = (a) => `${a.group === 'idle' ? 'done' : a.group}|${a.since}|${a.menu?.sig || ''}`;
 
-async function api(path, body) {
-  const r = await fetch(`/api/${path}`, body ? { method: 'POST', headers: { 'content-type': 'application/json', 'x-toktok': '1' }, body: JSON.stringify(body) } : {}).catch(() => { throw new Error('TokTok does not answer.'); });
-  const j = await r.json().catch(() => ({ error: 'No answer from TokTok.' }));
-  if (!r.ok) throw Object.assign(new Error(j.error), { code: j.code });
-  return j;
+// The address brings the key once, after the "#", which a browser never sends. Then this browser keeps it for this page only.
+const HOME = ['127.0.0.1', 'localhost'].includes(location.hostname), given = location.hash.match(/^#k=(\w+\.[0-9a-f]+)$/)?.[1], who = given || localStorage.getItem('toktok-key') || '';
+if (given) localStorage.setItem('toktok-key', given);
+// On a phone the key stays in the address, because a home screen icon keeps only the address.
+if (HOME || who) history.replaceState(null, '', HOME ? '/' : `/#k=${who}`);
+addEventListener('hashchange', () => location.reload());
+S.link = new Link(who);
+const api = (path, body) => S.link.json(path, body);
+const pictures = new Map();
+function picture(path) {
+  if (!pictures.has(path)) pictures.set(path, S.link.call(path.replace('/api/', '')).then(async (r) => { if (!r.ok) throw new Error(); return URL.createObjectURL(await r.blob()); }));
+  if (pictures.size > 16) { const [old, p] = pictures.entries().next().value; pictures.delete(old); p.then((u) => URL.revokeObjectURL(u), () => {}); }
+  return pictures.get(path);
 }
 const attempt = (p) => p.catch((e) => { toast(e.message || 'TokTok does not answer.'); return null; });
 
@@ -111,14 +120,17 @@ function endCard(key) {
     root, play() {}, stop() {},
     update() {
       const all = visible(), busy = all.filter((a) => a.group === 'working').length, need = all.filter((a) => a.group === 'waiting').length;
-      const problem = S.tab === 'foryou' && S.errors?.[0], sum = `${all.length} ${busy} ${need} ${S.tab} ${S.loading} ${problem}`; if (sum === was) return; was = sum;
+      const problem = S.tab === 'foryou' && S.errors?.[0], sum = `${all.length} ${busy} ${need} ${S.tab} ${S.loading} ${problem} ${S.phones} ${canNotify && Notification.permission} ${S.own}`; if (sum === was) return; was = sum;
       const none = !all.length;
       if (none && S.loading) return root.replaceChildren(el('div.big', {}, 'Looks for your agents'));
       if (none && problem) return root.replaceChildren(el('div.big', {}, 'TokTok cannot see your agents'), el('p', {}, problem));
       root.replaceChildren(...[!none && svg(74, 74, [['circle', { cx: 37, cy: 37, r: 34, fill: 'none', stroke: '#fff', 'stroke-width': 2.5 }], ['path', { d: 'M22 38l10.500 10.500L53 27', fill: 'none', stroke: '#fff', 'stroke-width': 3.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }]]),
-        el('div.big', {}, none ? (S.tab === 'following' ? 'No pinned agents' : 'No agents are open') : 'You are all caught up'),
+        el('div.big', {}, none ? (S.tab === 'following' ? 'No pinned agents' : 'No agents are open') : need ? 'That was the last card' : 'You are all caught up'),
         el('p', {}, none ? (S.tab === 'following' ? 'Tap the + on a profile picture to pin an agent.' : 'Start one with the + button, or open one in your terminal.') : need ? `${count(need, 'agent')} still ${need === 1 ? 'waits' : 'wait'} for you.` : busy ? `${count(busy, 'agent')} ${busy === 1 ? 'works' : 'work'} now. TokTok tells you when one needs you.` : 'No agent needs you.'),
-        !none && el('button.main', { onclick: restart }, 'Watch again')].filter(Boolean));
+        !none && el('button.main', { onclick: restart }, 'Watch again'),
+        // The two steps that make TokTok useful while you do other things. Each one goes away when it is done.
+        S.own && canNotify && Notification.permission === 'default' && el('button.main.second', { onclick: allowNotify }, 'Tell me when an agent needs me'),
+        S.own && S.phones === 0 && el('button.main.second', { onclick: openPhone }, 'Use TokTok on my phone')].filter(Boolean));
     },
   };
 }
@@ -136,7 +148,7 @@ class Card {
     this.root = el('section.card', { onclick: (e) => this.tap(e) },
       this.shot = el('div.shot'),
       el('div.col', {}, this.scene = el('div.scene'), this.ask = el('div.ask', { hidden: true, onclick: (e) => e.stopPropagation() }),
-        this.cap = el('div.cap', {}, this.full = el('button.full', { onclick: (e) => { e.stopPropagation(); openTerm(this.a); } }, icon('wide', 13), 'Full terminal'), this.why = el('div.why'), this.name = el('h3'), this.text = el('p'), this.fact = el('p.fact'), this.snd = el('p.snd'))),
+        this.cap = el('div.cap', {}, this.full = el('button.full', { onclick: (e) => { e.stopPropagation(); openTerm(this.a); } }, icon('wide', 13), 'Full terminal'), this.halt = el('button.full', { hidden: true, onclick: (e) => { e.stopPropagation(); this.stopWork(); } }, 'Stop'), this.why = el('div.why'), this.name = el('h3'), this.text = el('p'), this.fact = el('p.fact'), this.snd = el('p.snd'))),
       this.pauseMark = icon('play', 68),
       el('div.rail', {}, this.face = el('button.face', { onclick: (e) => { e.stopPropagation(); act('picture', this.a, this); } }), this.heart = b('heart', 'heart', 34), this.comment = b('comment', 'chat', 34), this.save = b('save', 'save', 31), this.share = b('share', 'share', 33), this.disc = el('div.disc')),
       this.scrub = el('div.scrub'), this.tip = el('div.scrubtip', { hidden: true }));
@@ -156,6 +168,7 @@ class Card {
     const face = `${a.logo}${a.pinned}${need}`;
     if (face !== this.faceWas) { this.faceWas = face; this.face.className = `face${need ? ' need' : ''}`; this.face.setAttribute('aria-label', `${a.label}, project ${a.folder}`); this.face.replaceChildren(avatar(a.logo, a.label), el(`span.pin${a.pinned ? '.on' : ''}`, { onclick: (e) => { e.stopPropagation(); attempt(api('pin', { key: a.key })).then((r) => r && toast(r.pinned ? 'Pinned to Following' : 'Not pinned')); } }, a.pinned ? '✓' : '+')); }
     if (old?.maker !== a.maker || !old) this.disc.replaceChildren(avatar(a.maker, a.model || a.label));
+    this.halt.hidden = a.group !== 'working' && a.state !== 'stuck'; if (this.halt.hidden) this.sure(false);
     this.disc.classList.toggle('turn', a.group === 'working');
     for (const [slot, n] of [['heart', this.heart], ['comment', this.comment], ['save', this.save], ['share', this.share]]) this.#button(slot, n, a);
     this.#asks(a, old); this.#bars();
@@ -227,7 +240,7 @@ class Card {
 
   #draw(out, moving) {
     this.shot.classList.toggle('on', Boolean(out.image));
-    if (out.image) this.shot.replaceChildren(el('img', { src: out.image, alt: 'Picture from the agent', draggable: false }));
+    if (out.image) { const img = el('img', { alt: '', draggable: false }); this.shot.replaceChildren(img); picture(out.image).then((u) => { img.src = u; img.alt = 'Picture from the agent'; }, () => {}); }
     this.scene.classList.toggle('fade', Boolean(out.fade)); this.scene.classList.toggle('mid', Boolean(out.mid)); this.scene.classList.toggle('roll', Boolean(out.scroll)); if (out.scroll) this.scene.scrollTop = 0;
     this.scene.replaceChildren(el(moving ? 'div.play' : 'div', {}, out.nodes));
     // Before a yes, nothing may be cut without a sign.
@@ -244,6 +257,10 @@ class Card {
   // You have seen a result if its card plays and the page is on your screen.
   see() { clearTimeout(this.seenTimer); this.seenTimer = setTimeout(() => { if (this.playing && !document.hidden) api('seen', { key: this.key }).catch(() => {}); }, 1500); }
   stop() { if (!this.playing) return; this.playing = false; this.held = null; clearTimeout(this.timer); clearTimeout(this.seenTimer); }
+
+  // The second tap stops the agent, so that one wrong tap does no harm.
+  sure(on) { clearTimeout(this.sureTimer); this.halt.classList.toggle('sure', on); this.halt.textContent = on ? 'Tap again to stop' : 'Stop'; if (on) this.sureTimer = setTimeout(() => this.sure(false), 3000); }
+  stopWork() { if (this.halt.hidden) return; if (!this.halt.classList.contains('sure')) return this.sure(true); this.sure(false); attempt(api('stop', { key: this.key })).then((r) => r && toast('Stopped. The agent is still open.')); }
 
   // One tap pauses. Two taps are a heart, as in the real app.
   tap(e) {
@@ -282,7 +299,7 @@ function openSheet(title, tall, ...kids) {
   const s = $('sheet'); s.className = `sheet${tall ? ' tall' : ''}`; s.hidden = false; $('shade').hidden = false;
   s.replaceChildren(el('header', {}, title, el('button.x', { onclick: closeSheet, 'aria-label': 'Close' }, icon('x', 20))), ...kids.flat().filter(Boolean)); return s;
 }
-function closeSheet() { S.chat = null; $('sheet').hidden = true; $('shade').hidden = true; }
+function closeSheet() { S.chat = null; S.phoneSheet = null; $('sheet').hidden = true; $('shade').hidden = true; }
 $('shade').addEventListener('click', closeSheet);
 
 const grow = (t) => { t.style.height = '38px'; t.style.height = `${Math.min(120, t.scrollHeight)}px`; };
@@ -378,16 +395,17 @@ function mePage() {
   const lines = (k, label, small) => el('div.set.col2', {}, label, el('small', {}, small), el('textarea', { value: c[k].join('\n'), spellcheck: false, onkeydown: stop, onchange: (e) => save({ [k]: e.target.value.split('\n') }) }));
   const every = Object.entries(ACTIONS).map(([v, [, t]]) => [v, t]);
   const order = el('div'); const drawOrder = () => order.replaceChildren(...S.config.order.map((g, i, l) => { const move = (d) => { const o = [...l]; [o[i], o[i + d]] = [o[i + d], o[i]]; save({ order: o }).then(drawOrder); }; return el('div.set.ord', {}, `${i + 1}. ${GROUP_NAMES[g]}`, el('span', {}, el('button', { disabled: !i, onclick: () => move(-1), 'aria-label': 'Move up' }, '↑'), el('button', { disabled: i === l.length - 1, onclick: () => move(1), 'aria-label': 'Move down' }, '↓'))); })); drawOrder();
-  const qrBox = el('div'); const phone = el('button.sw', { role: 'switch', 'aria-checked': String(c.phone), 'aria-label': 'Phone access', onclick: async () => { const on = phone.getAttribute('aria-checked') !== 'true', r = await attempt(api('phone', { on })); if (!r) return; if (r.error) toast(r.error); phone.setAttribute('aria-checked', String(r.on)); S.config.phone = r.on; drawQr(r); } });
-  const drawQr = (r) => { if (!r?.on) return qrBox.replaceChildren(); const n = r.qr.length; qrBox.replaceChildren(el('div.qr', {}, svg(186, 186, [['path', { fill: '#000', d: r.qr.flatMap((l, y) => [...l].map((b, x) => (b === '1' ? `M${(x * 186) / n} ${(y * 186) / n}h${186 / n}v${186 / n}h-${186 / n}z` : ''))).join('') }]])), el('div.note', { style: { textAlign: 'center' } }, 'Scan this with your phone. The code holds your secret key, so do not share it.')); };
-  if (c.phone) attempt(api('phone', { on: true })).then(drawQr);
+  let sure = 0; const renew = el('button.do', { onclick: async () => { if (Date.now() - sure > 4000) { sure = Date.now(); renew.textContent = 'Tap again'; setTimeout(() => (renew.textContent = 'New key'), 4000); return; } const r = await attempt(api('renew', {})); if (r) { localStorage.setItem('toktok-key', `mac.${r.key}`); location.reload(); } } }, 'New key');
+  const perm = canNotify && Notification.permission;
+  if (S.own) api('phone').then((r) => { const now = `${r.devices.length} ${r.state}`; if (now === S.phoneNow) return; S.phoneNow = now; S.phones = r.devices.length; S.phoneState = r.state; if (S.page?.name === 'me') drawPage(true); }).catch(() => {});
   $('page').replaceChildren(el('h2', {}, 'Settings'),
+    ...(S.own ? [el('h4', {}, 'Your phone'), row('Use TokTok on my phone', S.phoneState === 'away' ? 'Closed, because this computer is in another network' : S.phones ? `${count(S.phones, 'phone')} with access` : 'In the same Wi-Fi, or over Tailscale', el('button.do', { onclick: openPhone }, S.phones ? 'Change' : 'Set up')), ...(S.demo ? [] : [row('Key', 'A new key ends the access of all phones and all other open pages', renew)])] : []),
+    ...(canNotify ? [el('h4', {}, 'Notifications'), ...(perm === 'granted' ? [sw('notify', 'Mac notifications', 'When an agent needs you and you do not look at this page. Keep it open in a tab'), sw('notifyDone', 'Also when an agent finishes')] : [row('Mac notifications', perm === 'denied' ? 'Your browser blocks them. Change this in its settings for 127.0.0.1' : 'When an agent needs you and you do not look at this page', perm === 'default' ? el('button.do', { onclick: allowNotify }, 'Turn on') : '')])] : []),
     el('h4', {}, 'Buttons'), ...[['heart', 'Heart'], ['doubleTap', 'Double tap'], ['comment', 'Comment'], ['save', 'Bookmark'], ['share', 'Share'], ['picture', 'Profile picture']].map(([k, t]) => row(t, '', sel(c.buttons[k], every, (v) => save({ buttons: { ...S.config.buttons, [k]: v } })))),
     row('Thumbs up sends', '', txt('thumbsText')), row('Continue sends', '', txt('continueText')),
     el('h4', {}, 'Order of the feed'), order, row('Agents that wait', 'Which one comes first', sel(c.waitingFirst, [['oldest', 'Longest wait'], ['newest', 'Newest']], (v) => save({ waitingFirst: v }))),
     el('h4', {}, 'Rules'), sw('questionsInText', 'Questions in plain text', 'A last message with a question counts as waiting'), sw('banner', 'Banner', 'Tells you when another agent needs you'), sw('sound', 'Sound', 'One short sound when an agent waits, fails or is stuck'), sw('why', 'Reason on each card'), sw('caughtUp', 'Stop at the end', 'Off: the feed starts again'),
     row('Stuck after', 'Minutes without progress', num('stuckMinutes')), row('Snooze for', 'Minutes', num('snoozeMinutes')), sw('snoozeWakes', 'End the snooze early', 'When the agent needs you'),
-    el('h4', {}, 'Phone access'), el('div.set', {}, el('span', {}, 'Open on my phone', el('small', {}, 'Only over your own Tailscale network')), phone), qrBox,
     el('h4', {}, 'Folders'), lines('hideFolders', 'Never show', 'One folder on each line'), lines('onlyFolders', 'Show only', 'Empty: show all'), lines('unsetEnv', 'Remove from new agents', 'Names of environment values, one on each line'));
 }
 
@@ -434,15 +452,17 @@ function drawNav() {
   $('nav').replaceChildren(b('home', 'home', 'Home', closePage), b('projects', 'grid', 'Projects', () => openPage('projects')), el('button.plus', { onclick: () => openNew(S.byKey.get(currentKey())?.cwd), 'aria-label': 'New agent' }, '+'), b('inbox', 'box', 'Inbox', () => openPage('inbox'), n > 0 && el('span.badge', {}, String(n))), b('me', 'me', 'Settings', () => openPage('me')));
 }
 document.title = 'TokTok';
-document.addEventListener('visibilitychange', () => { if (!document.hidden) cards.get(currentKey())?.see?.(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; cards.get(currentKey())?.see?.(); if (Date.now() - S.link.heard > 22000) S.link.cut?.(); });
 
 /* ---------- live data ---------- */
 function onData(snap) {
   S.loading = Boolean(snap.loading); S.errors = snap.errors; S.agents = snap.agents; S.byKey = new Map(S.agents.map((a) => [a.key, a]));
+  const was = S.groups; S.groups = new Map(S.agents.map((a) => [a.key, a.group]));
+  if (was && S.config?.notifyDone) for (const a of S.agents) if (a.group === 'done' && !a.snoozed && was.has(a.key) && was.get(a.key) !== 'done') notify(a);
   const waits = new Map(S.agents.filter((a) => needs(a) && !a.snoozed).map((a) => [a.key, mark(a)]));
   if (S.known && !snap.loading) {
     const fresh = [...waits].filter(([k]) => !S.known.has(k)).map(([k]) => S.byKey.get(k));
-    if (fresh.length) { if (S.config?.sound) ding(); const other = fresh.find((a) => a.key !== currentKey() || S.page || S.term); if (other && S.config?.banner) banner(other); }
+    if (fresh.length) { if (S.config?.sound) ding(); fresh.forEach(notify); const other = fresh.find((a) => a.key !== currentKey() || S.page || S.term); if (other && S.config?.banner) banner(other); }
   }
   if (!snap.loading) S.known = waits;
   const b = $('banner'); if (!b.hidden && !waits.size) b.hidden = true;
@@ -450,11 +470,72 @@ function onData(snap) {
   render(); drawNav(); drawChat(); drawPage();
   const err = (snap.errors || []).join(); if (err !== S.err) { S.err = err; if (err && S.agents.length) toast(snap.errors[0]); }
 }
-function connect() {
-  const s = new EventSource('/api/stream');
-  s.onopen = () => { clearTimeout(S.lost); S.lost = 0; if (S.gone) { S.gone = false; $('toast').hidden = true; } };
-  s.onmessage = (e) => onData(JSON.parse(e.data));
-  s.onerror = () => { if (s.readyState === 2) setTimeout(connect, 2000); S.lost ||= setTimeout(() => { S.gone = true; toast('TokTok stopped, so these cards are old. Start it again with: toktok', true); }, 4000); };
+async function connect() {
+  for (;;) {
+    const end = await S.link.stream(() => {
+      if (S.build && S.build !== S.link.build && !S.chat && !S.term) return location.reload();      // TokTok started again with new files
+      S.build = S.link.build; clearTimeout(S.lost); S.lost = 0; if (S.gone) { S.gone = false; $('toast').hidden = true; }
+    }, onData);
+    if (end === 403) return locked();
+    S.lost ||= setTimeout(() => { S.gone = true; toast(HOME ? 'TokTok stopped, so these cards are old. Start it again with: toktok' : 'No line to your computer, so these cards are old. Is it awake, and in the same Wi-Fi?', true); }, 4000);
+    await new Promise((r) => setTimeout(r, 1200));
+  }
+}
+function locked() {
+  localStorage.removeItem('toktok-key'); closeTerm(); closeSheet(); closePage(); $('screen').classList.add('locked'); $('toast').hidden = true; for (const c of cards.values()) c.stop(); cards.clear(); S.agents = [];      // no old text stays on a phone without access
+  const say = (t, ...p) => feed.replaceChildren(el('section.card.end', {}, el('div.big', {}, t), p));
+  if (HOME) say('Open TokTok from a terminal', el('p', {}, 'Run this command. It opens the page with your key.'), el('code.cmdline', {}, 'toktok')); else say('This phone has no access', el('p', {}, 'Run this command on your computer, and scan the code with the camera of the phone.'), el('code.cmdline', {}, 'toktok phone'));
+}
+
+/* ---------- notifications of the system ---------- */
+const canNotify = HOME && 'Notification' in window;
+function notify(a) {
+  if (!canNotify || Notification.permission !== 'granted' || !S.config?.notify || (document.hasFocus() && !document.hidden)) return;
+  const n = new Notification(a.group === 'done' ? `${a.label} is finished` : a.group === 'trouble' ? `${a.label}: ${a.why}` : `${a.label} needs you`, { body: `${a.folder}: ${a.menu?.command ? `wants to run ${a.menu.command}` : a.menu?.title || a.title}`, tag: a.key, renotify: true, icon: '/icon-180.png', silent: Boolean(S.config.sound && audio?.state === 'running') });
+  n.onclick = () => { window.focus(); n.close(); jump(a.key); };
+}
+async function allowNotify() {
+  const p = await Notification.requestPermission();
+  if (p === 'granted') { if (!S.config.notify) S.config = (await api('config', { ...S.config, notify: true })).config; new Notification('TokTok can reach you now', { body: 'Keep this page open in a tab. A click on a notification opens the card.', icon: '/icon-180.png' }); }
+  else toast('The browser does not allow notifications. Change this in its settings for 127.0.0.1.');
+  render(); drawPage(true);
+}
+
+/* ---------- your phone ---------- */
+async function openPhone() {
+  const box = el('div.form.phonebox'), mine = {}; openSheet('Use TokTok on your phone', true, box); S.phoneSheet = mine;
+  const here = () => S.phoneSheet === mine && !$('sheet').hidden, small = (...t) => el('p.dim', {}, t);
+  const ago = (d) => `added ${new Date(d.added).toLocaleDateString()}`;
+  const people = (r) => r.devices.length > 0 && el('div', {}, el('h5', {}, 'Phones with access'), r.devices.map((d) => el('div.device', {}, el('span', {}, d.name, el('small', {}, ago(d))), el('button', { onclick: () => load({ remove: d.id }) }, 'Remove'))));
+  const pickWay = (r, note) => box.replaceChildren(...[note && el('p', {}, note),
+    el('button.main', { onclick: () => load({ mode: 'wifi', invite: true }) }, 'Same Wi-Fi'), small('For home. Nothing to install. Your phone and this computer must use the same Wi-Fi. It is not encrypted: others in this Wi-Fi could read the text of your agents, and an attacker could take control. So use it only in a Wi-Fi that you trust. In another network, it closes by itself.'),
+    r.tailscale && el('button.main.second', { onclick: () => load({ mode: 'tailscale', invite: true }) }, 'Tailscale'), r.tailscale && small('From any place, and encrypted. Your phone needs the Tailscale app with the same account.'), people(r)].filter(Boolean));
+  async function load(ask) {
+    const r = await (ask ? api('phone', ask) : api('phone')).catch((e) => { toast(e.message); return null; }); if (!here()) return; if (!r) return closeSheet();
+    S.phones = r.devices.length; render();
+    if (r.state === 'off') return pickWay(r);
+    if (r.state === 'away') return pickWay(r, 'This computer is in another network now, so phone access is closed. Open it in this network?');
+    if (r.state === 'offline') return pickWay(r, 'This computer has no network now.');
+    if (!r.qr) return load({ invite: true });
+    const status = el('p.status', {}, el('i'), 'Waits for your phone'), n = r.qr.length, w = 210;
+    box.replaceChildren(...[el('div.qr', {}, svg(w, w, [['path', { fill: '#000', 'shape-rendering': 'crispEdges', d: r.qr.flatMap((l, y) => [...l].map((b, x) => (b === '1' ? `M${(x * w) / n} ${(y * w) / n}h${w / n}v${w / n}h-${w / n}z` : ''))).join('') }]])),
+      el('ol', {}, el('li', {}, r.mode === 'wifi' ? 'Connect your phone to the same Wi-Fi.' : 'Turn on Tailscale on your phone.'), el('li', {}, 'Point its camera at this code.'), el('li', {}, 'Tap the link.')), status,
+      small('The code is for one phone, and works for 10 minutes. It can type into your terminals, so do not share it.', r.firewall ? ' The firewall of this Mac is on. If macOS asks about "node", allow it.' : ''), people(r), el('button.main.second', { onclick: () => load({ mode: 'off' }) }, 'Turn off phone access')].filter(Boolean));
+    for (let i = 0; here() && status.isConnected; i++) {
+      await new Promise((ok) => setTimeout(ok, 1500)); if (!here() || !status.isConnected) return;
+      const d = (await api('phone').catch(() => null))?.devices.find((x) => x.id === r.invite);
+      if (d) { S.phones++; render(); return box.replaceChildren(el('div.big.m.center', {}, `${d.name} is connected`), small('Tip: in the browser of the phone, tap Share, then "Add to Home Screen". Then TokTok opens like an app.'), el('button.main', { onclick: closeSheet }, 'Done'), el('button.main.second', { onclick: () => load({ invite: true }) }, 'Add another phone')); }
+      if (i === 14) status.replaceChildren('Nothing yet. Do both use the same Wi-Fi, and not a guest network? Is a VPN on in the phone? If the phone asks for access to your local network, allow it.');
+    }
+  }
+  load();
+}
+// The number of this computer in the Wi-Fi can change, but its name does not. So the phone moves to the name if it finds it.
+async function settlePhone(nice) {
+  if (nice && location.host !== nice) try { await fetch(`http://${nice}/api/hello`, { method: 'POST', mode: 'no-cors', signal: AbortSignal.timeout(2500) }); return location.replace(`http://${nice}/#k=${who}`); } catch { /* this phone does not find names */ }
+  if (navigator.standalone || matchMedia('(display-mode: standalone)').matches || localStorage.getItem('toktok-tip')) return;
+  localStorage.setItem('toktok-tip', '1');
+  openSheet('Keep TokTok on your phone', false, el('div.form', {}, el('ol', {}, el('li', {}, /iPhone|iPad/.test(navigator.userAgent) ? 'Tap the Share button. In newer iPhones, it is in the "..." menu of Safari.' : 'Open the menu of the browser.'), el('li', {}, 'Tap "Add to Home Screen".')), el('p.dim', {}, 'Then TokTok opens like an app, with your key.'), el('button.main', { onclick: closeSheet }, 'OK')));
 }
 
 $('find').append(icon('find', 24)); $('find').onclick = () => openPage('inbox', true);
@@ -469,6 +550,10 @@ addEventListener('keydown', (e) => {
   if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); go(1); } else if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); go(-1); }
   else if (!a) return;
   else if (n >= 1 && n <= 9) cards.get(a.key).ask.querySelectorAll('.opt')[n - 1]?.click();
-  else if (e.key === 'c') { e.preventDefault(); openChat(a); } else if (e.key === 't') openTerm(a); else if (e.key === 'l') act('heart', a, cards.get(a.key)); else if (e.key === 's') act('save', a, cards.get(a.key)); else if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); cards.get(a.key).tap(e); }
+  else if (e.key === 'c') { e.preventDefault(); openChat(a); } else if (e.key === 't') openTerm(a); else if (e.key === 'l') act('heart', a, cards.get(a.key)); else if (e.key === 's') act('save', a, cards.get(a.key)); else if (e.key === 'x') cards.get(a.key).stopWork(); else if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); cards.get(a.key).tap(e); }
 });
-api('config').then((r) => { S.config = r.config; S.kinds = r.kinds; drawNav(); connect(); }, () => toast('TokTok does not answer.'));
+async function begin() {
+  if (!who) return locked();
+  for (;;) try { const r = await api('config'); Object.assign(S, { config: r.config, kinds: r.kinds, own: r.own, phones: r.phones }); if (r.demo) { S.demo = true; $('demo').hidden = false; } drawNav(); connect(); if (!HOME) settlePhone(r.nice); return; } catch (e) { if (e.code === 'key') return locked(); toast(e.message); await new Promise((r) => setTimeout(r, 2000)); }
+}
+begin();
