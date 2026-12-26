@@ -64,9 +64,12 @@ You can change the order, the times, and what each button does on the Settings p
 | Codex | yes | yes |
 | Cursor CLI | yes | yes |
 | OpenCode | yes | yes |
-| Grok Build | yes, not tested with a live session | not tested with a live session |
+| Antigravity CLI | yes | yes |
+| Grok Build | yes | yes |
 | Gemini CLI | written from its source code, not tested | not tested |
 | Copilot, Goose, Amp, Qwen Code, Aider, Droid, Crush | no, TokTok shows their screen | not tested |
+
+Grok Build has the choice "Yes, and don't ask again for anything". TokTok does not show it, so that no tap can allow everything. You can still pick it in the terminal.
 
 To add an agent, add one entry in `src/kinds.js`. If it writes a log, add a reader in `src/logs/`.
 

@@ -6,22 +6,26 @@ export const KEY = { enter: '\r', esc: '\x1b', tab: '\t', shiftTab: '\x1b[Z', up
 
 const RULE = /^\s*[─╌━═▔▁-]{8,}\s*$/;
 const NUMBERED = /^(\s*)(?:([❯›>→●])\s*)?(\d{1,2})\.\s+(\S.*)$/;
-const MARKED = /^(\s*)([❯›→▶])\s+(\S.*)$/;
+const MARKED = /^(\s*)([❯›→▶>])\s+(\S.*)$/;
+// ">" also starts a plain prompt or a quote, so it counts as a marker only above this line of keys.
+const PICK = /^\s*(?:>\s+)?↑\/↓ Navigate\b/;
 const HINT = /(enter|return|esc|↑|↓|tab|arrow keys)\b.*\b(confirm|select|continue|submit|cancel|quit|dismiss|choose|toggle)/i;
+// Antigravity and Grok always show "cancel" in their last line, also when no menu is open.
+const isHint = (l) => (HINT.test(l) || PICK.test(l)) && !/^esc to cancel(\s{2,}|$)|Shift\+Tab:mode/.test(l);
 const indent = (l) => l.match(/^\s*/)[0].length;
 const strip = (l) => l.replace(/[\s\u00a0│┃]+$/, '').replace(/^\s*[┃│]\s?/, '');
 
 export function parseMenu(screen) {
   const L = String(screen || '').split('\n').map(strip);
   while (L.length && !L.at(-1)) L.pop();
-  const m = permissionBar(L) || numbered(L) || marked(L);
+  const m = permissionBar(L) || radio(L) || numbered(L) || marked(L) || letters(L);
   if (!m) return null;
-  m.command = findCommand(L, m.top);
-  m.kind = m.command || /do you want to proceed|permission required|run this command|would you like to run|want to (allow|make this edit|create)/i.test(m.title) ? 'approval'
+  m.command ??= m.approval ? null : findCommand(L, m.top);
+  m.kind = m.approval || m.command || /do you want to proceed|permission required|run this command|would you like to run|want to (allow|make this edit|create)/i.test(m.title) ? 'approval'
     : /trust (this|the)|do you trust|folder access/i.test([m.title, ...m.options.map((o) => o.label)].join(' ')) ? 'trust' : 'question';
   // No command found: keep the text above the menu, so that nobody approves something unseen.
   if (m.kind === 'approval' && !m.command) m.context = L.slice(Math.max(0, m.top - 22), m.top).filter((l) => l.trim() && !RULE.test(l)).slice(-14);
-  delete m.top;
+  delete m.top; delete m.approval;
   // In a narrow pane the end of a label is on the next line.
   if (m.kind !== 'question') for (const o of m.options) if (o.note) { o.label += ` ${o.note}`; delete o.note; }
   m.sig = createHash('sha1').update(JSON.stringify([m.title, m.command, m.options.map((o) => o.label)])).digest('hex').slice(0, 12);
@@ -51,14 +55,20 @@ function numbered(L) {
   }
   if (want !== 0 || found.length < 2) return null;
   const tail = L.slice(last + 1, last + 14);
-  if (!tail.some((l) => HINT.test(l))) return null;            // a plain list in a message has no key hint
+  if (!tail.some(isHint)) return null;                          // a plain list in a message has no key hint
+  if (tail.some((l) => /^\s*[❯›>]$/.test(l))) return null;      // an empty prompt below: the list is a part of a message
   if (tail.filter((l) => l.trim()).length > 9) return null;     // text follows: the menu is old
   const cursor = Math.max(0, found.findIndex((f) => f.mark));
   const options = found.map((f, k) => {
     const end = found[k + 1]?.i ?? f.i + 3;
-    const note = L.slice(f.i + 1, end).filter((l) => l.trim() && indent(l) > 3 && !HINT.test(l) && !RULE.test(l)).map((l) => l.trim()).join(' ');
+    const note = L.slice(f.i + 1, end).filter((l) => l.trim() && indent(l) > 3 && !isHint(l) && !RULE.test(l)).map((l) => l.trim()).join(' ');
     return option(f.label, k - cursor, note, L.some((l) => /❯|⏺|Claude/.test(l)) && f.n < 10 ? String(f.n) : null);
   });
+  // Antigravity: space ticks a choice, and enter sends all of them.
+  if (tail.some((l) => /\bspace Toggle\b/i.test(l))) {
+    for (const o of options) if (o.checked !== undefined) o.keys = [...o.keys.filter((k) => k !== KEY.enter), ' '];
+    options.push({ label: 'Submit', keys: [KEY.enter] });
+  }
   return { title: titleAbove(L, found[0].i), top: found[0].i, options };
 }
 
@@ -73,15 +83,39 @@ function marked(L) {
     if (rows.length < 2) continue;
     const texts = rows.map((r) => (r === i ? m[3] : L[r].trim()));
     const keyed = texts.filter((t) => /\((esc or )?(\w|tab|shift\+tab|esc)\)$/i.test(t)).length >= 2;
-    if (!keyed && !L.slice(rows.at(-1) + 1, rows.at(-1) + 6).some((l) => HINT.test(l))) continue;
+    if (!keyed && !L.slice(rows.at(-1) + 1, rows.at(-1) + 6).some((l) => (m[2] === '>' ? PICK.test(l) : isHint(l)))) continue;
+    if (keyed && m[2] === '>') continue;
     return { title: titleAbove(L, rows[0]), top: rows[0], options: texts.map((t, k) => option(t, rows[k] === i ? 0 : k - rows.indexOf(i), '', null)) };
   }
   return null;
 }
 
+// Grok Build: "3 (●) Yes, proceed". The key in front picks the line at once.
+function radio(L) {
+  const at = (l) => l.match(/^\s*(\w)?\s*(\([○●◯◉]\)|\[[ x✓]\])\s+(\S.*)$/), rows = [];
+  for (let i = L.length - 1; i >= Math.max(0, L.length - 40); i--) { if (at(L[i])) rows.unshift(i); else if (rows.length && (RULE.test(L[i]) || rows[0] - i > 3)) break; }
+  if (rows.length < 2 || L.slice(rows.at(-1) + 1).filter((l) => l.trim()).length > 5) return null;
+  const many = at(L[rows[0]])[2][0] === '[';
+  if (many && !L.slice(rows.at(-1) + 1).some((l) => /Enter:submit/i.test(l))) return null;
+  const top = rows[0], above = L.slice(Math.max(0, top - 24), top), from = above.findLastIndex((l) => /^\s*›\s+\S/.test(l));
+  // "Yes to everything" has no key of its own. It stays out on purpose: pick it in the terminal.
+  const options = rows.map((r) => { const [, key, box, text] = at(L[r]), [label, ...note] = text.split(/\s{2,}/); return { label, ...(note.length && { note: note.join(' ') }), ...(many && { checked: box[1] !== ' ' }), keys: [key] }; }).filter((o) => o.keys[0]);
+  if (options.length < 2) return null;
+  if (many) options.push({ label: 'Submit', keys: [KEY.enter] });
+  const command = above.slice(from + 1).filter((l) => /^\s*[│┃]\s/.test(l)).map((l) => l.replace(/^\s*[│┃]\s/, '')).join('\n') || null;
+  return from >= 0 ? { title: above[from].replace(/^\s*›\s+/, ''), top, options, approval: true, command } : { title: titleAbove(L, top), top, options };
+}
+
+// Grok Build: "Yes, proceed        y" below a question about the folder.
+function letters(L) {
+  const at = (l) => l.match(/^\s*(\S.*?)\s{4,}([a-z])$/), last = L.findLastIndex((l) => at(l));
+  if (last < 1 || !at(L[last - 1]) || !/do you trust/i.test(L.slice(Math.max(0, last - 12), last - 1).join(' '))) return null;
+  return { title: titleAbove(L, last - 1), top: last - 1, options: [last - 1, last].map((r) => { const [, label, key] = at(L[r]); return { label, keys: [key] }; }) };
+}
+
 // Every option knows the exact keys that pick it.
 function option(raw, distance, note, digit) {
-  const lead = raw.match(/^\[([a-z])\]\s+(\S.*)$/);      // Cursor: "[a] Trust this workspace"
+  const lead = raw.match(/^\[([a-wyz])\]\s+(\S.*)$/);   // Cursor: "[a] Trust this workspace". "[x]" is a ticked box.
   if (lead) return { label: lead[2], keys: [lead[1]] };
   const hint = raw.match(/\s*\((?:esc or )?(\w|tab|shift\+tab|esc)\)\s*$/i)?.[1]?.toLowerCase();
   const label = raw.replace(/\s*\((?:esc or )?(?:\w|tab|shift\+tab|esc)\)\s*$/i, '').trim();
@@ -100,7 +134,7 @@ function titleAbove(L, top) {
     if (!l) { if (blocks.at(-1).length) blocks.push([]); } else blocks.at(-1).unshift(l);
   }
   const asks = blocks.map((b) => b.join(' ')).find((t) => t.includes('?') && !/^(\$ |Reason:|Environment:)/.test(t));
-  if (asks) return asks.slice(0, asks.lastIndexOf('?') + 1).slice(-400);
+  if (asks) return asks.slice(0, asks.lastIndexOf('?') + 1).replace(/^Question \d+\/\d+:\s*/, '').slice(-400);
   return blocks.find((b) => b.length)?.join(' ').slice(0, 300) || 'Pick one';
 }
 
@@ -110,6 +144,9 @@ function findCommand(L, top) {
   // A long command can push the first line off the screen. Then all text above the second line belongs to it.
   const dashed = L.map((l, i) => (i < top && /^\s*╌{8,}\s*$/.test(l) ? i : -1)).filter((i) => i >= 0);
   if (dashed.length && top - dashed.at(-1) < 8) return L.slice((dashed.at(-2) ?? -1) + 1, dashed.at(-1)).map((l) => l.replace(/^ /, '')).filter((l) => l.trim()).join('\n').slice(0, 6000) || null;
+  // Antigravity: "Requesting permission for:", then the command, then the question.
+  const ask = L.findLastIndex((l, i) => i < top && i >= from && /^Requesting permission for:/.test(l));
+  if (ask >= 0) { const c = L.slice(ask + 1, top).filter((l) => /^\s{2,}\S/.test(l)).map((l) => l.replace(/^ {1,3}/, '')).join('\n'); if (c) return c.slice(0, 6000); }
   // OpenCode prints the choices below the command, so look a few lines past its title too.
   const bar = /Permission required/.test(L[top] || ''), until = bar ? Math.min(L.length, top + 14) : top;
   for (let i = until - 1; i >= from; i--) {

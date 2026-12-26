@@ -24,9 +24,9 @@ if (has('--help') || has('-h')) {
 
 if (args[0] === 'install-skill') {
   const from = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'skill'), home = os.homedir();
-  for (const [name, dir] of [['Claude Code', '.claude'], ['Codex', '.codex'], ['Cursor', '.cursor'], ['OpenCode', '.config/opencode'], ['Gemini', '.gemini']]) {
+  for (const [name, dir, root = dir] of [['Claude Code', '.claude'], ['Codex', '.codex'], ['Cursor', '.cursor'], ['OpenCode', '.config/opencode'], ['Gemini', '.gemini'], ['Grok Build', '.grok'], ['Antigravity', '.gemini/antigravity-cli', '.gemini/config']]) {
     if (!existsSync(path.join(home, dir))) continue;
-    const to = path.join(home, dir, 'skills', 'toktok');
+    const to = path.join(home, root, 'skills', 'toktok');
     mkdirSync(to, { recursive: true }); cpSync(from, to, { recursive: true });
     console.log(`${name}: ${to}`);
   }

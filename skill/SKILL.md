@@ -1,6 +1,6 @@
 ---
 name: toktok
-description: Opens TokTok, a local web page that shows all open coding agents (Claude Code, Codex, Cursor, OpenCode, Gemini, Grok and others) as a vertical video feed. The agent that needs input comes first. Use it when the user types /toktok, asks "what are my agents doing", asks which agent waits for them, or wants to watch or answer many agents from one place.
+description: Opens TokTok, a local web page that shows all open coding agents (Claude Code, Codex, Cursor, OpenCode, Antigravity, Gemini, Grok and others) as a vertical video feed. The agent that needs input comes first. Use it when the user types /toktok, asks "what are my agents doing", asks which agent waits for them, or wants to watch or answer many agents from one place.
 ---
 
 # TokTok

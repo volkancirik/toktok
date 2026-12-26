@@ -1,5 +1,5 @@
 // Codex: the process keeps its log open, so the open files of the process name the right one.
-import { existsSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Tail } from './tail.js';
@@ -10,6 +10,16 @@ const HOME = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
 const DB = path.join(HOME, 'state_5.sqlite');
 const text = (c) => (Array.isArray(c) ? c.map((p) => p.text || '').join('\n') : String(c ?? ''));
 
+// Codex has helpers, for example one that reviews commands. The same process holds their logs open too, and the first line names the parent.
+const helpers = new Map();
+export function isHelper(file) {
+  if (helpers.has(file)) return helpers.get(file);
+  const b = Buffer.alloc(4096); let n = 0;
+  try { const fd = openSync(file, 'r'); try { n = readSync(fd, b, 0, b.length, 0); } finally { closeSync(fd); } } catch { return false; }
+  if (!n) return false;
+  const yes = /"parent_thread_id":"|"source":\{"subagent"/.test(b.toString('utf8', 0, n)); helpers.set(file, yes); return yes;
+}
+
 export default class CodexLog {
   static resume = (id) => ['codex', 'resume', id];
   static start = (prompt) => ['codex', ...(prompt ? [prompt] : [])];
@@ -19,7 +29,7 @@ export default class CodexLog {
   reset() { this.steps = []; this.calls = new Map(); this.tail = null; this.model = null; this.tokens = null; this.busy = null; this.error = null; this.since = null; }
 
   refresh() {
-    const file = this.proc.files.find((f) => CodexLog.openFile.test(f));
+    const file = this.proc.files.filter((f) => CodexLog.openFile.test(f) && !isHelper(f)).sort().at(-1);
     if (file && file !== this.file) { this.reset(); this.file = file; this.tail = new Tail(file); this.id = file.match(/([0-9a-f-]{36})\.jsonl$/)?.[1]; }
     if (this.tail) for (const r of this.tail.read()) this.#add(r);
     if (this.steps.length > 240) this.steps.splice(0, this.steps.length - 240);

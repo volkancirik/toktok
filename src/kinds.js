@@ -6,6 +6,10 @@ import OpenCodeLog from './logs/opencode.js';
 import CursorLog from './logs/cursor.js';
 import GeminiLog from './logs/gemini.js';
 import GrokLog from './logs/grok.js';
+import AntigravityLog from './logs/antigravity.js';
+
+// Antigravity writes its log late, but its last line on the screen always tells if it works.
+const antigravityBusy = (screen) => { const l = screen.trimEnd().split('\n').at(-1); return /^esc to cancel\b/.test(l) ? true : /^\? for shortcuts\b/.test(l) ? false : null; };
 
 export const KINDS = {
   claude: { label: 'claude-code', logo: 'claude-color', bin: 'claude', Log: ClaudeLog, match: (b, c) => b === 'claude' || /@anthropic-ai\/claude-code|\/claude\/versions\//.test(c) },
@@ -14,6 +18,7 @@ export const KINDS = {
   opencode: { label: 'opencode', logo: 'opencode', bin: 'opencode', Log: OpenCodeLog, match: (b, c) => /^\.?opencode$/.test(b) && !/^\S+\s+(serve|web|run|acp)\b/.test(c) },
   gemini: { label: 'gemini', logo: 'gemini-color', bin: 'gemini', Log: GeminiLog, match: (b, c) => b === 'gemini' || /\/(bin\/gemini|gemini-cli\/)/.test(c) },
   grok: { label: 'grok', logo: 'grok', bin: 'grok', Log: GrokLog, match: (b, c) => b === 'grok' || b === 'agent-host' || /\/\.grok\/bin\//.test(c) },
+  antigravity: { label: 'antigravity', logo: 'antigravity-color', bin: 'agy', Log: AntigravityLog, busy: antigravityBusy, match: (b, c) => (b === 'agy' || b === 'antigravity') && !/\s(acp|server|mcp|mic-serve|remote-control|update|login|-p|--print|--prompt|--hub)(\s|=|$)/.test(c) },
   // These have no log reader yet. TokTok reads their screen, so answers, comments and the terminal view work.
   copilot: { label: 'copilot', logo: 'githubcopilot', bin: 'copilot', match: (b) => b === 'copilot' },
   goose: { label: 'goose', logo: 'goose', bin: 'goose', match: (b) => b === 'goose' },

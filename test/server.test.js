@@ -56,3 +56,11 @@ test('Grok Build: reads its session log', async () => {
   appendFileSync(f, line({ sessionUpdate: 'tool_call_update', toolCallId: 't', status: 'completed', rawOutput: { exit_code: 0, output_for_prompt: '# pass 5\n# fail 0' } }, 5) + line({ sessionUpdate: 'turn_completed', stop_reason: 'end_turn' }, 6));
   const b = g.refresh(); assert.equal(b.busy, false); assert.deepEqual([b.steps.length, b.steps[2].open, b.steps[2].tests], [3, false, { pass: 5, fail: 0 }]);
 });
+
+test('Codex: the log of a helper is not the session', async () => {
+  const { isHelper, default: CodexLog } = await import('../src/logs/codex.js'), d = path.join(mkdtempSync(path.join(os.tmpdir(), 'toktok-')), '.codex', 'sessions'); mkdirSync(d, { recursive: true });
+  const id = (n) => `01a2b1d3-0000-7000-8000-00000000000${n}`, file = (n, meta) => { const f = path.join(d, `rollout-${n}-${id(n)}.jsonl`); writeFileSync(f, JSON.stringify({ type: 'session_meta', payload: meta }) + '\n'); return f; };
+  const mine = file(1, { id: id(1), source: 'cli', base_instructions: 'x'.repeat(9000) }), helper = file(2, { id: id(2), parent_thread_id: id(1), source: { subagent: { other: 'guardian' } } });
+  assert.deepEqual([isHelper(mine), isHelper(helper)], [false, true]);
+  assert.equal(new CodexLog({ files: [helper, mine] }).refresh().id, id(1));
+});

@@ -43,7 +43,7 @@ export class Collector extends EventEmitter {
     for (const l of out.split('\n')) {
       if (l[0] === 'p') found.set((p = +l.slice(1)), { cwd: null, exe: null, files: [] });
       else if (l[0] === 'f') fd = l.slice(1);
-      else if (l[0] === 'n' && p) { if (fd === 'cwd') found.get(p).cwd = l.slice(1); else if (fd === 'txt') found.get(p).exe ??= l.slice(1); else if (/\/\.(codex\/sessions|cursor\/chats)\//.test(l)) found.get(p).files.push(l.slice(1)); }
+      else if (l[0] === 'n' && p) { if (fd === 'cwd') found.get(p).cwd = l.slice(1); else if (fd === 'txt') found.get(p).exe ??= l.slice(1); else if (/\/\.(codex\/sessions|cursor\/chats|gemini\/antigravity-cli\/(presence|conversations|brain))\//.test(l)) found.get(p).files.push(l.slice(1)); }
     }
     return found;
   }
@@ -51,7 +51,7 @@ export class Collector extends EventEmitter {
   async poll() {
     if (!this.terminals) { this.terminals = []; for (const t of this.all) if (await t.available()) this.terminals.push(t); }
     const now = Date.now(), cfg = this.getConfig(), byTty = await this.processes();
-    const need = [...byTty.values()].filter((r) => { const k = this.procs.get(r.pid); return !k || (!k.files.length && ['codex', 'cursor'].includes(r.kind) && now - k.at > 2500) || now - k.at > 20000; }).map((r) => r.pid);
+    const need = [...byTty.values()].filter((r) => { const k = this.procs.get(r.pid); return !k || (!k.files.length && ['codex', 'cursor', 'antigravity'].includes(r.kind) && now - k.at > 2500) || now - k.at > 20000; }).map((r) => r.pid);
     for (const [pid, f] of await this.#files(need)) this.procs.set(pid, { ...f, at: now });
     const lists = await Promise.all(this.terminals.map((t) => t.list([...byTty.keys()]).then((l) => { this.errors[t.name] = null; return l.map((s) => ({ ...s, terminal: t })); }, (e) => { this.errors[t.name] = e.message; return null; })));
     if (lists.every((l) => l === null)) return this.snapshot;
@@ -83,16 +83,18 @@ export class Collector extends EventEmitter {
     a.menu = parseMenu(tab.screen);
     a.menu = complete(a.menu, r.steps);
     a.steps = r.steps?.length ? r.steps.flatMap(unfold) : a.log ? [] : screenSteps(tab.screen);
-    a.busy = r.busy ?? (looksBusy(tab.screen) || (!a.log && tab.processing === true));
+    const seen = KINDS[a.kind].busy?.(tab.screen) ?? null;    // some agents write their log late, and the screen knows first
+    a.busy = seen ?? r.busy ?? (looksBusy(tab.screen) || (!a.log && tab.processing === true));
     if (a.menu) a.busy = false;
     a.waiting = r.waiting && !a.menu ? r.waiting : null;
     a.error = r.error || null;
+    if (seen === false && !a.menu && !a.waiting) for (const s of a.steps) s.open = false;
     a.id = r.id; a.model = r.model; a.tokens = r.tokens;
     a.title = r.title || tab.name.replace(/^[^\w~/"'(]+/, '').replace(/ \([\w.-]+\)$/, '');
     // Agents without a clock in their log: note when the state changed.
     const mark = `${a.menu?.sig || ''}|${a.busy}|${a.steps.length}`;
     if (mark !== a.mark) { a.changedAt = a.mark === undefined ? (a.steps.findLast((s) => s.t)?.t ?? a.proc.started) : now; a.mark = mark; }
-    a.since0 = a.menu && a.sigSeen === a.menu.sig ? a.menuSince : a.menu ? (a.menuSince = r.since && r.waiting ? r.since : a.changedAt) : r.since;
+    a.since0 = a.menu && a.sigSeen === a.menu.sig ? a.menuSince : a.menu ? (a.menuSince = r.since && r.waiting ? r.since : a.changedAt) : seen === null ? r.since : a.changedAt;
     a.sigSeen = a.menu?.sig;
     a.seenAt = this.state.seen[this.#name(a)];
     Object.assign(a, { replies: [] }, classify({ ...a, since: a.since0 ?? a.changedAt }, cfg, now));
@@ -151,7 +153,7 @@ export class Collector extends EventEmitter {
       if (!menu) throw new Refused('The menu is gone. Someone answered it already.', 'gone');
       if (menu.sig !== sig || !menu.options[index]) throw new Refused('The menu changed. Read it again before you answer.', 'changed');
       for (const k of menu.options[index].keys) { await a.tab.terminal.write(a.tab.id, k); await wait(70); }
-      for (let i = 0; i < 12; i++) { await wait(200); if ((await this.#fresh(a))?.sig !== sig) { this.#show(a); return { ok: true, label: menu.options[index].label }; } }
+      for (let i = 0; i < 12; i++) { await wait(200); const now = await this.#fresh(a); if (now?.sig !== sig || now.options[index].checked !== menu.options[index].checked) { this.#show(a); return { ok: true, label: menu.options[index].label }; } }
       if (menu.options[index].checked !== undefined) return { ok: true, label: menu.options[index].label };
       throw new Refused('The agent did not react to this answer. Open the terminal to check.', 'stuck');
     });

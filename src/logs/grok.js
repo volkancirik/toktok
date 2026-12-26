@@ -6,24 +6,28 @@ import path from 'node:path';
 import { Tail } from './tail.js';
 import * as F from '../facts.js';
 
-const dirOf = (cwd) => path.join(process.env.GROK_HOME || path.join(os.homedir(), '.grok'), 'sessions', encodeURIComponent(cwd));
+const home = () => process.env.GROK_HOME || path.join(os.homedir(), '.grok');
+const dirOf = (cwd) => path.join(home(), 'sessions', encodeURIComponent(cwd));
+// Grok notes which process has which session open. Two agents can share a folder, so the newest session is only a guess.
+const active = (pid) => { try { return JSON.parse(readFileSync(path.join(home(), 'active_sessions.json'), 'utf8')).find((x) => x.pid === pid) || null; } catch { return null; } };
 const at = (f) => { try { return statSync(f).mtimeMs; } catch { return 0; } };
 const summary = (d) => { try { return JSON.parse(readFileSync(path.join(d, 'summary.json'), 'utf8')); } catch { return {}; } };
 
 export default class GrokLog {
   static resume = (id) => ['grok', '--resume', id];
-  static start = (prompt) => ['grok', ...(prompt ? ['--prompt', prompt] : [])];
+  static start = (prompt) => ['grok', ...(prompt ? ['--', prompt] : [])];
   constructor(proc) { this.proc = proc; }
 
   refresh() {
-    const dir = dirOf(this.proc.cwd);
+    const mine = active(this.proc.pid), dir = dirOf(mine?.cwd || this.proc.cwd);
     if (!existsSync(dir)) return { steps: [] };
-    const s = readdirSync(dir).map((id) => ({ id, f: path.join(dir, id, 'updates.jsonl') })).map((x) => ({ ...x, t: at(x.f) })).filter((x) => x.t >= this.proc.started).sort((a, b) => b.t - a.t)[0];
+    const s = (mine ? [mine.session_id] : readdirSync(dir)).map((id) => ({ id, f: path.join(dir, id, 'updates.jsonl') })).map((x) => ({ ...x, t: at(x.f) })).filter((x) => x.t && (mine || x.t >= this.proc.started)).sort((a, b) => b.t - a.t)[0];
     if (!s) return { steps: [] };
     if (s.id !== this.id) Object.assign(this, { id: s.id, tail: new Tail(s.f, { want: (l) => !l.includes('"agent_thought_chunk"') && !l.includes('"hook_execution"') }), steps: [], tools: new Map(), said: null, busy: false, since: null, tokens: null, model: null, error: null });
     for (const j of this.tail.read()) this.#add(j);
     if (s.t !== this.titleAt) { this.titleAt = s.t; const m = summary(path.dirname(s.f)); this.title = m.session_summary; this.model ||= m.current_model_id; }
-    return { id: s.id, title: this.title, steps: this.steps, model: this.model, tokens: this.tokens, busy: this.busy, since: this.since, error: this.error };
+    const last = this.steps.at(-1), asks = last?.kind === 'ask' && last.open;
+    return { id: s.id, title: this.title, steps: this.steps, model: this.model, tokens: this.tokens, busy: this.busy && !asks, waiting: asks ? 'input needed' : null, since: asks ? last.t : this.since, error: this.error };
   }
 
   #add(j) {
@@ -38,7 +42,8 @@ export default class GrokLog {
       if (this.said.trim()) { if (this.said !== text && this.steps.at(-1)?.kind === 'say') this.steps.pop(); this.steps.push(F.say(this.said, { t })); }
     } else if (kind === 'tool_call' || kind === 'tool_call_update') this.#tool(u, t);
     else if (kind === 'retry_state') this.error = u.type === 'exhausted' ? F.cut(u.reason, 200) : null;
-    else if (kind === 'turn_completed') { Object.assign(this, { busy: false, since: t }); this.tokens = u.usage?.totalTokens || this.tokens; if (u.stop_reason === 'end_turn') this.error = null; else if (u.stop_reason === 'rate_limit') this.error ||= 'The usage limit is reached.'; for (const s of this.steps) s.open = false; }
+    else if (kind === 'turn_completed') { Object.assign(this, { busy: false, since: t }); // usage.totalTokens counts each call again, so it is not the size of the session
+      if (u.stop_reason === 'end_turn') this.error = null; else if (u.stop_reason === 'rate_limit') this.error ||= 'The usage limit is reached.'; for (const s of this.steps) s.open = false; }
   }
 
   #tool(u, t) {
@@ -46,6 +51,7 @@ export default class GrokLog {
     const i = c.input, x = { t: c.t, open: !['completed', 'failed'].includes(c.status) };
     let s;
     if (i.command) { s = F.run(i.command, { ...x, about: i.description }); if (!x.open) F.finishRun(s, c.out?.output_for_prompt ?? '', c.out?.exit_code ?? (c.status === 'failed' ? 1 : 0)); }
+    else if (Array.isArray(i.questions)) s = { kind: 'ask', questions: i.questions.map((q) => ({ q: q.question, options: (q.options || []).map((o) => o.label) })), size: 1, ...x };
     else if (c.diff) s = F.edit(c.diff.path, c.diff.oldText || '', c.diff.newText || '', x);
     else if (i.file_path && i.content !== undefined) s = F.edit(i.file_path, '', i.content, x);
     else s = F.look(c.title || i.target_file || i.pattern || 'Uses a tool', x);
