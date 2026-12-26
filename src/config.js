@@ -26,6 +26,7 @@ export const DEFAULTS = {
   hideFolders: [],             // never show agents in these folders
   phone: 'off',                // off | wifi | tailscale
   phoneNet: '',                // the network where you turned it on
+  awake: true,                 // a Mac stays awake while a phone has access
   notify: true,                // Mac notifications, after you allow them in the browser
   notifyDone: false,           // also when an agent finishes
   unsetEnv: [],                // environment names to remove when TokTok starts an agent

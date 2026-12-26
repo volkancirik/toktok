@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { Refused } from './collector.js';
 import { MIME } from './facts.js';
 import { KINDS } from './kinds.js';
-import { firewall } from './phone.js';
+import { firewall, tailHelp } from './phone.js';
 import { qr } from './qr.js';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
@@ -20,14 +20,14 @@ const installed = (bin) => (process.env.PATH || '').split(path.delimiter).some((
 const pour = (file, res) => createReadStream(file).on('error', () => res.destroy()).pipe(res);
 const isLocal = (ip) => /^(::1|127\.|::ffff:127\.)/.test(ip || '');
 
-export function createServer({ collector, auth, getConfig, setConfig, port, phone = null, quit = () => {}, build = '', demo = false, only = '' }) {
+export function createServer({ collector, auth, getConfig, setConfig, port, phone = null, awake = null, quit = () => {}, build = '', demo = false, only = '' }) {
   const clients = new Map(), hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
   const drop = (id) => { for (const [c, who] of clients) if (!id || who === id) c.destroy(); };
 
   collector.on('change', (snap) => { const m = `data: ${JSON.stringify(snap)}\n\n`; for (const c of clients.keys()) if (c.writableLength > 8e6) c.destroy(); else c.write(m); });   // a page that stopped reading connects again by itself
 
   const api = {
-    'GET /api/config': (b, q, own) => ({ config: getConfig(), own, demo, only, phones: auth.devices.length, nice: own ? null : phone?.nice(), kinds: Object.entries(KINDS).filter(([kind, k]) => k.Log && (installed(k.bin) || [...(collector.agents?.values() ?? [])].some((a) => a.kind === kind))).map(([kind, k]) => ({ kind, label: k.label, logo: k.logo })) }),
+    'GET /api/config': (b, q, own) => ({ config: getConfig(), own, demo, only, awake: Boolean(awake), phones: auth.devices.length, nice: own ? null : phone?.nice(), kinds: Object.entries(KINDS).filter(([kind, k]) => k.Log && (installed(k.bin) || [...(collector.agents?.values() ?? [])].some((a) => a.kind === kind))).map(([kind, k]) => ({ kind, label: k.label, logo: k.logo })) }),
     'POST /api/config': (b) => { const c = setConfig(b); collector.publish(); collector.poll().catch(() => {}); return { config: c }; },
     'GET /api/closed': (b, q) => ({ sessions: collector.closed(folder(q.get('cwd'))) }),
     'GET /api/screen': (b, q) => collector.screen(q.get('key')),
@@ -48,7 +48,7 @@ export function createServer({ collector, auth, getConfig, setConfig, port, phon
   const own = {
     'GET /api/phone': () => phoneNow(),
     'POST /api/phone': async (b) => {
-      if (['off', 'wifi', 'tailscale'].includes(b.mode)) try { await phone.set(b.mode); } catch (e) { throw new Refused(e.code === 'EADDRINUSE' ? `Another program uses port ${port} in your network.` : e.message, 'phone'); }
+      if (['off', 'auto', 'wifi', 'tailscale'].includes(b.mode)) try { await phone.set(b.mode); } catch (e) { throw new Refused(e.code === 'EADDRINUSE' ? `Another program uses port ${port} in your network.` : e.message, 'phone'); }
       if (b.remove) { auth.remove(b.remove); drop(b.remove); }
       const now = await phoneNow(); if (!b.invite || !phone.at) return now;
       const { id, key } = auth.invite(), url = `http://${phone.at.ip}:${port}/#k=${id}.${key}`;
@@ -57,7 +57,11 @@ export function createServer({ collector, auth, getConfig, setConfig, port, phon
     'POST /api/renew': () => { if (demo) throw new Refused('The demo uses the key of TokTok. Change it there.', 'demo'); const key = auth.renew(); setTimeout(drop, 100); return { key }; },
     'POST /api/quit': () => { setTimeout(quit, 100); },
   };
-  const phoneNow = async () => ({ mode: getConfig().phone, state: phone.state, tailscale: Boolean(await phone.find.tailscale()), firewall: await firewall(), devices: auth.devices.map(({ id, name, added, last }) => ({ id, name, added, last })) });
+  const phoneNow = async () => {
+    const [ts, wall, up] = await Promise.all([phone.find.tailscale(), firewall(), awake?.check()]);
+    const tail = ts ? await phone.find.tailPhone() : null;
+    return { mode: getConfig().phone, state: phone.state, tailscale: Boolean(ts), tailPhone: tail, tailHelp: ts ? tailHelp(tail) : '', awake: up, firewall: wall, devices: auth.devices.map(({ id, name, added, last }) => ({ id, name, added, last })) };
+  };
 
   function folder(cwd) {
     const p = path.resolve(String(cwd || '').replace(/^~(?=\/|$)/, process.env.HOME));

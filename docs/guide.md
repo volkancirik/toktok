@@ -67,9 +67,20 @@ Turn them on in Settings. Your browser asks you once. A notification tells you w
 
 ## Phone
 
+- `toktok phone` uses Tailscale if your own phone is in your Tailscale network. If not, it uses the Wi-Fi. To choose, use `toktok phone --tailscale` or `toktok phone --wifi`.
+- TokTok uses one way at a time. If you change it, the address of TokTok changes, so scan a new code with each phone.
 - The code is for one phone, and it works for 10 minutes. The phone keeps access until you remove it in Settings.
 - You can also connect a phone from the page: Settings, "Use TokTok on my phone".
 - "New key" in Settings ends the access of all phones.
+
+### From any place, with Tailscale
+
+- Tailscale must be on, on both devices. On an iPhone, "VPN On Demand" in the Tailscale app can turn it on by itself.
+- TokTok keeps a Mac awake while a phone has access, because a Mac that sleeps does not answer. The screen can go off, but keep the lid open. Without the power cable, this stops at 20% battery. You can turn it off in Settings.
+- On Linux, TokTok does not change how your computer sleeps. Turn off automatic sleep yourself.
+- If Tailscale stops for some time, phone access opens again by itself when it is back.
+- Tailscale asks you to sign in again on each device after 180 days. Do this before a long trip, or [turn it off for your computer](https://tailscale.com/docs/features/access-control/key-expiry).
+- After a restart of the computer, run `toktok` again.
 
 ## Safety
 
@@ -88,6 +99,8 @@ TokTok can type into your terminals, so it is strict.
 
 **Phone access in your Wi-Fi is not encrypted.** Other people in the same Wi-Fi can read the text of your agents. A person who can change the traffic of that Wi-Fi could also take control. Use it only in a Wi-Fi that you trust, such as your home. TokTok remembers the network where you turned it on, and closes phone access in each other network. Tailscale encrypts the connection.
 
+Over Tailscale, TokTok answers only on the Tailscale address of your computer. Other devices in your Tailscale network can open the empty page, but they see no agents without a key.
+
 ## Settings
 
 The Settings page changes most of them. The file is `~/.toktok/config.json`. Change the file only while TokTok is stopped.
@@ -103,6 +116,7 @@ The Settings page changes most of them. The file is `~/.toktok/config.json`. Cha
 | `banner`, `sound`, `why`, `caughtUp` | on | show or hide them |
 | `notify`, `notifyDone` | on, off | notifications when an agent needs you, and when one finishes |
 | `phone` | `off` | `wifi` or `tailscale`. Change it with `toktok phone` |
+| `awake` | on | a Mac stays awake while a phone has access |
 | `onlyFolders`, `hideFolders` | empty | which projects TokTok shows |
 | `unsetEnv` | empty | names of variables to remove when TokTok starts an agent, for example an API key |
 | `port` | 4747 | the port |

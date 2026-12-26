@@ -17,7 +17,7 @@ You run many coding agents at the same time. One waits for your approval. One fa
 You need:
 
 - a Mac with [iTerm2](https://iterm2.com), or a Mac or Linux computer with [tmux](https://github.com/tmux/tmux)
-- [Node](https://nodejs.org) 22.13 or newer
+- [Node](https://nodejs.org) 22.13 or newer, and [git](https://git-scm.com)
 
 **1. Install TokTok.**
 
@@ -41,13 +41,24 @@ toktok --demo
 
 ## Use it on your phone
 
-1. Connect your phone to the same Wi-Fi as your computer.
+### From any place
+
+Your computer can stay at home while you are in a different city. The connection is encrypted.
+
+1. Install [Tailscale](https://tailscale.com) on your computer and on your phone. Use the same account on both, and turn it on.
 2. Run `toktok phone`. A code appears in the terminal.
 3. Point the camera of your phone at the code. Tap the link.
 
-You do not install an app. To keep TokTok on your phone, tap Share, then "Add to Home Screen".
+Keep the computer on and its lid open. TokTok keeps a Mac awake while a phone has access.
 
-> **Use only a Wi-Fi that you trust, such as your home.** This connection is not encrypted. TokTok closes phone access when your computer joins a different network. For an encrypted connection from any place, install [Tailscale](https://tailscale.com) on both devices and run `toktok phone --tailscale`.
+### In the same Wi-Fi, without Tailscale
+
+1. Connect your phone to the same Wi-Fi as your computer.
+2. Run `toktok phone`, and scan the code.
+
+> **Use only a Wi-Fi that you trust, such as your home.** This connection is not encrypted. TokTok closes phone access when your computer joins a different network.
+
+To keep TokTok on your phone, tap Share, then "Add to Home Screen". There is no TokTok app to install.
 
 ## What you can do
 
@@ -98,7 +109,8 @@ Read [all safety rules](docs/guide.md#safety). To report a safety problem, see [
 | --- | --- |
 | An agent does not show | Make sure that it runs in iTerm2 or in tmux |
 | macOS asks if TokTok can control iTerm | Tap **Allow**. If you said no: open System Settings, Privacy & Security, Automation, and turn on iTerm |
-| The phone does not connect | Make sure that both use the same Wi-Fi, not a guest network. Turn off the VPN on the phone |
+| The phone does not connect over Tailscale | Turn on Tailscale on both. Make sure that the computer is on and its lid is open |
+| The phone does not connect over Wi-Fi | Make sure that both use the same Wi-Fi, not a guest network. Turn off the VPN on the phone |
 | The phone asks for access to the local network | Tap **Allow** |
 | The command `toktok` does not exist | Close the terminal, open a new one, and try again |
 
