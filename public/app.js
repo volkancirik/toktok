@@ -159,8 +159,9 @@ class Card {
     this.disc.classList.toggle('turn', a.group === 'working');
     for (const [slot, n] of [['heart', this.heart], ['comment', this.comment], ['save', this.save], ['share', this.share]]) this.#button(slot, n, a);
     this.#asks(a, old); this.#bars();
+    if (this.playing && a.group === 'done' && old?.group !== 'done') this.see();
     // New work arrived: play it next. A new question: show it at once.
-    const sig = `${a.menu?.sig || ''}|${a.steps.at(-1)?.n}|${a.steps.at(-1)?.open}|${a.group}`;
+    const sig = `${a.menu?.sig || ''}|${a.menu?.command?.length}|${a.menu?.edit?.file}|${a.menu?.loss?.count}|${a.steps.at(-1)?.n}|${a.steps.at(-1)?.t}|${a.steps.at(-1)?.open}|${a.group}`;
     if (sig !== this.sig) { const first = !this.sig; this.sig = sig; this.scenes = this.#list(a); if (!first && this.playing && !this.held) { this.index = a.group === 'working' ? this.scenes.length - 1 : 0; this.show(); } else if (!first && !this.playing) { this.scene.replaceChildren(); this.shot.classList.remove('on'); } }
   }
 
@@ -238,8 +239,10 @@ class Card {
   play() {
     if (this.playing) return; this.playing = true; this.root.classList.remove('paused');
     this.index = this.a?.group === 'working' ? Math.max(0, (this.scenes?.length || 1) - 1) : 0; this.show();
-    this.seenTimer = setTimeout(() => api('seen', { key: this.key }).catch(() => {}), 1500);
+    this.see();
   }
+  // You have seen a result if its card plays and the page is on your screen.
+  see() { clearTimeout(this.seenTimer); this.seenTimer = setTimeout(() => { if (this.playing && !document.hidden) api('seen', { key: this.key }).catch(() => {}); }, 1500); }
   stop() { if (!this.playing) return; this.playing = false; this.held = null; clearTimeout(this.timer); clearTimeout(this.seenTimer); }
 
   // One tap pauses. Two taps are a heart, as in the real app.
@@ -431,6 +434,7 @@ function drawNav() {
   $('nav').replaceChildren(b('home', 'home', 'Home', closePage), b('projects', 'grid', 'Projects', () => openPage('projects')), el('button.plus', { onclick: () => openNew(S.byKey.get(currentKey())?.cwd), 'aria-label': 'New agent' }, '+'), b('inbox', 'box', 'Inbox', () => openPage('inbox'), n > 0 && el('span.badge', {}, String(n))), b('me', 'me', 'Settings', () => openPage('me')));
 }
 document.title = 'TokTok';
+document.addEventListener('visibilitychange', () => { if (!document.hidden) cards.get(currentKey())?.see?.(); });
 
 /* ---------- live data ---------- */
 function onData(snap) {
@@ -465,6 +469,6 @@ addEventListener('keydown', (e) => {
   if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); go(1); } else if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); go(-1); }
   else if (!a) return;
   else if (n >= 1 && n <= 9) cards.get(a.key).ask.querySelectorAll('.opt')[n - 1]?.click();
-  else if (e.key === 'c') { e.preventDefault(); openChat(a); } else if (e.key === 't') openTerm(a); else if (e.key === 'l') act('heart', a, cards.get(a.key)); else if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); cards.get(a.key).tap(e); }
+  else if (e.key === 'c') { e.preventDefault(); openChat(a); } else if (e.key === 't') openTerm(a); else if (e.key === 'l') act('heart', a, cards.get(a.key)); else if (e.key === 's') act('save', a, cards.get(a.key)); else if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); cards.get(a.key).tap(e); }
 });
 api('config').then((r) => { S.config = r.config; S.kinds = r.kinds; drawNav(); connect(); }, () => toast('TokTok does not answer.'));

@@ -10,7 +10,7 @@ The picture opens a video of 84 seconds: four real agents, nothing drawn by hand
 
 ## Start
 
-You need Node 22.13 or newer, and your agents in iTerm2 (macOS) or tmux. TokTok has no dependencies.
+You need Node 22.13 or newer, and your agents in iTerm2 (macOS) or tmux. On Linux you also need `lsof`. TokTok has no dependencies.
 
 ```sh
 npx toktok-agents
@@ -78,6 +78,9 @@ TokTok can type into your terminals, so it is strict.
 - It listens on `127.0.0.1` only. Each request needs a secret key, and pages from other sites get no access.
 - It reads the screen again just before it types. If the menu changed or is gone, it types nothing.
 - A message or a heart is refused while a menu is open, because the text could pick a choice.
+- It sends nothing if the input line of the agent already holds text that you did not send.
+- It does not read the screen of an agent in a hidden folder.
+- One limit: a browser shares cookies between all ports of `127.0.0.1`. A server on another port that you open in the same browser can read your TokTok key. Do not open servers there that you do not trust.
 - It does not show the choices "Run Everything" (Cursor) and "don't ask again for anything" (Grok), so that no tap can allow everything. You can still pick them in the terminal.
 - It sends nothing to the internet. It has no account, no tracking and no AI of its own. All captions come from the logs of your agents.
 - It does not change the settings of your agents.

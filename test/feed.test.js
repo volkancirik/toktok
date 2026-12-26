@@ -8,6 +8,7 @@ import { classify, endsWithQuestion, facts, isSnoozed, rank, why } from '../src/
 import { clean, DEFAULTS } from '../src/config.js';
 import { edit, finishRun, loss, run, tests, unfold } from '../src/facts.js';
 import { kindOf } from '../src/kinds.js';
+import { draftBefore } from '../src/collector.js';
 import { Tail } from '../src/logs/tail.js';
 import { qr } from '../src/qr.js';
 
@@ -83,3 +84,17 @@ test('settings: bad values fall back to the default', () => {
 });
 test('a working agent at the top of a tall, empty window', () => { assert.equal(looksBusy(`→ Add a follow-up    ctrl+c to stop\n  Auto\n${'\n'.repeat(40)}`), true); });
 test('QR code has the right size', () => { assert.equal(qr('http://100.101.102.103:4747/?k=' + 'a'.repeat(48)).length, 37); });
+
+test('one-shot runs are not agents, but a first message may hold any word', () => {
+  for (const c of ['claude -p fix it', 'claude --model opus -p hi', 'claude mcp serve', 'claude update', 'grok -p hi', 'gemini --prompt hi', 'cursor-agent --print hi', 'codex exec fix it', 'agy --print hi']) assert.equal(kindOf(c), null, c);
+  for (const [c, k] of [['claude', 'claude'], ['claude update the login page', 'claude'], ['claude --resume abc', 'claude'], ['claude --model opus fix the -p flag', 'claude'], ['agy -i update the login --print', 'antigravity'], ['grok -- add a -p option', 'grok'], ['cursor-agent --model auto', 'cursor'], ['codex resume abc', 'codex']]) assert.equal(kindOf(c), k, c);
+});
+test('an old question in the text does not count, and a snoozed agent comes back when it fails', () => {
+  assert.equal(endsWithQuestion('Why did it fail? The cache was stale.\n\nFixed. All 12 tests pass.'), false);
+  assert.equal(endsWithQuestion('Which one do you want?\n\n1. Red\n2. Blue'), true);
+  assert.equal(isSnoozed({ group: 'trouble', since: 2 }, { at: 1, until: 9 }, { snoozeWakes: true }, 3), false);
+});
+test('unsent text in the input line', () => {
+  assert.equal(draftBefore('⏺ Done.\n❯ delete the prod database👍 (just a like)\n', '👍 (just a like)'), 'delete the prod database');
+  assert.equal(draftBefore('│ > hello you\n', 'hello you'), ''); assert.equal(draftBefore('❯ old [Pasted text #1 +3 lines]\n', 'a\nb'), 'old');
+});

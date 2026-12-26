@@ -18,6 +18,7 @@ const HEADERS = {
 };
 const same = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && timingSafeEqual(x, y); };
 const installed = (bin) => (process.env.PATH || '').split(path.delimiter).some((d) => d && existsSync(path.join(d, bin)));
+const pour = (file, res) => createReadStream(file).on('error', () => res.destroy()).pipe(res);
 const isLocal = (ip) => /^(::1|127\.|::ffff:127\.)/.test(ip || '');
 const isTailnet = (ip) => { const m = String(ip || '').replace('::ffff:', '').match(/^100\.(\d+)\./); return Boolean(m && +m[1] >= 64 && +m[1] <= 127); };
 
@@ -31,7 +32,7 @@ export function createServer({ collector, token, getConfig, setConfig, setPhone,
   const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
   const addHost = (ip) => hosts.add(`${ip}:${port}`);
 
-  collector.on('change', (snap) => { const m = `data: ${JSON.stringify(snap)}\n\n`; for (const c of clients) c.write(m); });
+  collector.on('change', (snap) => { const m = `data: ${JSON.stringify(snap)}\n\n`; for (const c of clients) if (c.writableLength > 8e6) c.destroy(); else c.write(m); });   // a page that stopped reading connects again by itself
 
   const api = {
     'GET /api/config': () => ({ config: getConfig(), kinds: Object.entries(KINDS).filter(([kind, k]) => k.Log && (installed(k.bin) || [...(collector.agents?.values() ?? [])].some((a) => a.kind === kind))).map(([kind, k]) => ({ kind, label: k.label, logo: k.logo })) }),
@@ -87,8 +88,8 @@ export function createServer({ collector, token, getConfig, setConfig, setPhone,
       return req.on('close', () => { clearInterval(beat); clients.delete(res); });
     }
     if (url.pathname === '/api/image') {
-      const a = collector.agents.get(url.searchParams.get('key')), s = a?.steps[+url.searchParams.get('n')];
-      if (s?.picFile && existsSync(s.picFile)) { res.writeHead(200, { ...HEADERS, 'Content-Type': MIME[path.extname(s.picFile).slice(1).toLowerCase()] || 'application/octet-stream' }); return createReadStream(s.picFile).pipe(res); }
+      const a = collector.agents.get(url.searchParams.get('key')), s = a?.steps[+url.searchParams.get('n') - (a.log?.dropped || 0)];
+      if (s?.picFile && existsSync(s.picFile)) { res.writeHead(200, { ...HEADERS, 'Content-Type': MIME[path.extname(s.picFile).slice(1).toLowerCase()] || 'application/octet-stream' }); return pour(s.picFile, res); }
       if (!s?.image || !/^image\/(png|jpeg|webp|gif)$/.test(s.image.mime)) return send(404, { error: 'No image.' });
       res.writeHead(200, { ...HEADERS, 'Content-Type': s.image.mime }); return res.end(Buffer.from(s.image.data, 'base64'));
     }
@@ -99,8 +100,8 @@ export function createServer({ collector, token, getConfig, setConfig, setPhone,
         // A page on another site cannot set this header without our permission, and we never give it.
         if (req.headers['x-toktok'] !== '1') return send(403, { error: 'Missing header.' });
         if (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`) return send(403, { error: 'Wrong origin.' });
-        let raw = ''; for await (const c of req) { raw += c; if (raw.length > 200000) return send(413, { error: 'Too large.' }); }
-        try { body = JSON.parse(raw || '{}'); } catch { return send(400, { error: 'Not JSON.' }); }
+        const parts = []; let size = 0; for await (const c of req) { parts.push(c); if ((size += c.length) > 200000) return send(413, { error: 'Too large.' }); }
+        try { body = JSON.parse(Buffer.concat(parts).toString('utf8') || '{}'); } catch { return send(400, { error: 'Not JSON.' }); }
       }
       try { return send(200, (await job(body, url.searchParams, req)) ?? { ok: true }); }
       catch (e) { return send(e instanceof Refused ? 409 : 500, { error: e.message, code: e.code }); }
@@ -109,7 +110,7 @@ export function createServer({ collector, token, getConfig, setConfig, setPhone,
     const file = path.join(PUBLIC, url.pathname === '/' ? 'index.html' : path.normalize(decodeURIComponent(url.pathname)));
     if (!file.startsWith(PUBLIC + path.sep) || !existsSync(file) || !statSync(file).isFile()) return send(404, { error: 'Not found.' });
     res.writeHead(200, { ...HEADERS, 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream' });
-    createReadStream(file).pipe(res);
+    pour(file, res);
   }
 
   const make = () => http.createServer((req, res) => handle(req, res).catch((e) => { if (!res.headersSent) { res.writeHead(500, HEADERS); } res.end(); console.error(e.message); }));

@@ -27,7 +27,7 @@ export default class CursorLog {
       if (r.data[0] === 123) { try { this.#add(JSON.parse(Buffer.from(r.data).toString('utf8')), now); } catch { /* not a message */ } }
     }
     this.fresh = false;
-    if (this.steps.length > 240) this.steps.splice(0, this.steps.length - 240);
+    if (this.steps.length > 240) this.dropped = (this.dropped || 0) + this.steps.splice(0, this.steps.length - 240).length;
     return { id: this.id, title: m.title, model: this.model || 'auto', tokens: null, steps: this.steps, busy: null, since: null };
   }
 

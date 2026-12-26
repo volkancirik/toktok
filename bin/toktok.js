@@ -38,7 +38,7 @@ const port = Number(val('--port')) || config.port, only = val('--only'), key = t
 const openPage = () => { if (!has('--no-open')) execFile(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], () => {}); };
 
 // A second start only opens the page of the first one.
-const running = await new Promise((res) => http.get({ host: '127.0.0.1', port, path: '/', timeout: 1500 }, (r) => { let b = ''; r.on('data', (d) => (b += d)); r.on('end', () => res(b.includes('TokTok') ? 'toktok' : 'other')); }).on('error', () => res(null)));
+const running = await new Promise((res) => http.get({ host: '127.0.0.1', port, path: '/', timeout: 1500 }, (r) => { let b = ''; r.on('data', (d) => (b += d)); r.on('end', () => res(b.includes('TokTok') ? 'toktok' : 'other')); }).on('timeout', function () { res('other'); this.destroy(); }).on('error', () => res(null)));
 if (running === 'toktok') { console.log(`TokTok runs already: ${url}`); openPage(); process.exit(0); }
 if (running) { console.error(`Another program uses port ${port}. Try: toktok --port ${port + 1}`); process.exit(1); }
 
@@ -56,8 +56,8 @@ async function setPhone(on) {
   if (!phone) { phone = web.make(); await new Promise((ok, no) => phone.once('error', no).listen(port, ip, ok)); web.addHost(ip); }
   return ip;
 }
-const web = createServer({ collector, token: key, port, getConfig, setPhone, setConfig: (c) => (config = saveConfig({ ...config, ...c, phone: config.phone, port: config.port })) });
-web.make().listen(port, '127.0.0.1', () => { console.log(`TokTok: ${url}\nKeep this address private. It can type into your terminals. Stop with Ctrl+C.`); openPage(); });
+const web = createServer({ collector, token: key, port, getConfig, setPhone, setConfig: (c) => { config = saveConfig({ ...config, ...c, ...(only && { onlyFolders: config.onlyFolders }), phone: config.phone, port: config.port }); return getConfig(); } });
+web.make().on('error', (e) => { console.error(e.code === 'EADDRINUSE' ? `Another program uses port ${port}. Try: toktok --port ${port + 1}` : e.message); process.exit(1); }).listen(port, '127.0.0.1', () => { console.log(`TokTok: ${url}\nKeep this address private. It can type into your terminals. Stop with Ctrl+C.`); openPage(); });
 if (config.phone) setPhone(true).catch((e) => console.error(`Phone access is off: ${e.message}`));
 
 // Poll fast while a page is open, and slowly while no page is open.

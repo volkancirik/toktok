@@ -27,7 +27,7 @@ export default class ClaudeLog {
       if (found) this.tail = new Tail(found, { want });
     }
     if (this.tail) for (const r of this.tail.read()) this.#add(r);
-    if (this.steps.length > 240) this.steps.splice(0, this.steps.length - 240);
+    if (this.steps.length > 240) this.dropped = (this.dropped || 0) + this.steps.splice(0, this.steps.length - 240).length;
     return {
       id: this.id, title: live.name || this.title, model: this.model, tokens: this.tokens, steps: this.steps, error: this.error,
       busy: live.status ? live.status === 'busy' : null, waiting: live.status === 'waiting' ? live.waitingFor || 'input needed' : null, since: live.statusUpdatedAt || null,

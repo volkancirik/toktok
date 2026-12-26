@@ -13,7 +13,7 @@ export function classify(a, cfg, now) {
   if (a.busy) {
     const quiet = now - Math.max(lastT ?? 0, a.changedAt ?? 0);
     // A command that still runs is not stuck: it may be a long build.
-    if (lastT && quiet > cfg.stuckMinutes * MIN && !last?.open) return { group: 'trouble', state: 'stuck', since: now - quiet };
+    if ((lastT || a.changedAt) && quiet > cfg.stuckMinutes * MIN && !last?.open) return { group: 'trouble', state: 'stuck', since: now - quiet };
     return { group: 'working', state: 'working', since };
   }
   if (a.error) return { group: 'trouble', state: 'error', since };
@@ -26,7 +26,8 @@ export function classify(a, cfg, now) {
 
 export function endsWithQuestion(text) {
   const parts = String(text).trim().split(/\n\s*\n/).filter((p) => !/^```/.test(p.trim()));
-  return parts.slice(-2).some((p) => /\?\s*[*_"”)]*\s*$/.test(p.trim()) || /\?[*_"”)]*(\s|$)/.test(p.split('\n').at(-1).slice(-220)));
+  // The last part may hold a question anywhere near its end. The part before it counts only if it ends with one.
+  return parts.slice(-2).some((p, i, l) => /\?\s*[*_"”)]*\s*$/.test(p.trim()) || (i === l.length - 1 && /\?[*_"”)]*(\s|$)/.test(p.split('\n').at(-1).slice(-220))));
 }
 
 export function why(a, now) {
@@ -36,7 +37,7 @@ export function why(a, now) {
 
 export function isSnoozed(a, z, cfg, now) {
   if (!z || now >= z.until) return false;
-  return !(cfg.snoozeWakes && a.group === 'waiting' && a.since > z.at);
+  return !(cfg.snoozeWakes && ['waiting', 'trouble'].includes(a.group) && a.since > z.at);
 }
 
 export function rank(agents, cfg) {

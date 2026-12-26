@@ -32,7 +32,7 @@ export default class CodexLog {
     const file = this.proc.files.filter((f) => CodexLog.openFile.test(f) && !isHelper(f)).sort().at(-1);
     if (file && file !== this.file) { this.reset(); this.file = file; this.tail = new Tail(file); this.id = file.match(/([0-9a-f-]{36})\.jsonl$/)?.[1]; }
     if (this.tail) for (const r of this.tail.read()) this.#add(r);
-    if (this.steps.length > 240) this.steps.splice(0, this.steps.length - 240);
+    if (this.steps.length > 240) this.dropped = (this.dropped || 0) + this.steps.splice(0, this.steps.length - 240).length;
     if (this.id && !this.title && existsSync(DB)) this.title = query(DB, 'select title from threads where id = ?', this.id)[0]?.title;
     return { id: this.id, title: this.title && F.cut(this.title, 90), model: this.model, tokens: this.tokens, steps: this.steps, busy: this.busy, since: this.since, error: this.error };
   }

@@ -7,7 +7,7 @@ import { clean } from '../src/config.js';
 async function agent(lastWords) {
   const typed = [], c = new Collector({ getConfig: () => clean(), state: { seen: {}, snoozed: {}, pins: [], hearts: {} }, save() {}, terminals: [] });
   const proc = { pid: process.pid, tty: '/dev/ttys999', started: 0, cwd: '/x' }, tab = { id: 't', tty: proc.tty, name: 'x', cols: 80, rows: 24, screen: '> ' };
-  tab.terminal = { label: 'fake', list: async () => [tab], write: async (id, text) => typed.push(text) };
+  tab.terminal = { label: 'fake', list: async () => [tab], write: async (id, text) => typed.push(text), paste: async (id, text) => tab.terminal.write(id, text) };
   const steps = [{ kind: 'user', text: 'do it', t: 1 }, { kind: 'say', text: lastWords, t: 2 }];
   c.agents.set('k', { key: 'k', kind: 'claude', proc, tab, steps, changedAt: 2, id: 'i', log: { refresh: () => ({ id: 'i', steps, busy: false, since: 2 }) } });
   c.processes = async () => new Map([[proc.tty, proc]]);

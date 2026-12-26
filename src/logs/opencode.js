@@ -25,10 +25,12 @@ export default class OpenCodeLog {
     const role = new Map(messages.map((m) => [m.id, m.data.role])), steps = [];
     for (const p of parts) { const d = JSON.parse(p.data), x = this.#step(d, role.get(p.message_id), p.time_created); if (x) steps.push(x); }
     const last = messages.findLast((m) => m.data.role === 'assistant')?.data, end = messages.at(-1);
-    const tk = last?.tokens;
+    const tk = last?.tokens, tool = parts.map((p) => JSON.parse(p.data)).findLast((d) => d.type === 'tool')?.state;
+    // After a "Reject" OpenCode stops, but the last message still looks like work.
+    const refused = tool?.status === 'error' && /^The user (rejected permission to use this specific tool call\.$|dismissed this question)/.test(tool.error || '');
     return (this.cache = {
       id: s.id, title: s.title, steps, model: last?.modelID, tokens: tk ? tk.total ?? (tk.input + tk.output + tk.reasoning + tk.cache.read + tk.cache.write) : null,
-      busy: end ? end.data.role === 'user' || !end.data.time?.completed || end.data.finish === 'tool-calls' : false,
+      busy: end ? end.data.role === 'user' || !end.data.time?.completed || (end.data.finish === 'tool-calls' && !refused) : false,
       since: end?.data.time?.completed || end?.time_created || null, error: last?.error ? F.cut(last.error.data?.message || last.error.name, 200) : null,
     });
   }

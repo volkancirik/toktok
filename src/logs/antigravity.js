@@ -25,7 +25,7 @@ export default class AntigravityLog {
     if (!s) return { steps: [] };
     if (s.id !== this.id) Object.assign(this, { id: s.id, tail: new Tail(s.file), steps: [], calls: new Map(), title: null, titleAt: 0, model: null, tokens: null, busy: false, since: null, error: null });
     for (const j of this.tail.read()) this.#add(j);
-    if (this.steps.length > 240) this.steps.splice(0, this.steps.length - 240);
+    if (this.steps.length > 240) this.dropped = (this.dropped || 0) + this.steps.splice(0, this.steps.length - 240).length;
     if (s.t !== this.titleAt) { this.titleAt = s.t; try { this.title = query(AntigravityLog.table(), 'select title from conversation_summaries where conversation_id = ?', s.id)[0]?.title || this.title; } catch { /* the table is locked for a moment */ } }
     const last = this.steps.at(-1), asks = last?.kind === 'ask' && last.open;
     return { id: s.id, title: this.title, steps: this.steps, model: this.model, tokens: this.tokens, busy: this.busy && !asks, waiting: asks ? 'input needed' : null, since: asks ? last.t : this.since, error: this.error };

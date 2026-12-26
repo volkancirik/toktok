@@ -30,3 +30,10 @@ test('the page puts no "false" on the screen', () => {
   const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
   assert.match(js, /'Watch again'\)\]\.filter\(Boolean\)/);
 });
+test('TokTok never asks for the screen of a hidden agent', async () => {
+  const asked = [], c = new Collector({ getConfig: () => clean({ hideFolders: ['/secret'] }), state: { seen: {}, snoozed: {}, pins: [], hearts: {} }, save() {}, terminals: [term({ list: async (t) => { asked.push(...t); return []; } })] });
+  const p = (pid, tty) => ({ pid, ppid: 1, tty, started: 0, kind: 'aider' }), at = Date.now() + 1e6;
+  c.processes = async () => new Map([['/dev/a', p(1, '/dev/a')], ['/dev/b', p(2, '/dev/b')]]);
+  c.procs.set(1, { cwd: '/secret/x', files: [], at }); c.procs.set(2, { cwd: '/open', files: [], at }); await c.poll();
+  assert.deepEqual(asked, ['/dev/b']);
+});

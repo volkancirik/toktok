@@ -47,6 +47,7 @@ export default {
     return r.map((s) => ({ ...s, screen: s.screen.replace(/\r\n?/g, '\n') }));
   },
   async write(id, text) { must(await jxa(`const f = find(a.id); if (!f) return 'gone'; f.ses.write({ text: a.text, newline: false }); return 'ok';`, { id, text })); },
+  async paste(id, text) { await this.write(id, `\x1b[200~${text}\x1b[201~`); },
   async focus(id) { must(await jxa(`const f = find(a); if (!f) return 'gone'; f.win.select(); f.tab.select(); f.ses.select(); it.activate(); return 'ok';`, id)); },
   async close(id) { must(await jxa(`const f = find(a); if (!f) return 'gone'; f.ses.close(); return 'ok';`, id)); },
   // near: open the new tab in the window that holds this session. 'window' opens a new window.

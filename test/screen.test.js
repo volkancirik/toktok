@@ -47,7 +47,7 @@ test('Cursor: the trust menu in a box', () => {
 });
 test('OpenCode: the permission bar, with a side column', () => {
   const m = parseMenu('  ┃\n  ┃  △ Permission required\n  ┃    # Shell command\n  ┃\n  ┃  $ rm -r mouse_support/\n     ~/lab/no-mouse-\n     club:main\n  ┃\n  ┃   Allow once   Allow always   Reject          ctrl+f fullscreen  ⇆ select  enter confirm\n  ┃\n');
-  assert.equal(m.kind, 'approval'); assert.equal(m.command, 'rm -r mouse_support/'); assert.deepEqual(labels(m), ['Allow once', 'Allow always', 'Reject']); assert.deepEqual(keys(m)[2], [KEY.right, KEY.right, KEY.enter]);
+  assert.equal(m.kind, 'approval'); assert.equal(m.command, 'rm -r mouse_support/'); assert.deepEqual(labels(m), ['Allow once', 'Allow always', 'Reject']); assert.deepEqual(keys(m)[2], [KEY.esc]);
 });
 test('No menu: idle input boxes, and lists inside a message', () => {
   for (const s of [
@@ -67,4 +67,38 @@ test('Narrow panes wrap the question and the choices', () => {
   assert.equal(m.title, 'Before I sabotage any researcher, how should I proceed with all of these runs?'); assert.equal(m.options.length, 3); assert.equal(m.options[1].note, 'report first');
   const a = parseMenu(`${dash}\n rm -r old3\n${dash}\n Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and always allow access to\n      /probe/old3 from this project\n   3. No\n\n esc to cancel\n`);
   assert.equal(a.options[1].label, 'Yes, and always allow access to /probe/old3 from this project');
+});
+
+test('the card shows the action that the menu is for, not the newest one in the log', () => {
+  const menu = (minus, plus) => parseMenu(`${rule}\n Edit file\n auth.js\n  1 - ${minus}\n  1 + ${plus}\n\n Do you want to make this edit to auth.js?\n ❯ 1. Yes\n   2. No\n\n esc to cancel\n`);
+  const edit = (file, del, add) => ({ kind: 'edit', open: true, file, del: [del], add: [add] }), run = (cmd) => ({ kind: 'run', open: true, cmd });
+  const one = menu('const a = 1', 'const a = 2'), two = menu('if (!user.ok) deny()', '// no check');
+  assert.notEqual(one.sig, two.sig, 'two edits of one file are two menus');
+  const a = edit('/p/auth.js', 'const a = 1', 'const a = 2'), b = edit('/p/auth.js', 'if (!user.ok) deny()', '// no check');
+  assert.equal(complete(one, [a, run('npm test')]).edit, a); assert.equal(complete(one, [a, run('npm test')]).command, null);
+  assert.equal(complete(one, [a, b]).edit, a); assert.equal(complete(two, [a, b]).edit, b);
+  assert.equal(complete(two, [a]).edit, undefined, 'the log is late: show the change from the screen'); assert.match(two.context.join(), /no check/);
+  const loop = parseMenu(`${rule}\n Bash command\n\n${dash}\n for d in a b; do\n   rm -rf "$d"\n done\n${dash}\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n esc to cancel\n`);
+  assert.match(complete(loop, [run('for d in a b; do\n  rm -rf "$d"\ndone'), run('for d in a b; do\n  ls "$d"\ndone')]).command, /rm -rf/);
+});
+test('a number at the end of a choice is not a key', () => {
+  const m = parseMenu(`${rule}\n  Which problems should I fix?\n\n  ❯ 1. Only the critical ones (2)\n    2. Critical and high (5)\n    3. All of them (9)\n\n  enter to select · esc to cancel\n`);
+  assert.deepEqual(keys(m), [['1'], ['2'], ['3']]); assert.equal(labels(m)[0], 'Only the critical ones (2)');
+});
+test('Codex: edits and permissions are approvals, and an empty line does not end a command', () => {
+  const end = '\n\n› 1. Yes, proceed (y)\n  2. No, and tell Codex what to do differently (esc)\n\n  Press enter to confirm or esc to cancel\n';
+  const e = parseMenu(`  Would you like to make the following edits?\n\n  /etc/hosts (+1 -0)\n    1 +10.0.0.1 bank.example${end}`);
+  assert.equal(e.kind, 'approval'); assert.match(e.context.join(), /bank\.example/);
+  assert.match(parseMenu(`  Would you like to run the following command?\n\n  $ python3 - <<'EOF'\n    print("hello")\n\n    rmtree("data")\n    EOF${end}`).command, /rmtree/);
+  assert.equal(parseMenu('• To log in:\n\n  1. Run gh auth login\n  2. Choose HTTPS\n\n  Then press Enter to continue.\n\n› Ask Codex to do anything\n\n  gpt low\n'), null, 'a list in a message');
+});
+test('Claude Code: an edit in its dashed box is an edit, not a command', () => {
+  const m = parseMenu(`${rule}\n Edit file\n soup.txt\n${dash}\n 2  pepper: two spoons\n 3 -water: three cups\n 3 +water: seven cups\n${dash}\n Do you want to make this edit to soup.txt?\n ❯ 1. Yes\n   2. Yes, allow all edits during this session (shift+tab)\n   3. No\n\n Esc to cancel · Tab to amend\n`);
+  assert.equal(m.command, null); assert.match(m.context.join(), /seven cups/);
+  const soup = { kind: 'edit', open: true, file: '/x/soup.txt', del: ['three cups'], add: ['seven cups'] }, cake = { ...soup, file: '/x/cake.txt', del: ['one cup'], add: ['five cups'] };
+  assert.equal(complete(m, [soup, cake]).edit, soup);
+});
+test('OpenCode: "Allow always" asks to confirm', () => {
+  const m = parseMenu('  ┃\n  ┃  △ Always allow\n  ┃\n  ┃  This will allow the following patterns until OpenCode is restarted\n  ┃\n  ┃  - ls *\n  ┃\n  ┃\n  ┃   Confirm   Cancel                              ⇆ select  enter confirm\n  ┃\n');
+  assert.equal(m.kind, 'approval'); assert.match(m.context.join(), /ls \*/); assert.deepEqual(labels(m), ['Confirm', 'Cancel']); assert.deepEqual(keys(m), [[KEY.enter], [KEY.esc]]);
 });

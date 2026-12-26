@@ -1,5 +1,5 @@
 // Turns raw tool calls into small steps that a clip can play.
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 export const cut = (s, n) => { s = String(s ?? ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
@@ -71,14 +71,14 @@ export function loss(cmd, cwd) {
   if (!cmd || !cwd || /[;&|<>`$*?(){}\n]/.test(cmd)) return null;
   const w = cmd.trim().split(/\s+/);
   if (w[0] !== 'rm') return null;
-  const files = [];
+  const files = [], LIMIT = 2000; let more = false, read = 0;
   const walk = (p) => {
-    if (files.length >= 400) return;
-    const st = statSync(p, { throwIfNoEntry: false });
+    if (files.length >= LIMIT) { more = true; return; }
+    const st = lstatSync(p, { throwIfNoEntry: false });    // rm deletes a link, not the files behind it
     if (!st) return;
     if (st.isDirectory()) { for (const f of readdirSync(p)) walk(path.join(p, f)); return; }
     let n = null;
-    if (st.size < 2e6) { const b = readFileSync(p); if (!b.includes(0)) n = b.toString('utf8').split('\n').length - (b.at(-1) === 10 ? 1 : 0); }
+    if (st.isFile() && st.size < 2e6 && (read += st.size) < 40e6) { const b = readFileSync(p); if (!b.includes(0)) n = b.toString('utf8').split('\n').length - (b.at(-1) === 10 ? 1 : 0); }
     files.push({ file: path.relative(cwd, p), lines: n, bytes: st.size });
   };
   try {
@@ -90,7 +90,7 @@ export function loss(cmd, cwd) {
   } catch { return null; }
   if (!files.length) return null;
   files.sort((x, y) => (y.lines ?? 0) - (x.lines ?? 0));
-  return { count: files.length, lines: files.reduce((s, f) => s + (f.lines ?? 0), 0), files: files.slice(0, 7) };
+  return { count: files.length, more, lines: files.reduce((s, f) => s + (f.lines ?? 0), 0), files: files.slice(0, 7) };
 }
 
 // A picture file that a step names, if it is inside the agent's folder and as new as the step.

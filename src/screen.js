@@ -12,6 +12,8 @@ const PICK = /^\s*(?:>\s+)?↑\/↓ Navigate\b/;
 const HINT = /(enter|return|esc|↑|↓|tab|arrow keys)\b.*\b(confirm|select|continue|submit|cancel|quit|dismiss|choose|toggle)/i;
 // Antigravity and Grok always show "cancel" in their last line, also when no menu is open.
 const isHint = (l) => (HINT.test(l) || PICK.test(l)) && !/^esc to cancel(\s{2,}|$)|Shift\+Tab:mode/.test(l);
+// Lines that change while a menu waits. They are not a part of the menu.
+const CLOCK = /\b\d+(\.\d+)?\s?s\b|[⠁-⣿✻✽✶✳✢]|esc to interrupt/;
 const indent = (l) => l.match(/^\s*/)[0].length;
 const strip = (l) => l.replace(/[\s\u00a0│┃]+$/, '').replace(/^\s*[┃│]\s?/, '');
 
@@ -20,28 +22,38 @@ export function parseMenu(screen) {
   while (L.length && !L.at(-1)) L.pop();
   const m = permissionBar(L) || radio(L) || numbered(L) || marked(L) || letters(L);
   if (!m) return null;
-  m.command ??= m.approval ? null : findCommand(L, m.top);
-  m.kind = m.approval || m.command || /do you want to proceed|permission required|run this command|would you like to run|want to (allow|make this edit|create)/i.test(m.title) ? 'approval'
+  const top = m.top;
+  // An edit has the same dashed box as a command.
+  m.command ??= m.approval || /make (this|the following) edit|want to (create|write|overwrite)\b/i.test(m.title) ? null : findCommand(L, m.top);
+  m.kind = m.approval || m.command || /do you want to proceed|permission required|run this command|would you like to run|want to (allow|make this edit|create)|would you like to (make|grant|proceed|apply)/i.test(m.title) ? 'approval'
     : /trust (this|the)|do you trust|folder access/i.test([m.title, ...m.options.map((o) => o.label)].join(' ')) ? 'trust' : 'question';
   // No command found: keep the text above the menu, so that nobody approves something unseen.
-  if (m.kind === 'approval' && !m.command) m.context = L.slice(Math.max(0, m.top - 22), m.top).filter((l) => l.trim() && !RULE.test(l)).slice(-14);
-  delete m.top; delete m.approval;
+  // A solid line marks where the agent's own box starts. Without one, only the nearest lines can belong to the menu.
+  const line = L.findLastIndex((l, i) => i < m.top && i >= m.top - 60 && /^\s*[─━▔▁]{8,}\s*$/.test(l));
+  const body = m.body ?? (line >= 0 ? L.slice(line + 1, m.top) : L.slice(Math.max(0, m.top - 22), m.top)).filter((l) => l.trim() && !RULE.test(l)).slice(line >= 0 ? -60 : -14);
+  if (m.kind === 'approval' && !m.command) m.context = body;
+  m.boxed = line >= 0;
+  // Claude Code draws two dashed lines around a command. With one line, the start of the command is above the screen.
+  if (m.command && L.slice(0, top).filter((l) => /^\s*╌{8,}\s*$/.test(l)).length === 1) m.part = true;
+  delete m.top; delete m.approval; delete m.body;
   // "Yes to everything" stays out on purpose, so that no tap can allow it. Pick it in the terminal.
   if (m.kind === 'approval') m.options = m.options.filter((o) => !/^run everything|again for anything/i.test(o.label));
   // In a narrow pane the end of a label is on the next line.
   if (m.kind !== 'question') for (const o of m.options) if (o.note) { o.label += ` ${o.note}`; delete o.note; }
-  m.sig = createHash('sha1').update(JSON.stringify([m.title, m.command, m.options.map((o) => o.label)])).digest('hex').slice(0, 12);
+  m.sig = createHash('sha1').update(JSON.stringify([m.title, m.command, m.options.map((o) => o.label), m.kind === 'question' ? '' : body.filter((l) => !CLOCK.test(l))])).digest('hex').slice(0, 12);
   return m;
 }
 
-// OpenCode: "△ Permission required", then the choices side by side on one line.
+// OpenCode: "△ Permission required", then the choices side by side on one line. "Allow always" then asks to confirm.
 function permissionBar(L) {
-  const top = L.findLastIndex((l) => /△\s*Permission required/.test(l));
+  const top = L.findLastIndex((l) => /△\s*(Permission required|Always allow)/.test(l)), sure = top >= 0 && /Always allow/.test(L[top]);
   if (top < 0) return null;
-  const row = L.findIndex((l, i) => i > top && /^\s*Allow once\s{2,}/.test(l));
+  const row = L.findIndex((l, i) => i > top && (sure ? /^\s*Confirm\s{2,}Cancel/ : /^\s*Allow once\s{2,}/).test(l));
   if (row < 0) return null;
-  const labels = L[row].trim().split(/\s{2,}/).filter((x) => /^(Allow|Reject|Deny)/.test(x));
-  return { title: 'Permission required', top, options: labels.map((label, i) => ({ label, keys: [...Array(i).fill(KEY.right), KEY.enter] })) };
+  // The text does not show which choice is selected, and the selection can go round. Esc always rejects.
+  const labels = L[row].trim().split(/\s{2,}/).filter((x) => /^(Allow|Reject|Deny|Confirm|Cancel)/.test(x));
+  return { title: sure ? 'Always allow this?' : 'Permission required', top, approval: sure, body: L.slice(top + 1, row).filter((l) => l.trim()),
+    options: labels.map((label, i) => ({ label, keys: /^(Reject|Deny|Cancel)/.test(label) ? [KEY.esc] : [...Array(i).fill(KEY.right), KEY.enter] })) };
 }
 
 function numbered(L) {
@@ -58,13 +70,13 @@ function numbered(L) {
   if (want !== 0 || found.length < 2) return null;
   const tail = L.slice(last + 1, last + 14);
   if (!tail.some(isHint)) return null;                          // a plain list in a message has no key hint
-  if (tail.some((l) => /^\s*[❯›>]$/.test(l))) return null;      // an empty prompt below: the list is a part of a message
+  if (tail.some((l) => /^\s*[❯›>](\s|$)/.test(l))) return null;  // an input line below: the list is a part of a message
   if (tail.filter((l) => l.trim()).length > 9) return null;     // text follows: the menu is old
-  const cursor = Math.max(0, found.findIndex((f) => f.mark));
+  const cursor = Math.max(0, found.findIndex((f) => f.mark)), hinted = found.filter((f) => KEYHINT.test(f.label)).length > 1;
   const options = found.map((f, k) => {
     const end = found[k + 1]?.i ?? f.i + 3;
     const note = L.slice(f.i + 1, end).filter((l) => l.trim() && indent(l) > 3 && !isHint(l) && !RULE.test(l)).map((l) => l.trim()).join(' ');
-    return option(f.label, k - cursor, note, L.some((l) => /❯|⏺|Claude/.test(l)) && f.n < 10 ? String(f.n) : null);
+    return option(f.label, k - cursor, note, L.some((l) => /❯|⏺/.test(l)) && f.n < 10 ? String(f.n) : null, hinted);
   });
   // Antigravity: space ticks a choice, and enter sends all of them.
   if (tail.some((l) => /\bspace Toggle\b/i.test(l))) {
@@ -116,11 +128,13 @@ function letters(L) {
 }
 
 // Every option knows the exact keys that pick it.
-function option(raw, distance, note, digit) {
+// "(y)" at the end of a label names its key. A number there is a part of the text: "All of them (9)".
+const KEYHINT = /\s*\((?:esc or )?([a-z]|tab|shift\+tab|esc)\)\s*$/i;
+function option(raw, distance, note, digit, hinted = true) {
   const lead = raw.match(/^\[([a-wyz])\]\s+(\S.*)$/);   // Cursor: "[a] Trust this workspace". "[x]" is a ticked box.
   if (lead) return { label: lead[2], keys: [lead[1]] };
-  const hint = raw.match(/\s*\((?:esc or )?(\w|tab|shift\+tab|esc)\)\s*$/i)?.[1]?.toLowerCase();
-  const label = raw.replace(/\s*\((?:esc or )?(?:\w|tab|shift\+tab|esc)\)\s*$/i, '').trim();
+  const found = raw.match(KEYHINT)?.[1]?.toLowerCase(), hint = digit || !hinted ? undefined : found;
+  const label = hint || found?.length > 1 ? raw.replace(KEYHINT, '').trim() : raw.trim();
   const byHint = { esc: KEY.esc, tab: KEY.tab, 'shift+tab': KEY.shiftTab }[hint] ?? hint;
   const steps = Array(Math.abs(distance)).fill(distance < 0 ? KEY.up : KEY.down);
   const box = label.match(/^\[(.)\]\s*/);
@@ -156,8 +170,8 @@ function findCommand(L, top) {
     if (!m) continue;
     const more = [];
     // OpenCode may draw a side column next to the command, so take one line there. The log has the rest.
-    for (let k = i + 1; !bar && k < until && L[k].trim() && indent(L[k]) >= 2 && !/^\s*(Run this|Not in|Allow|Reason|›|❯|→|\d+\.)/.test(L[k]); k++) more.push(L[k].trim());
-    return [m[1].replace(/ in \.?$/, ''), ...more].join('\n').slice(0, 1200);
+    for (let k = i + 1; !bar && k < until && (!L[k].trim() || indent(L[k]) >= 2) && !/^\s*(Run this|Not in|Allow|Reason|›|❯|→|\d+\.)/.test(L[k]); k++) more.push(L[k].trim());
+    return [m[1].replace(/ in \.?$/, ''), ...more].join('\n').trimEnd().slice(0, 6000);
   }
   return null;
 }
