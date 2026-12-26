@@ -18,6 +18,8 @@ function jxa(body, arg) {
   return new Promise((resolve, reject) => {
     const p = execFile('/usr/bin/osascript', ['-l', 'JavaScript', '-', JSON.stringify(arg ?? null)], { timeout: 10000, maxBuffer: 64e6 },
       (err, out, stderr) => {
+        if (/-1743|not authori[sz]ed/i.test(stderr)) return reject(new Error('macOS does not let TokTok read iTerm. Open System Settings, Privacy & Security, Automation, and turn on iTerm for the program that started TokTok.'));
+        if (err?.killed) return reject(new Error('iTerm does not answer. If macOS asks whether TokTok may control iTerm, allow it.'));
         if (err) return reject(new Error((stderr || err.message).trim()));
         try { resolve(JSON.parse(out)); } catch { reject(new Error('iTerm2 gave an answer that TokTok cannot read.')); }
       });

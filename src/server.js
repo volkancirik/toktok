@@ -17,6 +17,7 @@ const HEADERS = {
   'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store',
 };
 const same = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && timingSafeEqual(x, y); };
+const installed = (bin) => (process.env.PATH || '').split(path.delimiter).some((d) => d && existsSync(path.join(d, bin)));
 const isLocal = (ip) => /^(::1|127\.|::ffff:127\.)/.test(ip || '');
 const isTailnet = (ip) => { const m = String(ip || '').replace('::ffff:', '').match(/^100\.(\d+)\./); return Boolean(m && +m[1] >= 64 && +m[1] <= 127); };
 
@@ -33,7 +34,7 @@ export function createServer({ collector, token, getConfig, setConfig, setPhone,
   collector.on('change', (snap) => { const m = `data: ${JSON.stringify(snap)}\n\n`; for (const c of clients) c.write(m); });
 
   const api = {
-    'GET /api/config': () => ({ config: getConfig(), kinds: Object.entries(KINDS).filter(([, k]) => k.Log).map(([kind, k]) => ({ kind, label: k.label, logo: k.logo })) }),
+    'GET /api/config': () => ({ config: getConfig(), kinds: Object.entries(KINDS).filter(([kind, k]) => k.Log && (installed(k.bin) || [...(collector.agents?.values() ?? [])].some((a) => a.kind === kind))).map(([kind, k]) => ({ kind, label: k.label, logo: k.logo })) }),
     'POST /api/config': (b) => { const c = setConfig(b); collector.publish(); collector.poll().catch(() => {}); return { config: c }; },
     'GET /api/closed': (b, q) => ({ sessions: collector.closed(folder(q.get('cwd'))) }),
     'GET /api/screen': (b, q) => collector.screen(q.get('key')),

@@ -54,7 +54,8 @@ export class Collector extends EventEmitter {
     const need = [...byTty.values()].filter((r) => { const k = this.procs.get(r.pid); return !k || (!k.files.length && ['codex', 'cursor', 'antigravity'].includes(r.kind) && now - k.at > 2500) || now - k.at > 20000; }).map((r) => r.pid);
     for (const [pid, f] of await this.#files(need)) this.procs.set(pid, { ...f, at: now });
     const lists = await Promise.all(this.terminals.map((t) => t.list([...byTty.keys()]).then((l) => { this.errors[t.name] = null; return l.map((s) => ({ ...s, terminal: t })); }, (e) => { this.errors[t.name] = e.message; return null; })));
-    if (lists.every((l) => l === null)) return this.snapshot;
+    this.errors.none = this.terminals.length ? null : 'TokTok needs iTerm2 or tmux, and it found neither.';
+    if (lists.every((l) => l === null)) return this.publish();
     const alive = new Set();
     for (const tab of lists.flat().filter(Boolean)) {
       const p = byTty.get(tab.tty), more = p && this.procs.get(p.pid);
@@ -107,7 +108,7 @@ export class Collector extends EventEmitter {
     const now = Date.now(), cfg = this.getConfig();
     const shown = rank([...this.agents.values()], cfg);
     const agents = shown.map((a) => ({ ...this.#view(a, now), snoozed: isSnoozed(a, this.state.snoozed[this.#name(a)], cfg, now) }));
-    this.snapshot = { agents, errors: Object.entries(this.errors).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`) };
+    this.snapshot = { agents, errors: Object.entries(this.errors).filter(([, v]) => v).map(([, v]) => v) };
     const stamp = JSON.stringify(this.snapshot, (k, v) => (k === 'why' ? undefined : v)) + agents.map((a) => a.why).join();
     if (stamp !== this.stamp) { this.stamp = stamp; this.emit('change', this.snapshot); }
     return this.snapshot;
@@ -217,7 +218,7 @@ export class Collector extends EventEmitter {
     if (!words) throw new Refused('This agent cannot open old sessions.', 'kind');
     const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`, shell = process.env.SHELL || '/bin/zsh';
     const unset = this.getConfig().unsetEnv.filter((n) => /^\w+$/.test(n)).map((n) => `unset ${n}; `).join('');
-    const line = `cd ${q(cwd)} && ${unset}exec ${words.map(q).join(' ')}`;
+    const line = `command -v ${q(words[0])} >/dev/null || { echo ${q(`${K.label} is not installed: the command "${words[0]}" does not exist.`)}; exec ${shell}; }\ncd ${q(cwd)} && ${unset}exec ${words.map(q).join(' ')}`;
     const near = [...this.agents.values()].find((a) => a.proc.cwd === cwd) || [...this.agents.values()][0];
     const terminal = near?.tab.terminal || this.terminals[0];
     if (!terminal) throw new Refused('TokTok found no terminal that it can use.', 'terminal');

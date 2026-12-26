@@ -7,7 +7,7 @@ const isEnd = (k) => k.startsWith('end-');
 const mark = (a) => `${a.group === 'idle' ? 'done' : a.group}|${a.since}|${a.menu?.sig || ''}`;
 
 async function api(path, body) {
-  const r = await fetch(`/api/${path}`, body ? { method: 'POST', headers: { 'content-type': 'application/json', 'x-toktok': '1' }, body: JSON.stringify(body) } : {});
+  const r = await fetch(`/api/${path}`, body ? { method: 'POST', headers: { 'content-type': 'application/json', 'x-toktok': '1' }, body: JSON.stringify(body) } : {}).catch(() => { throw new Error('TokTok does not answer.'); });
   const j = await r.json().catch(() => ({ error: 'No answer from TokTok.' }));
   if (!r.ok) throw Object.assign(new Error(j.error), { code: j.code });
   return j;
@@ -15,7 +15,13 @@ async function api(path, body) {
 const attempt = (p) => p.catch((e) => { toast(e.message || 'TokTok does not answer.'); return null; });
 
 let toastTimer;
-function toast(text) { const t = $('toast'); t.textContent = text; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 2600); }
+function toast(text, stay) { const t = $('toast'); t.textContent = text; t.hidden = false; clearTimeout(toastTimer); if (!stay) toastTimer = setTimeout(() => (t.hidden = true), Math.max(2600, text.length * 55)); }
+// A page on a phone has no clipboard of its own, because it comes over plain http.
+async function copy(text) {
+  if (navigator.clipboard) return navigator.clipboard.writeText(text);
+  const t = el('textarea', { readOnly: true, style: { position: 'fixed', top: 0, opacity: 0, fontSize: '16px' } }); t.value = text; document.body.append(t); t.focus(); t.setSelectionRange(0, text.length);
+  const ok = document.execCommand('copy'); t.remove(); if (!ok) throw new Error();
+}
 
 /* ---------- the feed ---------- */
 // trail: cards you have seen, in the order you saw them. S.at: your place in it.
@@ -105,12 +111,14 @@ function endCard(key) {
     root, play() {}, stop() {},
     update() {
       const all = visible(), busy = all.filter((a) => a.group === 'working').length, need = all.filter((a) => a.group === 'waiting').length;
-      const sum = `${all.length} ${busy} ${need} ${S.tab}`; if (sum === was) return; was = sum;
+      const problem = S.tab === 'foryou' && S.errors?.[0], sum = `${all.length} ${busy} ${need} ${S.tab} ${S.loading} ${problem}`; if (sum === was) return; was = sum;
       const none = !all.length;
-      root.replaceChildren(svg(74, 74, [['circle', { cx: 37, cy: 37, r: 34, fill: 'none', stroke: '#fff', 'stroke-width': 2.5 }], ['path', { d: 'M22 38l10.500 10.500L53 27', fill: 'none', stroke: '#fff', 'stroke-width': 3.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }]]),
+      if (none && S.loading) return root.replaceChildren(el('div.big', {}, 'Looks for your agents'));
+      if (none && problem) return root.replaceChildren(el('div.big', {}, 'TokTok cannot see your agents'), el('p', {}, problem));
+      root.replaceChildren(...[!none && svg(74, 74, [['circle', { cx: 37, cy: 37, r: 34, fill: 'none', stroke: '#fff', 'stroke-width': 2.5 }], ['path', { d: 'M22 38l10.500 10.500L53 27', fill: 'none', stroke: '#fff', 'stroke-width': 3.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }]]),
         el('div.big', {}, none ? (S.tab === 'following' ? 'No pinned agents' : 'No agents are open') : 'You are all caught up'),
         el('p', {}, none ? (S.tab === 'following' ? 'Tap the + on a profile picture to pin an agent.' : 'Start one with the + button, or open one in your terminal.') : need ? `${count(need, 'agent')} still ${need === 1 ? 'waits' : 'wait'} for you.` : busy ? `${count(busy, 'agent')} ${busy === 1 ? 'works' : 'work'} now. TokTok tells you when one needs you.` : 'No agent needs you.'),
-        !none && el('button.main', { onclick: restart }, 'Watch again'));
+        !none && el('button.main', { onclick: restart }, 'Watch again')].filter(Boolean));
     },
   };
 }
@@ -167,7 +175,7 @@ class Card {
   #asks(a, old) {
     const m = a.menu, stamp = m ? m.sig + JSON.stringify(m.options.map((o) => o.checked)) : a.replies.length ? JSON.stringify(a.replies) : a.needsTerminal ? 'term' : a.state === 'asks' ? 'reply' : '';
     if (stamp === this.askWas) return;
-    this.askWas = stamp; this.ask.hidden = !stamp; this.ask.className = 'ask';
+    this.askWas = stamp; this.ask.hidden = !stamp; this.ask.className = `ask${m && m.kind !== 'question' ? ' whole' : ''}`; this.root.classList.toggle('needs', Boolean(m));
     if (!stamp) return this.ask.replaceChildren();
     const send = (button, job) => { if (this.ask.classList.contains('sent')) return; this.ask.classList.add('sent'); button.classList.add('pick'); job().then(() => { S.quiet = Date.now(); }, (e) => { toast(e.message); this.ask.classList.remove('sent'); button.classList.remove('pick'); }); };
     const opt = (label, key, alt, note, job) => { const b = el(`button.opt${alt ? '.alt' : ''}`, { onclick: () => send(b, job) }, el('i', {}, key), el('span', {}, label, note && el('em', {}, note))); return b; };
@@ -221,6 +229,10 @@ class Card {
     if (out.image) this.shot.replaceChildren(el('img', { src: out.image, alt: 'Picture from the agent', draggable: false }));
     this.scene.classList.toggle('fade', Boolean(out.fade)); this.scene.classList.toggle('mid', Boolean(out.mid)); this.scene.classList.toggle('roll', Boolean(out.scroll)); if (out.scroll) this.scene.scrollTop = 0;
     this.scene.replaceChildren(el(moving ? 'div.play' : 'div', {}, out.nodes));
+    // Before a yes, nothing may be cut without a sign.
+    const more = () => { const s = this.scene; s.classList.toggle('cut', Boolean(out.whole) && s.scrollHeight - s.scrollTop - s.clientHeight > 6); };
+    this.scene.onscroll = out.whole ? more : null; this.scene.classList.remove('cut');
+    if (out.whole) { if (this.scene.scrollHeight > this.scene.clientHeight + 6) { this.scene.classList.add('roll'); this.scene.classList.remove('fade', 'mid'); this.scene.scrollTop = 0; } more(); }
   }
 
   play() {
@@ -303,7 +315,7 @@ function openShare(a) {
   openSheet('Share', false, others.length > 0 && el('div.note', {}, 'Send this result to another agent'),
     others.length > 0 && el('div.row', {}, others.map((o) => el('button', { onclick: () => handOff(a, o, last) }, avatar(o.logo, o.label), o.label, el('span', {}, o.folder)))),
     el('div.row', {}, ico('term', `Open in ${a.terminal}`, () => { attempt(api('focus', { key: a.key })); closeSheet(); }), ico('wide', 'Full terminal', () => { closeSheet(); openTerm(a); }),
-      ico('copy', 'Copy last answer', () => navigator.clipboard.writeText(last).then(() => { closeSheet(); toast('Copied'); }, () => toast('The browser did not allow the copy.'))), ico('pin', a.pinned ? 'Remove pin' : 'Pin', () => { attempt(api('pin', { key: a.key })); closeSheet(); })));
+      ico('copy', 'Copy last answer', () => copy(last).then(() => { closeSheet(); toast('Copied'); }, () => toast('The browser did not allow the copy.'))), ico('pin', a.pinned ? 'Remove pin' : 'Pin', () => { attempt(api('pin', { key: a.key })); closeSheet(); })));
 }
 function handOff(a, o, last) {
   const t = el('textarea', { onkeydown: (e) => e.stopPropagation(), style: { height: '190px' } }); t.value = `Review this result from ${a.label} in ${a.cwd}:\n\n${last}`;
@@ -370,7 +382,7 @@ function mePage() {
     el('h4', {}, 'Buttons'), ...[['heart', 'Heart'], ['doubleTap', 'Double tap'], ['comment', 'Comment'], ['save', 'Bookmark'], ['share', 'Share'], ['picture', 'Profile picture']].map(([k, t]) => row(t, '', sel(c.buttons[k], every, (v) => save({ buttons: { ...S.config.buttons, [k]: v } })))),
     row('Thumbs up sends', '', txt('thumbsText')), row('Continue sends', '', txt('continueText')),
     el('h4', {}, 'Order of the feed'), order, row('Agents that wait', 'Which one comes first', sel(c.waitingFirst, [['oldest', 'Longest wait'], ['newest', 'Newest']], (v) => save({ waitingFirst: v }))),
-    el('h4', {}, 'Rules'), sw('questionsInText', 'Questions in plain text', 'A last message with a question counts as waiting'), sw('banner', 'Banner', 'Tells you when another agent needs you'), sw('sound', 'Sound', 'One short sound when an agent starts to wait'), sw('why', 'Reason on each card'), sw('caughtUp', 'Stop at the end', 'Off: the feed starts again'),
+    el('h4', {}, 'Rules'), sw('questionsInText', 'Questions in plain text', 'A last message with a question counts as waiting'), sw('banner', 'Banner', 'Tells you when another agent needs you'), sw('sound', 'Sound', 'One short sound when an agent waits, fails or is stuck'), sw('why', 'Reason on each card'), sw('caughtUp', 'Stop at the end', 'Off: the feed starts again'),
     row('Stuck after', 'Minutes without progress', num('stuckMinutes')), row('Snooze for', 'Minutes', num('snoozeMinutes')), sw('snoozeWakes', 'End the snooze early', 'When the agent needs you'),
     el('h4', {}, 'Phone access'), el('div.set', {}, el('span', {}, 'Open on my phone', el('small', {}, 'Only over your own Tailscale network')), phone), qrBox,
     el('h4', {}, 'Folders'), lines('hideFolders', 'Never show', 'One folder on each line'), lines('onlyFolders', 'Show only', 'Empty: show all'), lines('unsetEnv', 'Remove from new agents', 'Names of environment values, one on each line'));
@@ -410,7 +422,7 @@ function ding() {
 }
 let bannerTimer;
 function banner(a) {
-  const b = $('banner'); b.replaceChildren(avatar(a.logo, a.label), el('div', {}, el('b', {}, `${a.label} needs you`), el('span', {}, a.menu?.command ? `Wants to run: ${a.menu.command}` : a.menu?.title || a.title)));
+  const b = $('banner'); b.replaceChildren(avatar(a.logo, a.label), el('div', {}, el('b', {}, a.group === 'trouble' ? `${a.label}: ${a.why}` : `${a.label} needs you`), el('span', {}, a.menu?.command ? `Wants to run: ${a.menu.command}` : a.menu?.title || a.title)));
   b.onclick = () => jump(a.key); b.hidden = true; void b.offsetWidth; b.hidden = false; clearTimeout(bannerTimer); bannerTimer = setTimeout(() => (b.hidden = true), 7000);
 }
 function drawNav() {
@@ -422,8 +434,8 @@ document.title = 'TokTok';
 
 /* ---------- live data ---------- */
 function onData(snap) {
-  S.agents = snap.agents; S.byKey = new Map(S.agents.map((a) => [a.key, a]));
-  const waits = new Map(S.agents.filter((a) => a.group === 'waiting' && !a.snoozed).map((a) => [a.key, mark(a)]));
+  S.loading = Boolean(snap.loading); S.errors = snap.errors; S.agents = snap.agents; S.byKey = new Map(S.agents.map((a) => [a.key, a]));
+  const waits = new Map(S.agents.filter((a) => needs(a) && !a.snoozed).map((a) => [a.key, mark(a)]));
   if (S.known && !snap.loading) {
     const fresh = [...waits].filter(([k]) => !S.known.has(k)).map(([k]) => S.byKey.get(k));
     if (fresh.length) { if (S.config?.sound) ding(); const other = fresh.find((a) => a.key !== currentKey() || S.page || S.term); if (other && S.config?.banner) banner(other); }
@@ -432,12 +444,13 @@ function onData(snap) {
   const b = $('banner'); if (!b.hidden && !waits.size) b.hidden = true;
   document.title = waits.size ? `(${waits.size}) TokTok` : 'TokTok';
   render(); drawNav(); drawChat(); drawPage();
-  if (snap.errors?.length && snap.errors.join() !== S.err) { S.err = snap.errors.join(); toast(snap.errors[0]); }
+  const err = (snap.errors || []).join(); if (err !== S.err) { S.err = err; if (err && S.agents.length) toast(snap.errors[0]); }
 }
 function connect() {
   const s = new EventSource('/api/stream');
+  s.onopen = () => { clearTimeout(S.lost); S.lost = 0; if (S.gone) { S.gone = false; $('toast').hidden = true; } };
   s.onmessage = (e) => onData(JSON.parse(e.data));
-  s.onerror = () => { if (s.readyState === 2) setTimeout(connect, 2000); toast('TokTok stopped. Start it again with: toktok'); };
+  s.onerror = () => { if (s.readyState === 2) setTimeout(connect, 2000); S.lost ||= setTimeout(() => { S.gone = true; toast('TokTok stopped, so these cards are old. Start it again with: toktok', true); }, 4000); };
 }
 
 $('find').append(icon('find', 24)); $('find').onclick = () => openPage('inbox', true);

@@ -84,11 +84,11 @@ function history(past) {
 
 // Before you allow a command: the command itself, and what you would lose.
 export function approvalScene(menu, a) {
-  if (menu.kind === 'trust') return { nodes: [el('div.lab', {}, 'May it work in this folder?'), el(`div.big${sizeOf(a.folder.length, 13, 24, 60)}`, {}, a.folder), el('div.lab', { style: { marginTop: '8px', overflowWrap: 'anywhere' } }, a.cwd.replace(/^\/(Users|home)\/[^/]+/, '~'))], mid: true, ms: Infinity };
-  if (menu.edit) return { ...editScene(menu.edit), ms: Infinity };
-  if (!menu.command) return menu.context ? { nodes: [el('div.lab', {}, 'Wants your approval'), el('div.code', { style: { marginTop: 0, whiteSpace: 'pre-wrap' } }, menu.context.map((l) => el('div', {}, l)))], scroll: true, ms: Infinity } : null;
+  if (menu.kind === 'trust') return { nodes: [el('div.lab', {}, 'May it work in this folder?'), el(`div.big${sizeOf(a.folder.length, 13, 24, 60)}`, {}, a.folder), el('div.lab', { style: { marginTop: '8px', overflowWrap: 'anywhere' } }, a.cwd.replace(/^\/(Users|home)\/[^/]+/, '~'))], mid: true, ms: Infinity, whole: true };
+  if (menu.edit) return { ...editScene(menu.edit), ms: Infinity, whole: true };
+  if (!menu.command) return menu.context ? { nodes: [el('div.lab', {}, 'Wants your approval'), el('div.code', { style: { marginTop: 0, whiteSpace: 'pre-wrap' } }, menu.context.map((l) => el('div', {}, l)))], scroll: true, ms: Infinity, whole: true } : null;
   // Leave out the folder that all lost files share.
   const dir = menu.loss?.files[0].file.replace(/[^/]*$/, '') || '', base = menu.loss?.files.every((f) => f.file.startsWith(dir)) ? dir.length : 0;
   const c = menu.command.length > 420 ? { node: el('div.cmd.s', {}, menu.command) } : command(menu.command), L = menu.loss, most = L ? Math.max(1, ...L.files.map((f) => f.lines ?? 0)) : 0;
-  return { nodes: [el('div.lab', {}, 'Wants to run'), c.node, L && el('div.lab', { style: { marginTop: '20px' } }, `This deletes ${count(L.count, 'file')}, ${count(L.lines, 'line')}`), L && el('div.bars', {}, L.files.map((f, i) => el('div', {}, el('span', { title: f.file }, `\u200e${f.file.slice(base)}`), el('i.g', { style: { '--i': i, width: `${((f.lines ?? 0) / most) * 84}px` } }), el('b', {}, f.lines === null ? `${Math.ceil(f.bytes / 1024)} KB` : f.lines.toLocaleString('en-US')))))], scroll: true, ms: Infinity };
+  return { nodes: [el('div.lab', {}, 'Wants to run'), c.node, L && el('div.lab', { style: { marginTop: '20px' } }, `This deletes ${count(L.count, 'file')}, ${count(L.lines, 'line')}`), L && el('div.bars', {}, L.files.map((f, i) => el('div', {}, el('span', { title: f.file }, `\u200e${f.file.slice(base)}`), el('i.g', { style: { '--i': i, width: `${((f.lines ?? 0) / most) * 84}px` } }), el('b', {}, f.lines === null ? `${Math.ceil(f.bytes / 1024)} KB` : f.lines.toLocaleString('en-US')))))], scroll: true, ms: Infinity, whole: true };
 }
