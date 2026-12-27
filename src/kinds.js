@@ -10,7 +10,8 @@ import GrokLog from './logs/grok.js';
 import AntigravityLog from './logs/antigravity.js';
 
 // Cursor can lose the Enter key of the first message after its start. Then the text is still in the input line.
-const cursorUnsent = (screen, text) => { const l = screen.split('\n').findLast((x) => /^\s*→ /.test(x))?.replace(/^\s*→ /, '').trim(); return Boolean(l) && l !== 'Add a follow-up' && text.split('\n')[0].startsWith(l.slice(0, 30)); };
+// A picture stands before the text: as a mark, or as its path.
+const cursorUnsent = (screen, text, file) => { const l = screen.split('\n').findLast((x) => /^\s*→ /.test(x))?.replace(/^\s*→ /, '').trim(); if (!l || l === 'Add a follow-up') return false; const rest = l.replace(/^(\s*\[Image ?#?\d+\])+/i, '').replace(file ?? '', '').trim(); return file && (!rest || file.startsWith(rest.slice(0, 30))) ? true : Boolean(rest) && text.split('\n')[0].startsWith(rest.slice(0, 30)); };
 // Antigravity writes its log late, but its last line on the screen always tells if it works.
 // Grok writes no end into its log if you stop it before its first word. Its last lines show how to stop it, but only while it works.
 const grokBusy = (screen) => { const l = screen.split('\n').filter((x) => x.trim()).slice(-14).join('\n'); return /Ctrl\+c:\s*cancel|\[stop\]\s*$/m.test(l) ? true : /Shift\+Tab:\s*mode/.test(l) ? false : null; };

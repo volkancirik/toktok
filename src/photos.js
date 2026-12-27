@@ -21,3 +21,9 @@ export function clearPhotos(dir = PHOTOS, now = Date.now()) {
   let all = []; try { all = readdirSync(dir); } catch { /* no picture yet */ }
   for (const f of all) if (now - Number(f.match(NAME)?.[1] ?? now) > WEEK) rmSync(path.join(dir, f), { force: true });
 }
+// The notes about pictures that are gone. Returns true if something changed.
+export function clearNotes(photos = {}, now = Date.now()) {
+  let changed = false;
+  for (const [n, l] of Object.entries(photos)) { const young = l.filter((x) => now - x.t <= WEEK); if (young.length === l.length) continue; changed = true; if (young.length) photos[n] = young; else delete photos[n]; }
+  return changed;
+}

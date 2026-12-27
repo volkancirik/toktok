@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { Auth } from './auth.js';
 import { Awake } from './awake.js';
 import { Collector } from './collector.js';
+import { clearNotes, clearPhotos } from './photos.js';
 import { clean, loadConfig, loadDevices, loadPush, loadState, saveConfig, saveDevices, savePush, saveState, saveToken, token } from './config.js';
 import { Demo } from './demo.js';
 import { Phone } from './phone.js';
@@ -27,7 +28,7 @@ export async function serve({ port, only, demo, find, ...more }) {
   const quit = () => { if (!demo) saveState(state); process.exit(0); };
   const phone = new Phone({ ...(find && { find }), make: (cert) => web.make(cert), port, getConfig: () => config, setConfig: (c) => keep({ ...config, ...c }) });
   let mine; const keys = () => (mine ??= (!demo && loadPush()) || (demo ? newKeys() : savePush(newKeys())));
-  const push = new Push({ auth, keys, open: (id) => web.open(id), ...more }); collector.on('change', (s) => push.look(s)); if (collector.snapshot) push.look(collector.snapshot);
+  const push = new Push({ auth, keys, on: () => config.phoneSecure && config.phone === 'tailscale', open: (id) => web.open(id), ...more }); collector.on('change', (s) => push.look(s)); if (collector.snapshot) push.look(collector.snapshot);
   // A short loss of the network must not let the Mac sleep: then the phone could never come back.
   const awake = process.platform === 'darwin' ? new Awake({ wanted: () => config.awake && (collector.waits || (auth.devices.length > 0 && ['on', 'offline'].includes(phone.state))) }) : null;
   // The Settings page cannot change these: a phone could use it to keep itself in.
@@ -37,6 +38,7 @@ export async function serve({ port, only, demo, find, ...more }) {
   await new Promise((ok, no) => web.make().once('error', no).listen(port, '127.0.0.1', ok));
   process.on('SIGTERM', quit); process.on('SIGINT', quit);
   const look = () => phone.check().then(() => awake?.check()); look(); setInterval(look, 15000);
+  const tidy = () => { clearPhotos(); if (clearNotes(state.photos)) save(); }; if (!demo) { tidy(); setInterval(tidy, 86400000); }
   if (demo) return;
 
   // Poll fast while a page is open, less often while a phone waits for messages, and else slowly.
