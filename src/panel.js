@@ -4,7 +4,7 @@ import { KEY } from './screen.js';
 // The last line of a window tells how to close it.
 const CLOSE = /\besc(?:\/\w+)?(?: to)? (close|cancel|exit|back|go back|dismiss|quit)\b/i;
 // Antigravity shows this line while it works, and below its list of commands.
-const WORKS = /^\s*esc to cancel(\s{2,}|$)/;
+const WORKS = /^\s*esc to cancel(\s{2,}|$)|\bContinuing automatically\b/i; // the second one: Claude Code waits for the end of a limit
 const RULE = /^(?:[▔─━]{20,}|\s?▔{20,}(?: .*)?)$/;
 const LINES = /^[\s─━═▔▁▂▄▀╌│┃╭╮╰╯┌┐└┘├┤]+$/;
 const CLOCK = /^[⠁-⣿✻✽✶✳✢]|esc to interrupt/;

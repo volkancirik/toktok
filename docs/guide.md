@@ -84,7 +84,7 @@ Tap **Changes** on a card, or **All changes** under Share. TokTok lists each fil
 
 Tap a file to read its lines. Tap a line to write to the agent about it: the message starts with the file and the line number. **Ask an agent to review** sends the task to another open agent, or to a new one. You can change the text first.
 
-The list is for the folder, not for one agent. If two agents work in one folder, it has the changes of both, and your own. TokTok only reads: it never changes a file, a commit or the state of git. It cannot do this in a folder without git.
+The list is for the folder, not for one agent. If two agents work in one folder, it has the changes of both, and your own. TokTok only reads: it never changes a file, a commit or the state of git, and it loads nothing from the server. It also starts no program that the repository names, so a file of Git LFS can show as changed if only its time changed. It cannot do this in a folder without git.
 
 ## Limits
 
@@ -98,9 +98,12 @@ The list is for the folder, not for one agent. If two agents work in one folder,
 
 **Check now** opens `/usage` in an agent that does nothing at that moment, reads the bars, and closes the window. TokTok never does this by itself.
 
-If an agent stops at a limit, its card says until when. Tap **Continue by itself then**, and TokTok sends one message to the agent one minute after the limit ends: `limitText`. To do this for all agents, turn on `continueAfterLimit`.
+If an agent stops at a limit, its card says until when. Tap **Continue by itself then**, and TokTok sends one message to the agent one minute after the limit ends: `limitText`. This is for one limit. To do it for all agents and all limits, turn on `continueAfterLimit`.
 
-- TokTok sends it only if the agent still stands at that limit. If a menu is open, it waits. If the input line holds a text, it sends nothing, and the card says why.
+- Claude Code can wait and continue by itself, if the limit ends in less than 24 hours. Then its card says so, and TokTok sends nothing. If it opens a menu, answer the menu on the card.
+- Cursor CLI writes no limit into its log, so its card cannot say it.
+
+- TokTok sends it only if the agent still stands at that limit. If a menu or a window is open, it waits. If the input line holds a text, it sends nothing, and the card says why. The message then stands behind your text.
 - It sends one message for each limit, also if you start TokTok again. After 24 hours it is too late, and TokTok sends nothing.
 - TokTok must run at that time. In the last 12 hours before it, TokTok keeps a Mac awake, if `awake` is on.
 
@@ -140,7 +143,8 @@ Your phone gets a message also when it is locked and TokTok is closed.
 3. On an iPhone, tap Share, then "Add to Home Screen", and open TokTok from there. An iPhone needs iOS 16.4 or newer. On Android, Chrome is enough.
 4. Tap **Turn on**. You get a test message.
 
-- You get a message when an agent waits for more than 10 seconds. So you get none if you answer at your computer at once, or if TokTok is open on the phone.
+- You get a message when an agent waits for more than 10 seconds. So you get none if you answer at your computer at once.
+- If TokTok is open on the phone, the message waits. It comes if you close TokTok, or if the phone loses its line, and the agent still waits.
 - A snoozed agent sends no message.
 - "Also when an agent finishes" is a switch in Settings on the phone.
 - It works only over Tailscale, because phones allow notifications only from an encrypted web address, and Tailscale can give you one. Your Tailscale network needs "HTTPS Certificates". You turn this on at [login.tailscale.com/admin/dns](https://login.tailscale.com/admin/dns).

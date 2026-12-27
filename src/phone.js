@@ -30,12 +30,14 @@ export const tailHelp = (state) => ({
   off: 'Tailscale is off on your phone. Open the Tailscale app and turn it on.',
   none: 'Your phone is not in your Tailscale network yet. Install the Tailscale app on it, and sign in with the account of this computer.',
 }[state] || 'Check that Tailscale is on, on your phone, with the account of this computer.');
-// Runs the program of Tailscale, from the first place that has it.
-async function tail(args, timeout = 3000) {
-  for (const cmd of ['tailscale', '/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale', '/Applications/Tailscale.app/Contents/MacOS/Tailscale']) {
-    const r = await new Promise((ok) => execFile(cmd, args, { timeout, maxBuffer: 32e6 }, (e, out, err) => ok({ code: e?.code, failed: Boolean(e), out, err }))); if (r.code !== 'ENOENT') return r;
+// Runs the program of Tailscale, from the first place where it works. One place can have a copy that does not run.
+const PLACES = ['tailscale', '/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale', '/Applications/Tailscale.app/Contents/MacOS/Tailscale'];
+export async function tail(args, timeout = 3000, places = PLACES) {
+  let last = { failed: true, out: '', err: '' };
+  for (const cmd of places) {
+    const r = await new Promise((ok) => execFile(cmd, args, { timeout, maxBuffer: 32e6 }, (e, out, err) => ok({ code: e?.code, failed: Boolean(e), out, err }))); if (!r.failed) return r; if (r.code !== 'ENOENT') last = r;
   }
-  return { failed: true, out: '', err: '' };
+  return last;
 }
 export const tailPhone = async () => phonesIn((await tail(['status', '--json'])).out);
 
@@ -48,7 +50,7 @@ export function certParts(text) {
 // Tailscale makes the certificate, keeps it, and makes a new one in time. TokTok holds it only in memory.
 export const tailName = async (run = tail) => certName((await run(['status', '--json'])).out);
 export async function certificate(run = tail) {
-  const name = await tailName(run);
+  const now = await run(['status', '--json']), name = certName(now.out); if (now.failed) throw new Error('Tailscale does not answer on this computer. Open the Tailscale app, and try again.');
   if (!name) throw new Error('Your Tailscale network has no certificates yet. Open login.tailscale.com/admin/dns, turn on "HTTPS Certificates", and try again.');
   const r = await run(['cert', '--cert-file', '-', '--key-file', '-', name], 120000), parts = certParts(r.out);
   if (r.failed || !parts) throw new Error(/denied/i.test(r.err) ? 'Tailscale does not allow this for your user. Run: sudo tailscale set --operator=$USER' : `Tailscale gave no certificate. ${r.err.trim().split('\n').at(-1).slice(0, 200)}`.trim());
@@ -95,9 +97,10 @@ export class Phone {
     const { ip } = this.at;
     this.asking = this.find.certificate().then(async (c) => {
       if (this.at?.ip !== ip || this.secure === 'off') return;
-      if (this.lock) this.lock.server.setSecureContext(c); else { const server = this.make(c), port = this.port && this.port + 10; await new Promise((ok, no) => server.once('error', no).listen(port, ip, ok)); this.lock = { server, host: `${c.name.toLowerCase()}:${server.address().port}` }; }
+      let { server } = this.lock ?? {}; if (server) server.setSecureContext(c); else { server = this.make(c); await new Promise((ok, no) => server.once('error', no).listen(this.port && this.port + 10, ip, ok)); }
+      this.lock = { server, host: `${c.name.toLowerCase()}:${server.address().port}` };                // you can change the name in Tailscale
       this.lockError = ''; this.lockNext = Date.now() + 12 * 3600000;
-    }).catch((e) => { this.lockError = e.message; this.lockNext = Date.now() + 10 * 60000; }).finally(() => { this.asking = null; });
+    }).catch((e) => { this.lockError = e.code === 'EADDRINUSE' ? `Another program uses port ${this.port + 10} on this computer. TokTok needs it for the encrypted address.` : e.message; this.lockNext = Date.now() + 10 * 60000; }).finally(() => { this.asking = null; });
   }
 
   // Runs again and again: the machine can get a new address, or join another network. In another network, phone access stays closed.

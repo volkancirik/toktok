@@ -77,7 +77,7 @@ export class Demo extends EventEmitter {
     K('claude', true, [{ name: 'Current session', used: 100, resets: at + 134 * MIN }, { name: 'Current week (all models)', used: 38, resets: at + 92 * H }]), K('codex', false, [{ name: '5 hours', used: 17, resets: at + 3 * H }, { name: 'Week', used: 55, resets: at + 50 * H }], MIN),
     K('cursor', true, [{ name: 'Included', used: 3, resets: at + 700 * H }], 300 * MIN), K('grok', true, []), K('opencode', false, [])]; })();
   calm(key) { this.get(key).failed = null; this.publish(); return { ok: true }; }
-  later(key, on) { const a = this.get(key); if (a.limit) a.limit = { ...a.limit, planned: Boolean(on) }; this.publish(); return { ok: true }; }
+  later(key, on, now) { const a = this.get(key); if (now) return this.say(key, this.getConfig().limitText); if (a.limit) a.limit = { ...a.limit, planned: Boolean(on) }; this.publish(); return { ok: true }; }
   checkLimits(kind) { this.limits = this.limits.map((l) => (l.kind === kind ? { ...l, at: Date.now(), list: l.list.length ? l.list : [{ name: 'Weekly limit', used: 11, resets: Date.now() + 96 * 36e5 }] } : l)); this.publish(); return { ok: true }; }
   commands(key) { return { commands: [...ownCommands(this.get(key).kind), { name: '/release-check', text: 'Checks that the project is ready for a release', skill: true }] }; }
   #command(a, text) {

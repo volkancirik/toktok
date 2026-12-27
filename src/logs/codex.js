@@ -26,16 +26,23 @@ function head(file) {
 }
 
 // A new Codex keeps its logs in a service that all its windows share. So the window itself holds no log open, and TokTok finds the
-// right one by its folder and by its time. procs: [{ pid, cwd, started, resume }]. Returns a Map from pid to file.
-export function sharedLogs(procs, files) {
-  const logs = files.filter((f) => CodexLog.openFile.test(f) && !isHelper(f)).map((file) => ({ file, ...head(file) })), out = new Map();
-  const take = (p, log) => { if (log) { out.set(p.pid, log.file); logs.splice(logs.indexOf(log), 1); } };
-  for (const p of procs) if (p.resume) take(p, logs.find((l) => l.file.endsWith(`${p.resume}.jsonl`)));
+// right one by its folder and by its time. procs: [{ pid, cwd, dir, started, resume }]. Returns a Map from pid to file.
+// owner is a Map from file to pid that lives between two polls: a window never gets a log that another window had.
+export const isService = (command) => /\bcodex\b.* app-server .*--managed-daemon\b/.test(command); // an editor has its own app-server, for its own sessions
+export function sharedLogs(procs, files, owner = new Map()) {
+  const logs = [...new Set(files)].filter((f) => CodexLog.openFile.test(f) && !isHelper(f)).map((file) => ({ file, ...head(file) })), out = new Map();
+  const take = (p, log) => { if (log) { out.set(p.pid, log.file); owner.set(log.file, p.pid); logs.splice(logs.indexOf(log), 1); } };
+  for (const [file, pid] of owner) if (!files.includes(file) && !procs.some((p) => p.pid === pid)) owner.delete(file);
+  // After an edit of an old message, the name of the log has the name of the session and a second one.
+  for (const p of procs) if (p.resume) take(p, logs.find((l) => path.basename(l.file).includes(p.resume)));
+  const rest = procs.filter((p) => !out.has(p.pid)).toSorted((a, b) => b.started - a.started), alone = new Set(rest.filter((p) => !rest.some((x) => x !== p && x.cwd === p.cwd)));
+  for (const p of rest) if (!alone.has(p)) take(p, logs.find((l) => owner.get(l.file) === p.pid));
   // The newest window chooses first. Its log starts just after it. One window alone can also have a newer log, from /new.
-  for (const p of procs.toSorted((a, b) => b.started - a.started)) {
+  // A log that nobody wrote to since the window opened belongs to a window that is closed now.
+  for (const p of rest) {
     if (out.has(p.pid)) continue;
-    const here = logs.filter((l) => l.cwd === p.cwd), after = here.filter((l) => l.t >= p.started - 5000).sort((a, b) => a.t - b.t);
-    take(p, procs.filter((x) => x.cwd === p.cwd).length > 1 ? after[0] : after.at(-1) ?? here.sort((a, b) => b.changed - a.changed)[0]);
+    const here = logs.filter((l) => (l.cwd === p.cwd || l.cwd === p.dir) && (owner.get(l.file) ?? p.pid) === p.pid), after = here.filter((l) => l.t >= p.started - 1000).sort((a, b) => a.t - b.t);
+    take(p, (alone.has(p) ? after.at(-1) : after[0]) ?? here.filter((l) => l.changed >= p.started).sort((a, b) => b.changed - a.changed)[0]);
   }
   return out;
 }
@@ -46,7 +53,7 @@ export default class CodexLog {
   static openFile = /\.codex\/sessions\/.*\.jsonl$/;
 
   constructor(proc) { this.proc = proc; this.reset(); }
-  reset() { this.steps = []; this.calls = new Map(); this.tail = null; this.model = null; this.tokens = null; this.busy = null; this.error = null; this.since = null; }
+  reset() { this.steps = []; this.calls = new Map(); this.tail = null; this.model = null; this.tokens = null; this.busy = null; this.error = null; this.since = null; this.title = null; }
 
   refresh() {
     const file = this.proc.files.filter((f) => CodexLog.openFile.test(f) && !isHelper(f)).sort().at(-1);
@@ -54,7 +61,7 @@ export default class CodexLog {
     if (this.tail) for (const r of this.tail.read()) this.#add(r);
     if (this.steps.length > 240) this.dropped = (this.dropped || 0) + this.steps.splice(0, this.steps.length - 240).length;
     if (this.id && !this.title && existsSync(DB)) this.title = query(DB, 'select title from threads where id = ?', this.id)[0]?.title;
-    return { id: this.id, title: this.title && F.cut(this.title, 90), model: this.model, tokens: this.tokens, steps: this.steps, busy: this.busy, since: this.since, error: this.error, limits: this.limits };
+    return { id: this.id, title: this.title && F.cut(this.title, 90), model: this.model, tokens: this.tokens, steps: this.steps, busy: this.busy, since: this.since, error: this.error, errorAt: this.since, limits: this.limits };
   }
 
   #add(r) {
@@ -64,7 +71,7 @@ export default class CodexLog {
     if (r.type === 'response_item' && p.type === 'custom_tool_call_output') { const s = this.calls.get(p.call_id); if (s?.open) { this.steps = this.steps.filter((x) => x !== s); } this.calls.delete(p.call_id); return; }
     if (r.type !== 'event_msg') return;
     if (p.type === 'task_started') { this.busy = true; this.since = t; this.error = null; }
-    if (p.type === 'task_complete' || p.type === 'turn_aborted') { this.busy = false; this.since = t; if (p.type === 'task_complete' && p.last_agent_message == null) this.error = 'The turn ended without an answer.'; for (const s of this.steps) s.open = false; }
+    if (p.type === 'task_complete' || p.type === 'turn_aborted') { this.busy = false; this.since = t; const bad = p.error?.message ?? p.error; if (bad) this.error = F.cut(String(bad), 200); else if (p.type === 'task_complete' && p.last_agent_message == null) this.error ??= 'The turn ended without an answer.'; for (const s of this.steps) s.open = false; }
     if (p.type === 'error' || p.type === 'stream_error') this.error = F.cut(p.message, 200);
     if (p.type === 'token_count') { const list = codexLimits(p.rate_limits); if (list.length) this.limits = { at: t, list }; }
     if (p.type === 'token_count') this.tokens = p.info?.last_token_usage?.total_tokens ?? this.tokens;
