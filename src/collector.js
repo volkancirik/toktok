@@ -12,6 +12,7 @@ import { KEY, looksBusy, parseMenu } from './screen.js';
 import { photoOf, savePhoto } from './photos.js';
 import { change, changes } from './changes.js';
 import { isLimit, readLimits, until } from './limits.js';
+import { Pulls, gitAt } from './pulls.js';
 import { sharedLogs } from './logs/codex.js';
 import { commandsOf } from './commands.js';
 import { PANEL_KEYS, parsePanel, printed } from './panel.js';
@@ -27,9 +28,9 @@ const inside = (dir, list) => list.some((d) => { const x = d.replace(/^~(?=\/|$)
 export class Refused extends Error { constructor(message, code) { super(message); this.code = code; } }
 
 export class Collector extends EventEmitter {
-  constructor({ getConfig, state, save, terminals = [iterm, tmux] }) {
+  constructor({ getConfig, state, save, terminals = [iterm, tmux], pulls = new Pulls(), watched = () => true }) {
     super();
-    Object.assign(this, { getConfig, state, save, all: terminals, terminals: null, agents: new Map(), procs: new Map(), errors: {} });
+    Object.assign(this, { getConfig, state, save, pulls, watched, all: terminals, terminals: null, agents: new Map(), procs: new Map(), errors: {} });
   }
 
   async processes() {
@@ -94,8 +95,21 @@ export class Collector extends EventEmitter {
     const silent = this.terminals.filter((t, i) => lists[i] === null);
     for (const [k, a] of this.agents) if (!alive.has(k) && !(silent.includes(a.tab?.terminal) && byTty.get(a.proc.tty)?.pid === a.proc.pid)) this.agents.delete(k);
     for (const pid of this.procs.keys()) if (![...byTty.values()].some((r) => r.pid === pid)) this.procs.delete(pid);
-    this.#resume(now); return this.publish();
+    this.#resume(now); this.#github(cfg, now); return this.publish();
   }
+
+  // Asks GitHub only if you want it, and only while somebody looks at TokTok.
+  #github(cfg, now) {
+    if (!cfg.pullRequests) this.pulls.clear(); else if (this.watched()) this.pulls.look([...this.agents.values()].map((a) => a.git), now);
+    this.errors.gh = cfg.pullRequests ? this.pulls.error : null;
+  }
+  // If more than one agent works in a branch, its failed checks belong to the one that worked last.
+  #failed(a) {
+    const p = a.pull; if (!p?.fail || !['open', 'draft'].includes(p.state) || p.run || this.state.calm?.[`${a.git.top} ${a.git.branch}`] === p.head) return null;
+    const last = (x) => x.changedAt ?? 0; return [...this.agents.values()].some((x) => x !== a && x.git?.top === a.git.top && x.git.branch === a.git.branch && (last(x) - last(a) || (x.key > a.key ? 1 : -1)) > 0) ? null : p.failedAt ?? Date.now();
+  }
+  // "Not now" for the failed checks of this commit. The next commit counts again.
+  calm(key) { const a = this.get(key); if (a.pull) { this.state.calm = Object.fromEntries([...Object.entries(this.state.calm ?? {}), [`${a.git.top} ${a.git.branch}`, a.pull.head]].slice(-100)); this.save(); this.#show(a); } return { ok: true }; }
 
   #read(a, tab, cfg, now) {
     let r = {};
@@ -122,6 +136,7 @@ export class Collector extends EventEmitter {
     a.since0 = a.menu && a.sigSeen === a.menu.sig ? a.menuSince : a.menu ? (a.menuSince = r.since && r.waiting ? r.since : a.changedAt) : seen === null ? r.since : a.changedAt;
     a.sigSeen = a.menu?.sig;
     a.seenAt = this.state.seen[this.#name(a)];
+    a.git = gitAt(a.proc.cwd); a.pull = this.pulls.get(a.git); a.failed = this.#failed(a);
     Object.assign(a, { replies: [] }, classify({ ...a, since: a.since0 ?? a.changedAt }, cfg, now));
   }
 
@@ -201,7 +216,7 @@ export class Collector extends EventEmitter {
     return {
       key: a.key, id: a.id, kind: a.kind, label: KINDS[a.kind].label, logo: KINDS[a.kind].logo, maker: makerOf(a.model, a.kind), model: a.model, tokens: a.tokens,
       title: cut(a.title, 120), cwd: a.proc.cwd, folder: path.basename(a.proc.cwd), group: a.group, state: a.state, since: a.since, why: why(a, now), facts: facts(steps),
-      error: a.error, limit: a.limit && { until: a.limit.until, planned: this.#planned(a), note: this.state.later?.[name]?.note }, menu: a.menu && { kind: a.menu.kind, title: a.menu.title, command: a.menu.command, part: a.menu.part, context: a.menu.context, edit: a.menu.edit && { ...a.menu.edit, file: path.relative(a.proc.cwd, path.resolve(a.proc.cwd, a.menu.edit.file)) }, sig: a.menu.sig, options: a.menu.options.map(({ label, note, checked }) => ({ label, note, checked })), loss: this.#loss(a, now) },
+      branch: a.git?.branch ?? null, pull: a.pull, error: a.error, limit: a.limit && { until: a.limit.until, planned: this.#planned(a), note: this.state.later?.[name]?.note }, menu: a.menu && { kind: a.menu.kind, title: a.menu.title, command: a.menu.command, part: a.menu.part, context: a.menu.context, edit: a.menu.edit && { ...a.menu.edit, file: path.relative(a.proc.cwd, path.resolve(a.proc.cwd, a.menu.edit.file)) }, sig: a.menu.sig, options: a.menu.options.map(({ label, note, checked }) => ({ label, note, checked })), loss: this.#loss(a, now) },
       panel: a.panel && { title: a.panel.title, text: a.panel.text, keys: a.panel.keys },
       needsTerminal: Boolean(a.waiting), replies: a.replies || [], pinned: this.state.pins.includes(name), hearts: this.state.hearts[name] || 0,
       chats: a.steps.filter((s) => ['say', 'user', 'screen'].includes(s.kind)).length, turn: lastUser + 1,

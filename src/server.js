@@ -39,6 +39,7 @@ export function createServer({ collector, auth, getConfig, setConfig, port, phon
     'POST /api/say': (b) => collector.say(b.key, b.text, b.photo),
     'POST /api/heart': (b) => { const c = getConfig(), what = b.double ? c.buttons.doubleTap : c.buttons.heart; return collector.heart(b.key, what === 'continue' ? c.continueText : what === 'thumbs' ? c.thumbsText : '', what === 'continue'); },
     'POST /api/continue': (b) => collector.say(b.key, getConfig().continueText),
+    'POST /api/calm': (b) => collector.calm(b.key),
     'POST /api/later': (b) => collector.later(b.key, b.on),
     'POST /api/limits': (b) => collector.checkLimits(b.kind),
     'POST /api/key': (b) => collector.key(b.key, b.name),

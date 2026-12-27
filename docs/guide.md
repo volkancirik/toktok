@@ -104,6 +104,17 @@ If an agent stops at a limit, its card says until when. Tap **Continue by itself
 - It sends one message for each limit, also if you start TokTok again. After 24 hours it is too late, and TokTok sends nothing.
 - TokTok must run at that time. In the last 12 hours before it, TokTok keeps a Mac awake, if `awake` is on.
 
+## Pull requests and checks
+
+Each card shows the branch of its folder. Turn on **Settings > Pull requests and checks**, and the card also shows the pull request of this branch and its checks. TokTok asks GitHub with your own program `gh`, so install it and log in first: `gh auth login`. It asks one time each minute for each branch, or two times while checks run, and only while a page is open or a phone waits for notifications.
+
+If a check fails and the agent does nothing, its card comes back to the front:
+
+- **Ask ... to repair it** opens a message with the names of the failed checks. You can change it first. It tells the agent not to push before you say so
+- **Not now** hides the failure until the next commit
+
+TokTok never merges, never pushes and never writes to GitHub.
+
 ## Pictures
 
 In Chat, tap **+** to send a picture or to use the camera. On a computer, you can also paste one.
@@ -193,6 +204,7 @@ The Settings page changes most of them. The file is `~/.toktok/config.json`. Cha
 | `notify`, `notifyDone` | on, off | notifications when an agent needs you, and when one finishes |
 | `phone` | `off` | `wifi` or `tailscale`. Change it with `toktok phone` |
 | `phoneSecure` | off | an encrypted web address for phones over Tailscale. Notifications need it. Change it with `toktok phone --notify` |
+| `pullRequests` | off | ask GitHub for the pull request and the checks of each branch, with your program `gh` |
 | `awake` | on | a Mac stays awake while a phone has access, or while an agent waits to continue after a limit |
 | `onlyFolders`, `hideFolders` | empty | which projects TokTok shows |
 | `unsetEnv` | empty | names of variables to remove when TokTok starts an agent, for example an API key |

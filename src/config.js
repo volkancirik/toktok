@@ -30,6 +30,7 @@ export const DEFAULTS = {
   phone: 'off',                // off | wifi | tailscale
   phoneNet: '',                // the network where you turned it on
   phoneSecure: false,          // an encrypted web address for phones, over Tailscale. Notifications need it
+  pullRequests: false,         // ask GitHub for the pull request and the checks of each branch, with your own program gh
   awake: true,                 // a Mac stays awake while a phone has access
   notify: true,                // Mac notifications, after you allow them in the browser
   notifyDone: false,           // also when an agent finishes
@@ -69,7 +70,7 @@ function write(n, data) {
 
 export const loadConfig = () => clean(read('config.json'));
 export const saveConfig = (c) => { const x = clean(c); write('config.json', x); return x; };
-export const loadState = () => ({ seen: {}, snoozed: {}, pins: [], hearts: {}, photos: {}, limits: {}, later: {}, ...read('state.json') });
+export const loadState = () => ({ seen: {}, snoozed: {}, pins: [], hearts: {}, photos: {}, limits: {}, later: {}, calm: {}, ...read('state.json') });
 export const saveState = (s) => write('state.json', s);
 
 export const loadDevices = () => { const l = read('devices.json'); return Array.isArray(l) ? l : []; };

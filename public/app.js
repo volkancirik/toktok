@@ -1,7 +1,7 @@
 import { $, el, icon, svg, avatar, markdown, count, short, ago, pane, colored, dayTime, wait } from './ui.js';
 import { suggest } from './suggest.js';
 import { shrink } from './photo.js';
-import { about, fileRow, total } from './changes.js';
+import { about, fileRow, pullWords, total } from './changes.js';
 import { pick, scene, approvalScene } from './clip.js';
 import { Link } from './link.js';
 import { detail, headline, needs } from './words.js';
@@ -154,7 +154,7 @@ class Card {
     this.root = el('section.card', { onclick: (e) => this.tap(e) },
       this.shot = el('div.shot'),
       el('div.col', {}, this.scene = el('div.scene'), this.ask = el('div.ask', { hidden: true, onclick: (e) => e.stopPropagation() }),
-        this.cap = el('div.cap', {}, this.full = el('button.full', { onclick: (e) => { e.stopPropagation(); openTerm(this.a); } }, icon('wide', 13), 'Full terminal'), this.diff = el('button.full', { hidden: true, onclick: (e) => { e.stopPropagation(); openChanges(this.a); } }, icon('diff', 13), 'Changes'), this.halt = el('button.full', { hidden: true, onclick: (e) => { e.stopPropagation(); this.stopWork(); } }, 'Stop'), this.why = el('div.why'), this.name = el('h3'), this.text = el('p'), this.fact = el('p.fact'), this.snd = el('p.snd'))),
+        this.cap = el('div.cap', {}, this.full = el('button.full', { onclick: (e) => { e.stopPropagation(); openTerm(this.a); } }, icon('wide', 13), 'Full terminal'), this.diff = el('button.full', { hidden: true, onclick: (e) => { e.stopPropagation(); openChanges(this.a); } }, icon('diff', 13), 'Changes'), this.halt = el('button.full', { hidden: true, onclick: (e) => { e.stopPropagation(); this.stopWork(); } }, 'Stop'), this.why = el('div.why'), this.name = el('h3'), this.text = el('p'), this.fact = el('p.fact'), this.git = el('button.git', { hidden: true, onclick: (e) => { e.stopPropagation(); this.a.pull ? openPull(this.a) : openChanges(this.a); } }), this.snd = el('p.snd'))),
       this.pauseMark = icon('play', 68),
       el('div.rail', {}, this.face = el('button.face', { onclick: (e) => { e.stopPropagation(); act('picture', this.a, this); } }), this.heart = b('heart', 'heart', 34), this.comment = b('comment', 'chat', 34), this.save = b('save', 'save', 31), this.share = b('share', 'share', 33), this.disc = el('div.disc')),
       this.scrub = el('div.scrub'), this.tip = el('div.scrubtip', { hidden: true }));
@@ -170,6 +170,7 @@ class Card {
     put(this.why, S.config?.why === false ? '' : a.why); this.why.className = `why${need ? ' need' : ''}${a.group === 'working' ? ' live' : ''}`;
     if (old?.label !== a.label || old?.folder !== a.folder) this.name.replaceChildren(a.label, el('span', {}, `  ${a.folder}`));
     put(this.text, a.title || ''); put(this.fact, a.error && a.group === 'trouble' ? a.error : a.facts);
+    const git = JSON.stringify([a.branch, a.pull]); if (git !== this.gitWas) { this.gitWas = git; const p = a.pull, bad = p && ['open', 'draft'].includes(p.state) && (p.fail || p.conflict); this.git.hidden = !a.branch; this.git.replaceChildren(...(a.branch ? [icon('branch', 14), el('span', {}, a.branch), p && el('b', { className: bad ? 'bad' : '' }, `#${p.number} ${pullWords(p)}`)].filter(Boolean) : [])); }
     put(this.snd, `♫ ${[a.model || a.label, a.tokens && `${short(a.tokens)} tokens`].filter(Boolean).join(', ')}`);
     const face = `${a.logo}${a.pinned}${need}`;
     if (face !== this.faceWas) { this.faceWas = face; this.face.className = `face${need ? ' need' : ''}`; this.face.setAttribute('aria-label', `${a.label}, project ${a.folder}`); this.face.replaceChildren(avatar(a.logo, a.label), el(`span.pin${a.pinned ? '.on' : ''}`, { onclick: (e) => { e.stopPropagation(); attempt(api('pin', { key: a.key })).then((r) => r && toast(r.pinned ? 'Pinned to Following' : 'Not pinned')); } }, a.pinned ? '✓' : '+')); }
@@ -193,12 +194,12 @@ class Card {
   }
 
   #asks(a) {
-    const m = a.menu, stamp = m ? m.sig + JSON.stringify(m.options.map((o) => o.checked)) : a.panel ? `window ${a.panel.title}` : a.replies.length ? JSON.stringify(a.replies) : a.needsTerminal ? 'term' : a.state === 'asks' ? 'reply' : a.state === 'limit' ? `limit ${JSON.stringify(a.limit)} ${a.limit.until > Date.now()}` : '';
+    const m = a.menu, stamp = m ? m.sig + JSON.stringify(m.options.map((o) => o.checked)) : a.panel ? `window ${a.panel.title}` : a.replies.length ? JSON.stringify(a.replies) : a.needsTerminal ? 'term' : a.state === 'asks' ? 'reply' : a.state === 'limit' ? `limit ${JSON.stringify(a.limit)} ${a.limit.until > Date.now()}` : a.state === 'checks' ? `checks ${JSON.stringify(a.pull)}` : '';
     if (stamp === this.askWas) return;
     this.askWas = stamp; this.ask.hidden = !stamp; this.ask.className = `ask${m && m.kind !== 'question' ? ' whole' : ''}`; this.root.classList.toggle('needs', Boolean(m));
     if (!stamp) return this.ask.replaceChildren();
     const send = (button, job) => { if (this.ask.classList.contains('sent')) return; this.ask.classList.add('sent'); button.classList.add('pick'); job().then(() => { S.quiet = Date.now(); }, (e) => { toast(e.message); this.ask.classList.remove('sent'); button.classList.remove('pick'); }); };
-    const opt = (label, key, alt, note, job) => { const b = el(`button.opt${alt ? '.alt' : ''}`, { onclick: () => send(b, job) }, el('i', {}, key), el('span', {}, label, note && el('em', {}, note))); return b; };
+    const opt = (label, key, alt, note, job) => { const b = el(`button.opt${alt ? '.alt' : ''}`, { onclick: () => send(b, job) }, key && el('i', {}, key), el('span', {}, label, note && el('em', {}, note))); return b; };
     if (m) {
       const alts = m.kind !== 'question', few = m.options.length <= 3;
       const yes = m.options.findIndex((o) => !/^(no\b|reject|deny|refuse|quit|skip|cancel|exit)/i.test(o.label));
@@ -208,7 +209,11 @@ class Card {
     } else if (a.panel) this.ask.replaceChildren(el('button.opt', { onclick: () => openChat(this.a) }, el('span', {}, `See the window "${a.panel.title}"`)));
     else if (a.replies.length) this.ask.replaceChildren(...a.replies.map((r) => opt(r.label, r.key, false, '', () => api('say', { key: a.key, text: r.say }))), el('button.opt.alt', { onclick: () => openChat(this.a) }, el('span', {}, 'Write a reply')));
     else if (a.needsTerminal) this.ask.replaceChildren(el('button.opt', { onclick: () => openTerm(this.a) }, el('span', {}, 'Open the terminal to answer')));
-    else if (a.state === 'limit') {
+    else if (a.state === 'checks') {
+      const bad = a.pull.checks.filter((c) => c.is === 'fail');
+      this.ask.replaceChildren(el('h4', {}, `Pull request #${a.pull.number}: ${bad.slice(0, 3).map((c) => c.name).join(', ')}${bad.length > 3 ? ` and ${bad.length - 3} more` : ''} failed`),
+        el('button.opt', { onclick: () => repair(this.a) }, el('span', {}, `Ask ${a.label} to repair it`)), el('button.opt.alt', { onclick: () => openPull(this.a) }, el('span', {}, 'See all checks')), opt('Not now', null, true, '', () => api('calm', { key: a.key })));
+    } else if (a.state === 'limit') {
       const { until, planned, note } = a.limit, over = until && until <= Date.now(), later = (on) => () => api('later', { key: a.key, on });
       const all = el('button.opt.alt', { onclick: () => openPage('limits') }, el('span', {}, 'See all limits'));
       this.ask.replaceChildren(...[el('h4', {}, !until ? 'The limit is reached' : over ? 'The limit is over' : `The limit ends ${dayTime(until)}, in ${wait(until)}`), note && el('p.dim', {}, `TokTok did not continue: ${note}`),
@@ -394,14 +399,25 @@ async function openChanges(a) {
   }
   await load();
 }
+const CHECK = { fail: ['✕', 'Failed'], run: ['…', 'Runs'], pass: ['✓', 'Passed'], rest: ['–', 'Did not run'] };
+function openPull(a) {
+  const p = a.pull, link = (url, props, ...kids) => (url ? el('a', { href: url, target: '_blank', rel: 'noopener noreferrer', ...props }, ...kids) : el('div', props, ...kids));
+  const facts = [{ draft: 'Draft', open: 'Open', merged: 'Merged', closed: 'Closed' }[p.state], p.review === 'approved' && 'approved', p.review === 'changes' && 'a reviewer asked for changes', p.conflict && 'has a conflict with the other branch'].filter(Boolean).join(', ');
+  openSheet(`Pull request #${p.number}`, true, el('div.note', {}, el('b', {}, p.title), el('br'), `${facts}. Branch ${a.branch}.`), el('div.files', {}, p.checks.length ? p.checks.map((c) => link(c.url, { className: `file check ${c.is}` }, el('i', { 'aria-label': CHECK[c.is][1] }, CHECK[c.is][0]), el('span.n', {}, el('b', {}, c.name)), el('u', {}, CHECK[c.is][1]))) : el('p.dim', {}, 'This pull request has no checks.')),
+    el('div.form', {}, p.fail > 0 && el('button.main', { onclick: () => repair(a) }, `Ask ${a.label} to repair it`), p.url && link(p.url, { className: `main${p.fail > 0 ? ' second' : ''} link` }, 'Open at GitHub'), el('button.main.second', { onclick: () => openChanges(a) }, 'All changes')));
+}
+function repair(a) {
+  const names = a.pull.checks.filter((c) => c.is === 'fail').map((c) => `"${c.name}"`).join(', ');
+  handOff(a, `These checks failed in pull request #${a.pull.number}: ${names}. Read the log with "gh pr checks ${a.pull.number}" and "gh run view --log-failed". Find the cause and repair it in this branch. Do not turn off or weaken a check. Commit the repair, but do not push it before I say so.`, () => api('calm', { key: a.key }).catch(() => {}));
+}
 function openReview(a, r) {
   const text = `Review the changes in ${r.top}${r.branch ? ` (branch ${r.branch})` : ''}. See them with "git diff ${r.from}", and look at the new files in "git status". Only read: do not change a file. List real problems, the worst first, each with its file and line. If you find none, say so.`;
   const others = S.agents.filter((o) => o.key !== a.key);
   openSheet('Who reviews?', false, el('div.row', {}, others.map((o) => el('button', { onclick: () => handOff(o, text) }, avatar(o.logo, o.label), o.label, el('span', {}, o.folder))), el('button', { onclick: () => openNew(r.top, text) }, el('div.av.ico.new', {}, '+'), 'New agent')));
 }
-function handOff(o, text) {
+function handOff(o, text, after = () => {}) {
   const t = el('textarea', { onkeydown: (e) => e.stopPropagation(), style: { height: '190px' } }); t.value = text;
-  openSheet(`To ${o.label}`, false, el('div.form', {}, t, el('button.main', { onclick: async (e) => { e.target.disabled = true; if (await attempt(api('say', { key: o.key, text: t.value }))) { closeSheet(); toast(`Sent to ${o.label}`); } else e.target.disabled = false; } }, 'Send')));
+  openSheet(`To ${o.label}`, false, el('div.form', {}, t, el('button.main', { onclick: async (e) => { e.target.disabled = true; if (await attempt(api('say', { key: o.key, text: t.value }))) { closeSheet(); toast(`Sent to ${o.label}`); after(); } else e.target.disabled = false; } }, 'Send')));
 }
 
 function openNew(cwd, words = '') {
@@ -478,6 +494,7 @@ function mePage() {
     el('h4', {}, 'Rules'), sw('questionsInText', 'Questions in plain text', 'A last message with a question counts as waiting'), sw('banner', 'Banner', 'Tells you when another agent needs you'), sw('sound', 'Sound', 'One short sound when an agent waits, fails or is stuck'), sw('why', 'Reason on each card'), sw('caughtUp', 'Stop at the end', 'Off: the feed starts again'),
     row('Stuck after', 'Minutes without progress', num('stuckMinutes')), row('Snooze for', 'Minutes', num('snoozeMinutes')), sw('snoozeWakes', 'End the snooze early', 'When the agent needs you'),
     el('h4', {}, 'Limits'), row('Limits of your plans', 'How much is used, and when it starts again', el('button.do', { onclick: () => openPage('limits') }, 'Open')), sw('continueAfterLimit', 'Continue after a limit', 'When a limit ends, TokTok sends this message to each agent that waits for it'), el('label.set', { id: 'limitText' }, el('span', {}, 'The message'), txt('limitText')),
+    el('h4', {}, 'GitHub'), sw('pullRequests', 'Pull requests and checks', 'On the card of each agent. TokTok asks GitHub with your program gh, each minute while somebody looks at TokTok. It never merges and never pushes'),
     el('h4', {}, 'Folders'), lines('hideFolders', 'Never show', 'One folder on each line'), lines('onlyFolders', 'Show only', 'Empty: show all'), lines('unsetEnv', 'Remove from new agents', 'Names of environment values, one on each line'));
 }
 

@@ -2,6 +2,8 @@
 import { count, el } from './ui.js';
 
 const HOW = { new: 'New', gone: 'Deleted', moved: 'Moved', conflict: 'Conflict' };
+// The pull request in a few words, for the card.
+export const pullWords = (p) => (p.state === 'merged' || p.state === 'closed' ? p.state : p.fail ? `${count(p.fail, 'check')} failed` : p.conflict ? 'has a conflict' : p.run ? `${count(p.run, 'check')} ${p.run === 1 ? 'runs' : 'run'}` : p.review === 'changes' ? 'changes asked' : [p.state === 'draft' && 'draft', p.review === 'approved' && 'approved', p.pass && `✓ ${count(p.pass, 'check')}`].filter(Boolean).join(', ') || 'open');
 const sum = (f) => [f.plus > 0 && el('ins', {}, `+${f.plus}`), f.minus > 0 && el('del', {}, `−${f.minus}`)];
 
 export function about(r, agents) {

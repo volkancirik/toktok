@@ -26,6 +26,10 @@ export class Demo extends EventEmitter {
     add('demo-5', 'cursor', 'photo-frame', 'Show pictures from the camera', 'auto', null, 11 * MIN, [user('Show the newest pictures from the camera.'), run('npm install camera-link', { ok: false, out: ['npm error 404 Not Found: camera-link'] })], { error: 'The model does not answer (error 529). Try again.' });
     add('demo-6', 'opencode', 'team-notes', 'Search in all notes', 'glm-5.3', 18000, 1 * MIN, [user('I want to search in all notes.'), say('I see two ways:\n\n1. Search while you type\n2. Search after you press Enter\n\nWhich one do you want?')]);
     add('demo-7', 'claude', 'travel-plan', 'Plan three days in Izmir', 'claude-opus-5-6', 97000, 3 * MIN, [user('Plan three days in Izmir. Use the bus and the ferry.'), edit('plan.md', '', '# Day 1\n\nThe ferry to Karşıyaka\nLunch at the market'), say('Day 1 is ready. I go on with day 2.')], { error: "You've hit your session limit", limit: { until: now + 134 * MIN, planned: false } });
+    const check = (is, name) => ({ is, name, url: null }), all = ['lint', 'types', 'build', 'phone', 'unit tests', 'safety scan'];
+    add('demo-8', 'grok', 'music-player', 'Add a sleep timer', 'grok-4.7', 44000, 8 * MIN, [user('Add a sleep timer to the player.'), edit('src/timer.js', '', 'export const stopAfter = (minutes) => setTimeout(pause, minutes * 60000);'), tests(30, 0)(run('npm test')), say('The sleep timer is ready, and pull request 12 is open.')],
+      { failed: now - 2 * MIN, pull: { number: 12, title: 'Add a sleep timer', url: null, state: 'open', review: null, conflict: false, head: 'a1', fail: 1, run: 0, pass: 6, checks: [check('fail', 'play a full song'), ...all.map((x) => check('pass', x))] } });
+    Object.assign(this.agents.get('demo-4'), { pull: { number: 8, title: 'Import 200 recipes', url: null, state: 'draft', review: null, conflict: false, head: 'b2', fail: 0, run: 2, pass: 4, checks: all.map((x, i) => check(i < 2 ? 'run' : 'pass', x)) } });
     this.timer = setInterval(() => this.#work(), 2500); this.publish();
   }
 
@@ -49,7 +53,7 @@ export class Demo extends EventEmitter {
     for (const a of this.agents.values()) Object.assign(a, { replies: [] }, classify({ ...a, menu: a.menu, seenAt: this.seenAt[a.key], changedAt: a.since }, cfg, now));
     const agents = rank([...this.agents.values()], cfg).map((a) => ({
       key: a.key, id: a.key, kind: a.kind, label: KINDS[a.kind].label, logo: KINDS[a.kind].logo, maker: makerOf(a.model, a.kind), model: a.model, tokens: a.tokens, title: a.title, cwd: `/demo/${a.folder}`, folder: a.folder,
-      group: a.group, state: a.state, since: a.since, why: why(a, now), facts: facts(a.steps), error: a.error || null, limit: a.error && a.limit ? a.limit : null, menu: a.menu || null, panel: a.panel || null, needsTerminal: false, replies: a.state === 'asks' ? quickReplies(a.steps.at(-1).text) : [], pinned: this.pins.has(a.key), snoozed: this.sleep.has(a.key),
+      group: a.group, state: a.state, since: a.since, why: why(a, now), facts: facts(a.steps), branch: a.pull ? 'next' : 'main', pull: a.pull || null, error: a.error || null, limit: a.error && a.limit ? a.limit : null, menu: a.menu || null, panel: a.panel || null, needsTerminal: false, replies: a.state === 'asks' ? quickReplies(a.steps.at(-1).text) : [], pinned: this.pins.has(a.key), snoozed: this.sleep.has(a.key),
       hearts: this.hearts[a.key] || 0, chats: a.steps.filter((s) => ['say', 'user', 'screen'].includes(s.kind)).length, turn: a.steps.findLastIndex((s) => s.kind === 'user') + 1, steps: a.steps.map((s, n) => ({ ...s, n, ...(s.image && { image: true, photo: s.kind === 'user' }) })), cols: 80, rows: 24, terminal: 'the demo', logError: null,
     }));
     this.snapshot = { agents, limits: this.limits, errors: [] }; this.emit('change', this.snapshot); return this.snapshot;
@@ -72,6 +76,7 @@ export class Demo extends EventEmitter {
   limits = (() => { const at = Date.now(), H = 36e5, K = (kind, ask, list, ago = 4 * MIN) => ({ kind, label: KINDS[kind].label, logo: KINDS[kind].logo, ask, at: list.length ? at - ago : null, list }); return [
     K('claude', true, [{ name: 'Current session', used: 100, resets: at + 134 * MIN }, { name: 'Current week (all models)', used: 38, resets: at + 92 * H }]), K('codex', false, [{ name: '5 hours', used: 17, resets: at + 3 * H }, { name: 'Week', used: 55, resets: at + 50 * H }], MIN),
     K('cursor', true, [{ name: 'Included', used: 3, resets: at + 700 * H }], 300 * MIN), K('grok', true, []), K('opencode', false, [])]; })();
+  calm(key) { this.get(key).failed = null; this.publish(); return { ok: true }; }
   later(key, on) { const a = this.get(key); if (a.limit) a.limit = { ...a.limit, planned: Boolean(on) }; this.publish(); return { ok: true }; }
   checkLimits(kind) { this.limits = this.limits.map((l) => (l.kind === kind ? { ...l, at: Date.now(), list: l.list.length ? l.list : [{ name: 'Weekly limit', used: 11, resets: Date.now() + 96 * 36e5 }] } : l)); this.publish(); return { ok: true }; }
   commands(key) { return { commands: [...ownCommands(this.get(key).kind), { name: '/release-check', text: 'Checks that the project is ready for a release', skill: true }] }; }
