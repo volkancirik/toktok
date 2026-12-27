@@ -37,10 +37,10 @@ async function visit(name, size, url, { allowed = null, agent = IPHONE, first = 
   await send('Page.navigate', { url }, s);
   const js = async (code) => { const r = await send('Runtime.evaluate', { expression: code, awaitPromise: true, returnByValue: true }, s); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description); return r.result.value; };
   const p = {
-    session: s, js, see: (what, code) => until(`${name}: ${what}`, () => js(code).catch(() => false)),
-    // A real press at the middle of the element, so a thing that lies over it also fails the check.
+    session: s, js, see: (what, code) => until(`${name}: ${what}`, () => js(code).catch(() => false)).catch(async (e) => { await p.picture('failed').catch(() => {}); throw e; }),
+    // A real press at the middle of the element, so a thing that lies over it also fails the check. It waits until the element stands still.
     async tap(what, find) {
-      const at = await p.see(what, `(() => { const e = ${find}; if (!e) return; const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2; return e.contains(document.elementFromPoint(x, y)) && { x, y }; })()`);
+      const at = await p.see(what, `(() => { const e = ${find}; if (!e || document.getAnimations().some((m) => m.playState === 'running' && m.effect.getTiming().iterations !== Infinity && m.effect.target?.contains(e))) return; const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2; return e.contains(document.elementFromPoint(x, y)) && { x, y }; })()`);
       for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 }, s);
     },
     async press(key) { for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, ...(key.length === 1 && type === 'keyDown' && { text: key }) }, s); },
@@ -98,6 +98,7 @@ async function notifications() {
   await mac.json('answer', { key: 'demo-2', sig: 'd2', index: 0 }); await wait(500); assert.equal(sent.length, 1, 'no message while TokTok is open on the phone');
   // The message arrives at the browser, and the browser shows it.
   const registrationId = await until('the worker of the page', () => workers.get(origin)); await send('ServiceWorker.deliverPushMessage', { origin, registrationId, data: JSON.stringify({ title: 'Test', body: 'Hello', key: 'demo-6', count: 2 }) }, p.session);
+  await wait(1000);                                             // Chrome forgets a notification when a page asks for the list in the same moment
   await p.see('the notification', "navigator.serviceWorker.ready.then((r) => r.getNotifications()).then((l) => l.some((n) => n.title === 'Test' && n.data === 'demo-6'))");
   const now = "(() => { const f = document.getElementById('feed'); return f.children[Math.round(f.scrollTop / f.clientHeight)]?.dataset.key; })()";
   await p.js("navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { open: 'demo-6' } }))"); await p.see('a tap opens the card', `${now} === 'demo-6'`);
