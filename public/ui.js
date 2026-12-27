@@ -53,6 +53,20 @@ export function markdown(t) {
   });
   return out;
 }
+// The window or the lines that a command shows in the terminal. A bar made of blocks becomes a real bar, so that it fits a phone.
+const BLOCKS = /[█-▟┃]/g, MAP = /^\s*(?:[^\w\s] ){8,}\s*/;
+export function pane(text) {
+  // A map of small signs, as in /context, says nothing without its colors. The list next to it says the same in words.
+  if (new RegExp(MAP.source, 'm').test(text)) text = text.split('\n').map((l) => l.replace(MAP, '').replace(/^\s{12,}/, '')).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return el('div.pane', {}, text.split('\n').map((l) => {
+    const share = l.match(/(\d+(?:\.\d+)?)\s?%/)?.[1], bar = share && (/[█-▟]{2,}/.test(l) || /^\s*\d+(\.\d+)?% (used|left|remaining)\b/.test(l));
+    if (!bar) return el('div', {}, (l.length > 42 ? l.replace(/[—─]{8,}/g, '').trimEnd().replace(/(\S)\s{5,}(?=\S)/g, '$1    ') : l) || ' ');
+    const words = l.replace(/\[[█-▟\s]*\]/g, '').replace(BLOCKS, '').trim().replace(/\s{2,}/g, '  '), edge = l.match(/^\s*/)[0];
+    return el('div.meter', {}, (edge.length < 12 ? edge : '') + words, el('i', {}, el('b', { style: { width: `${Math.min(100, share)}%` } })));
+  }));
+}
+// The first word in color if it is a command.
+export const colored = (text, known) => { const w = text.match(/^[/$][A-Za-z][\w:.-]*(?=\s|$)/)?.[0]; return w && known(w) ? [el('b.cmdword', {}, w), text.slice(w.length)] : [text]; };
 export const count = (n, w) => `${n.toLocaleString('en-US')} ${w}${n === 1 ? '' : 's'}`;
 export const short = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
 export const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'now' : m < 60 ? `${m} min` : m < 2880 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} days`; };

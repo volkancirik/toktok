@@ -34,6 +34,18 @@ The card that you watch does not move. If a different agent needs you, a banner 
 | + on the picture | nothing. You pin the agent to Following |
 | + at the bottom | a new agent starts in a new tab |
 
+## Commands and skills
+
+Type `/` in the chat, or tap the `/` button. TokTok shows the commands of this agent and your skills. Type more letters to find one, then tap it. On a keyboard, use `↑` `↓` and `tab`. A command that TokTok knows gets a color. TokTok also sends commands that it does not know.
+
+In Codex, a skill starts with `$`.
+
+Some commands, such as `/usage`, `/status` and `/help`, open a window in the terminal. TokTok shows this window in the chat. The buttons below it change the tab, move up and down, and close it. Other commands, such as `/context` or `/mcp`, print text. TokTok shows this text too.
+
+A window blocks the next message. For this reason, TokTok closes the window before it sends your message. If the window can ask something, and you opened it in the terminal, TokTok does not close it. It tells you.
+
+Suggestions work for Claude Code, Codex, Cursor CLI, OpenCode, Antigravity CLI and Grok Build. TokTok reads the skills from their folders on your computer.
+
 ## Keys
 
 | Key | Result |

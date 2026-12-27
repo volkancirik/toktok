@@ -109,5 +109,7 @@ export const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', w
 
 export const say = (text, extra = {}) => ({ kind: 'say', text: cut(plain(text), 6000), size: Math.max(1, Math.round(String(text).length / 80)), ...extra });
 export const user = (text, extra = {}) => ({ kind: 'user', text: cut(plain(text), 3000), size: 1, ...extra });
+// A command of the agent itself, and what its screen showed for it. No model reads or writes these.
+export const screen = (cmd, text = '', extra = {}) => ({ kind: 'screen', cmd: cut(plain(cmd), 200), text: cut(plain(text).replace(/^\n+|\s+$/g, ''), 12000), size: 1, ...extra });
 export const look = (what, extra = {}) => ({ kind: 'look', what: cut(plain(what), 200), size: 1, ...extra });
 export { lines };

@@ -9,8 +9,10 @@ import iterm from './terminals/iterm.js';
 import tmux from './terminals/tmux.js';
 import { KINDS, kindOf, makerOf } from './kinds.js';
 import { KEY, looksBusy, parseMenu } from './screen.js';
+import { commandsOf } from './commands.js';
+import { PANEL_KEYS, parsePanel, printed } from './panel.js';
 import { classify, endsWithQuestion, facts, isSnoozed, rank, why } from './feed.js';
-import { cut, loss, picture, unfold } from './facts.js';
+import { cut, loss, picture, screen as screenStep, unfold } from './facts.js';
 
 const sh = (cmd, args, timeout = 6000) => new Promise((res) => execFile(cmd, args, { timeout, maxBuffer: 32e6, env: { ...process.env, LC_ALL: 'en_US.UTF-8' } }, (e, out) => res(out || '')));
 const lsof = (args, note) => new Promise((res) => execFile('lsof', args, { timeout: 6000, maxBuffer: 32e6 }, (e, out) => { note(e?.code === 'ENOENT' ? 'TokTok needs the program "lsof", and this machine does not have it.' : null); res(out || ''); }));
@@ -89,11 +91,14 @@ export class Collector extends EventEmitter {
     a.tab = tab;
     a.menu = parseMenu(tab.screen);
     a.menu = complete(a.menu, r.steps);
-    a.steps = r.steps?.length ? r.steps.flatMap(unfold) : a.log ? [] : screenSteps(tab.screen);
+    a.panel = a.menu ? null : parsePanel(tab.screen, a.plain);
+    if (!a.menu && !a.panel) a.plain = tab.screen;
+    a.steps = a.log ? this.#asked(a, r, now).flatMap(unfold) : screenSteps(tab.screen);
     const seen = KINDS[a.kind].busy?.(tab.screen) ?? null;    // some agents write their log late, and the screen knows first
     a.busy = seen ?? r.busy ?? (looksBusy(tab.screen) || (!a.log && tab.processing === true));
     if (a.menu) a.busy = false;
-    a.waiting = r.waiting && !a.menu ? r.waiting : null;
+    // Claude Code says "dialog open" also for a window that asks nothing, such as /usage.
+    a.waiting = r.waiting && !a.menu && !(a.panel && r.waiting === 'dialog open') ? r.waiting : null;
     a.error = r.error || null;
     if (seen === false && !a.menu && !a.waiting) for (const s of a.steps) s.open = false;
     a.id = r.id; a.model = r.model; a.tokens = r.tokens;
@@ -105,6 +110,21 @@ export class Collector extends EventEmitter {
     a.sigSeen = a.menu?.sig;
     a.seenAt = this.state.seen[this.#name(a)];
     Object.assign(a, { replies: [] }, classify({ ...a, since: a.since0 ?? a.changedAt }, cfg, now));
+  }
+
+  // Puts the commands that you sent from TokTok, and what the screen showed for them, between the steps of the log.
+  #asked(a, r, now) {
+    const steps = [...(r.steps ?? [])], gone = a.log.dropped || 0; if (!a.asked?.length) return steps;
+    if (r.id && a.asked.at(-1).id && r.id !== a.asked.at(-1).id) { a.asked = []; return steps; }
+    const word = (s) => (s.cmd ?? s.text ?? '').split(/\s/)[0], inLog = (x) => (r.steps ?? []).slice(Math.max(0, x.at - gone)).find((s) => ['user', 'screen'].includes(s.kind) && word(s) === word(x.step));
+    const x = a.asked.at(-1);
+    if (a.panel && !x.done) { x.step.text = a.panel.text; x.window = true; }
+    else if (x.window || r.busy || now - x.step.t > 15000) x.done = true;
+    else if (!x.done && !a.menu && now - x.step.t > 1200) { const t = printed(x.before, a.tab.screen, x.step.cmd); if (t && t === x.step.text) x.done = true; x.step.text = t; }
+    // The log can hold the same command: a skill, or one that Claude Code answered. A window tells more than its line "closed".
+    a.asked = a.asked.filter((y) => { const l = inLog(y); if (l?.kind === 'screen' && y.window) steps.splice(steps.indexOf(l), 1); return !l || (l.kind === 'screen' && y.window); });
+    for (const y of a.asked.toReversed()) steps.splice(Math.max(0, Math.min(steps.length, y.at - gone)), 0, y.step);
+    return steps;
   }
 
   // The session id survives a restart of TokTok. The process id does not.
@@ -127,8 +147,9 @@ export class Collector extends EventEmitter {
       key: a.key, id: a.id, kind: a.kind, label: KINDS[a.kind].label, logo: KINDS[a.kind].logo, maker: makerOf(a.model, a.kind), model: a.model, tokens: a.tokens,
       title: cut(a.title, 120), cwd: a.proc.cwd, folder: path.basename(a.proc.cwd), group: a.group, state: a.state, since: a.since, why: why(a, now), facts: facts(steps),
       error: a.error, menu: a.menu && { kind: a.menu.kind, title: a.menu.title, command: a.menu.command, part: a.menu.part, context: a.menu.context, edit: a.menu.edit && { ...a.menu.edit, file: path.relative(a.proc.cwd, path.resolve(a.proc.cwd, a.menu.edit.file)) }, sig: a.menu.sig, options: a.menu.options.map(({ label, note, checked }) => ({ label, note, checked })), loss: this.#loss(a, now) },
+      panel: a.panel && { title: a.panel.title, text: a.panel.text, keys: a.panel.keys },
       needsTerminal: Boolean(a.waiting), replies: a.replies || [], pinned: this.state.pins.includes(name), hearts: this.state.hearts[name] || 0,
-      chats: a.steps.filter((s) => s.kind === 'say' || s.kind === 'user').length, turn: lastUser + 1,
+      chats: a.steps.filter((s) => ['say', 'user', 'screen'].includes(s.kind)).length, turn: lastUser + 1,
       steps: steps.map((s, i) => ({ ...s, n: (a.log?.dropped || 0) + a.steps.length - steps.length + i, file: s.file && (path.relative(a.proc.cwd, s.file).startsWith('..') ? path.basename(s.file) : path.relative(a.proc.cwd, path.resolve(a.proc.cwd, s.file))), image: s.image ? true : undefined, pic: s.picFile ? path.relative(a.proc.cwd, s.picFile) : undefined, picFile: undefined, full: undefined })),
       cols: a.tab.cols, rows: a.tab.rows, terminal: a.tab.terminal.label, logError: a.logError,
     };
@@ -178,6 +199,7 @@ export class Collector extends EventEmitter {
     if (!t) throw new Refused('The message is empty.', 'empty');
     return this.#queue(a, async () => {
       if (await this.#fresh(a, true)) throw new Refused('A menu is open. Answer it first, because typed text could pick a choice.', 'menu');
+      await this.#shut(a); const before = a.tab.screen, command = /^\/[\w:.-]+( [^\n]*)?$/.test(t);
       // As a paste, the text cannot press keys if a menu opens at this moment. Commands such as /compact work only as typed text.
       if (/^[/!]\S*[^\n]*$/.test(t)) await a.tab.terminal.write(a.tab.id, t); else await a.tab.terminal.paste(a.tab.id, t);
       await wait(Math.min(1200, 250 + t.length / 4));
@@ -191,6 +213,7 @@ export class Collector extends EventEmitter {
       const draft = draftBefore(a.tab.screen, t);
       if (draft) throw new Refused(`The input line already had the text "${cut(draft, 60)}". Your message is now behind it, and nothing is sent. Open the terminal to check.`, 'draft');
       await a.tab.terminal.write(a.tab.id, KEY.enter); a.sent = t;
+      if (command && a.log) (a.asked = (a.asked ?? []).slice(-9)).push({ step: screenStep(t, '', { t: Date.now() }), id: a.id, at: (a.log.dropped || 0) + (a.last?.steps ?? a.steps).length, before });
       const unsent = KINDS[a.kind].unsent;
       for (let i = 0; unsent; i++) {
         await wait(700);
@@ -203,10 +226,32 @@ export class Collector extends EventEmitter {
     });
   }
 
+  // An open window takes the keys, so a message would get lost in it. Esc closes a window. It could also refuse a question, so TokTok presses it only if the window asks nothing or if you opened it here.
+  async #shut(a) {
+    const panel = parsePanel(a.tab.screen, a.plain); if (!panel) return;
+    if (panel.asks && !(a.asked?.at(-1)?.window && !a.asked.at(-1).done)) throw new Refused(`The window "${panel.title}" is open in this agent. Close it first.`, 'window');
+    for (let i = 0; i < 2; i++) { await a.tab.terminal.write(a.tab.id, KEY.esc); for (let k = 0; k < 5; k++) { await wait(200); if (await this.#fresh(a)) throw new Refused('A menu is open. Answer it first, because typed text could pick a choice.', 'menu'); if (!parsePanel(a.tab.screen, a.plain)) { this.#show(a); return; } } }
+    throw new Refused(`The window "${panel.title}" does not close. Open the terminal to check.`, 'window');
+  }
+
+  // The keys of an open window. Without a window the same keys could stop the agent, so TokTok looks again before it presses one.
+  panel(key, name) {
+    const a = this.get(key); if (!Object.hasOwn(PANEL_KEYS, name)) throw new Refused('Unknown key.', 'key');
+    return this.#queue(a, async () => {
+      if (await this.#fresh(a, true) || !parsePanel(a.tab.screen, a.plain)) { this.#show(a); throw new Refused('This window is closed already.', 'gone'); }
+      const was = a.tab.screen; await a.tab.terminal.write(a.tab.id, PANEL_KEYS[name]);
+      for (let i = 0; i < 6; i++) { await wait(150); await this.#fresh(a); if (a.tab.screen !== was) break; }
+      this.#show(a); return { ok: true };
+    });
+  }
+
+  commands(key) { const a = this.get(key); return { commands: commandsOf(a.kind, a.proc.cwd, a.log?.skills?.()) }; }
+
   // Ends the work of this moment. In an idle agent the same keys can close it, so TokTok looks again before it presses them.
   stop(key) {
     const a = this.get(key), rest = 'This agent does not work now, so there is nothing to stop.';
     return this.#queue(a, async () => {
+      if (!(await this.#fresh(a, true))) await this.#shut(a);
       for (const k of KINDS[a.kind].stop ?? [KEY.esc]) {
         const menu = await this.#fresh(a, true); this.#show(a);
         if (menu) throw new Refused('A menu is open. Pick an answer there.', 'menu');
@@ -237,7 +282,7 @@ export class Collector extends EventEmitter {
     const a = this.get(key), n = this.#name(a);
     if (text) {
       // A thumbs up can read as "yes" when the agent asks something. Read the log again, then decide.
-      if (!approves) { await this.#fresh(a); this.#show(a); const last = a.steps.at(-1); if (['asks', 'question'].includes(a.state) || (last?.kind === 'say' && endsWithQuestion(last.text))) throw new Refused('This agent asks you something, and a heart could count as a yes. Answer it in Chat.', 'asks'); }
+      if (!approves) { await this.#fresh(a); this.#show(a); const last = a.steps.findLast((s) => s.kind !== 'screen'); if (['asks', 'question'].includes(a.state) || (last?.kind === 'say' && endsWithQuestion(last.text))) throw new Refused('This agent asks you something, and a heart could count as a yes. Answer it in Chat.', 'asks'); }
       await this.say(key, text);
     }
     this.state.hearts[n] = (this.state.hearts[n] || 0) + 1;
@@ -303,7 +348,7 @@ export function complete(menu, steps) {
 const tight = (t) => t.replace(/\s+/g, '');
 export function inputText(screen) {
   const l = screen.split('\n').map((x) => x.trimEnd()), end = l.findLastIndex((x) => /^\s*╹▀/.test(x)), out = [];
-  if (end > 0) { for (let i = end - 2; i >= 0 && /^\s*┃/.test(l[i]); i--) out.unshift(l[i].replace(/^\s*┃/, '').trim()); return out.join(' ').trim(); }      // OpenCode: a box without a sign, and its last line names the model
+  if (end > 0) { for (let i = end - 2; i >= 0 && /^\s*┃/.test(l[i]) && !/┃.*\S.*┃$/.test(l[i]); i--) out.unshift(l[i].replace(/^\s*┃/, '').trim()); return out.join(' ').trim(); }      // OpenCode: a box without a sign, and its last line names the model. Its list of commands above has a line on both sides
   const at = l.findLastIndex((x) => /^\s*[│┃▌]?\s*[❯›>→](\s|$)/.test(x)); if (at < 0) return '';
   for (let i = at; i < l.length; i++) { const x = l[i].replace(/^\s*[│┃▌]/, '').replace(/[│┃]$/, '').trim(); if (i > at && (!x || /^[─━═╭╮╰╯▀▄╹]/.test(x))) break; out.push(i > at ? x : x.replace(/^[❯›>→]\s*/, '')); }
   return out.join(' ').trim();

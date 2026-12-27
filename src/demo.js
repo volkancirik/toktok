@@ -1,13 +1,16 @@
 // toktok --demo: made-up agents that react to your taps. It reads and types nothing on this machine.
 import { EventEmitter } from 'node:events';
 import { Refused } from './collector.js';
-import { edit, finishRun, run, say, user } from './facts.js';
+import { ownCommands } from './commands.js';
+import { edit, finishRun, run, say, screen, user } from './facts.js';
 import { classify, facts, rank, why } from './feed.js';
 import { KINDS, makerOf } from './kinds.js';
 import { quickReplies } from './screen.js';
 
 const MIN = 60000, tests = (pass, fail) => (s) => finishRun(s, `# pass ${pass}\n# fail ${fail}`, fail ? 1 : 0);
 const options = (...l) => l.map((x) => (Array.isArray(x) ? { label: x[0], note: x[1] } : { label: x }));
+
+const USAGE = ['Usage   Limits   Activity\n\nThis week\n██████░░░░░░░░░░  38% used\nStarts again on Friday at 14:00\n\nThese 5 hours\n███░░░░░░░░░░░░░  17% used\nStarts again at 18:30', 'Usage   Limits   Activity\n\nToday\n4 sessions, 61 messages, 12 files'];
 
 export class Demo extends EventEmitter {
   constructor({ getConfig }) {
@@ -44,8 +47,8 @@ export class Demo extends EventEmitter {
     for (const a of this.agents.values()) Object.assign(a, { replies: [] }, classify({ ...a, menu: a.menu, seenAt: this.seenAt[a.key], changedAt: a.since }, cfg, now));
     const agents = rank([...this.agents.values()], cfg).map((a) => ({
       key: a.key, id: a.key, kind: a.kind, label: KINDS[a.kind].label, logo: KINDS[a.kind].logo, maker: makerOf(a.model, a.kind), model: a.model, tokens: a.tokens, title: a.title, cwd: `/demo/${a.folder}`, folder: a.folder,
-      group: a.group, state: a.state, since: a.since, why: why(a, now), facts: facts(a.steps), error: a.error || null, menu: a.menu || null, needsTerminal: false, replies: a.state === 'asks' ? quickReplies(a.steps.at(-1).text) : [], pinned: this.pins.has(a.key), snoozed: this.sleep.has(a.key),
-      hearts: this.hearts[a.key] || 0, chats: a.steps.filter((s) => s.kind === 'say' || s.kind === 'user').length, turn: a.steps.findLastIndex((s) => s.kind === 'user') + 1, steps: a.steps.map((s, n) => ({ ...s, n })), cols: 80, rows: 24, terminal: 'the demo', logError: null,
+      group: a.group, state: a.state, since: a.since, why: why(a, now), facts: facts(a.steps), error: a.error || null, menu: a.menu || null, panel: a.panel || null, needsTerminal: false, replies: a.state === 'asks' ? quickReplies(a.steps.at(-1).text) : [], pinned: this.pins.has(a.key), snoozed: this.sleep.has(a.key),
+      hearts: this.hearts[a.key] || 0, chats: a.steps.filter((s) => ['say', 'user', 'screen'].includes(s.kind)).length, turn: a.steps.findLastIndex((s) => s.kind === 'user') + 1, steps: a.steps.map((s, n) => ({ ...s, n })), cols: 80, rows: 24, terminal: 'the demo', logError: null,
     }));
     this.snapshot = { agents, errors: [] }; this.emit('change', this.snapshot); return this.snapshot;
   }
@@ -56,7 +59,16 @@ export class Demo extends EventEmitter {
     const pick = a.menu.options[i].label;
     return /^no\b/i.test(pick) ? this.#go(a, 'I did not delete anything. What should I do with the files?', []) : this.#go(a, a.key === 'demo-1' ? 'The old price tables are gone. All 24 tests pass.' : `The home page now shows the rain: ${pick.toLowerCase()}. All 24 tests pass.`, a.key === 'demo-1' ? ['rm -r src/old-prices', 'npm test'] : undefined);
   }
-  say(key, text) { const a = this.get(key); if (a.menu) throw new Refused('A menu is open. Answer it first, because typed text could pick a choice.', 'menu'); a.steps.push(user(text, { t: Date.now() })); return this.#go(a, 'This is a demo, so I only play a part. In real use, your message goes into the terminal of the agent.', ['npm test']); }
+  say(key, text) { const a = this.get(key); if (a.menu) throw new Refused('A menu is open. Answer it first, because typed text could pick a choice.', 'menu'); a.panel = null; if (/^\/[\w:-]+$/.test(text)) return this.#command(a, text); a.steps.push(user(text, { t: Date.now() })); return this.#go(a, 'This is a demo, so I only play a part. In real use, your message goes into the terminal of the agent.', ['npm test']); }
+  commands(key) { return { commands: [...ownCommands(this.get(key).kind), { name: '/release-check', text: 'Checks that the project is ready for a release', skill: true }] }; }
+  #command(a, text) {
+    const window = ['/usage', '/status'].includes(text); a.steps.push(screen(text, window ? USAGE[0] : 'This is a demo, so this command does nothing.', { t: Date.now() }));
+    if (window) a.panel = { title: 'Usage', text: USAGE[0], keys: ['left', 'right', 'esc'] }; this.publish(); return { ok: true };
+  }
+  panel(key, name) {
+    const a = this.get(key); if (!a.panel) throw new Refused('This window is closed already.', 'gone');
+    if (name === 'esc') a.panel = null; else { a.panel = { ...a.panel, text: USAGE[a.panel.text === USAGE[0] ? 1 : 0] }; a.steps.at(-1).text = a.panel.text; } this.publish(); return { ok: true };
+  }
   heart(key) { this.hearts[key] = (this.hearts[key] || 0) + 1; this.publish(); return { ok: true, hearts: this.hearts[key] }; }
   stop(key) { const a = this.get(key); if (!a.busy) throw new Refused('This agent does not work now, so there is nothing to stop.', 'idle'); for (const s of a.steps) s.open = false; Object.assign(a, { busy: false, since: Date.now() }); a.steps.push(say('Stopped. Tell me what to do next.', { t: Date.now() })); this.publish(); return { ok: true }; }
   seen(key) { this.seenAt[key] = Date.now(); return { ok: true }; }

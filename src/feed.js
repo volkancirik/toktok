@@ -6,7 +6,8 @@ export const ago = (ms) => { const m = Math.max(0, Math.round(ms / MIN)); return
 
 // Finds the state of one agent. a: { menu, busy, waiting, error, steps, since, seenAt }
 export function classify(a, cfg, now) {
-  const last = a.steps.at(-1), lastSay = a.steps.findLast((s) => s.kind === 'say'), lastT = a.steps.findLast((s) => s.t)?.t ?? null;
+  // The window of a command, such as /usage, does not change what the agent said last.
+  const last = a.steps.findLast((s) => s.kind !== 'screen'), lastSay = a.steps.findLast((s) => s.kind === 'say'), lastT = a.steps.findLast((s) => s.t)?.t ?? null;
   const since = a.since ?? a.changedAt ?? lastT ?? now;
   if (a.menu) return { group: 'waiting', state: a.menu.kind === 'question' ? 'question' : 'approval', since };
   if (a.waiting) return { group: 'waiting', state: 'question', since };

@@ -1,5 +1,5 @@
 // Builds and plays the clip of one agent from its real steps.
-import { el, svg, words, count } from './ui.js';
+import { el, svg, words, count, pane } from './ui.js';
 
 const sizeOf = (n, a, b, c) => (n <= a ? '' : n <= b ? '.m' : n <= c ? '.s' : '.xs');
 const chars = (t, gap) => [...t].map((c, i) => el('span.c', { style: { '--i': i, '--gap': gap } }, c));
@@ -28,6 +28,7 @@ export function scene(s, a) {
   if (s.kind === 'looks' || s.kind === 'look') { const list = s.list || [s.what]; return { nodes: [el('div.big.m', {}, list.length > 1 ? 'Looks around' : 'Looks at one thing'), el('div.looks', { style: { marginTop: '14px' } }, list.map((w, i) => el('div.w', { style: { '--i': i, '--gap': '110ms' } }, w)))], ms: 1600 + list.length * 200 }; }
   if (s.kind === 'user') return textScene(s.text, 'You wrote');
   if (s.kind === 'ask') return textScene(s.questions.map((q) => q.q).join('\n'), 'Asked you');
+  if (s.kind === 'screen') return { nodes: [el('div.lab', {}, 'Command'), command(s.cmd).node, s.text && pane(s.text)], ms: 6000, fade: s.text.length > 400 };
   return s.raw ? { nodes: [el('div.code', { style: { marginTop: 0 } }, s.text.split('\n').map((l) => el('div', {}, l)))], ms: 5000 } : textScene(s.text);
 }
 
