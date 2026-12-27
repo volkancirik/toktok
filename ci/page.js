@@ -9,7 +9,7 @@ import { demo, freePort, temp, until, wait } from './start.js';
 
 const chrome = [process.env.CHROME, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find((f) => f && existsSync(f));
 if (!chrome) { console.error('This check needs Google Chrome. Set CHROME to its path.'); process.exit(1); }
-const pictures = process.env.PICTURES || temp('pictures'); mkdirSync(pictures, { recursive: true });
+const pictures = process.env.PICTURES || temp('pictures', true); mkdirSync(pictures, { recursive: true });
 const browser = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', '--no-first-run', '--mute-audio', '--ignore-certificate-errors', ...(process.env.CI ? ['--no-sandbox'] : []), `--user-data-dir=${temp('chrome')}`, 'about:blank']);
 let log = ''; browser.stderr.on('data', (d) => (log += d));
 const wsUrl = await until('Chrome starts', () => log.match(/listening on (ws:\S+)/)?.[1], 60000).catch((e) => { console.error(e.message, log.slice(-1500)); process.exit(1); }), ws = new WebSocket(wsUrl);
