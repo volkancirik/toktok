@@ -83,6 +83,7 @@ test('one device cannot send many large bodies at the same time, and the others 
   const slow = [1, 2, 3].map(() => { const r = http.request({ host: '127.0.0.1', port, path: '/api/say', method: 'POST', headers: { 'content-length': 900000 } }); r.on('error', () => {}); r.write('x'.repeat(300000)); return r; }), big = 'x'.repeat(300000), send = () => ask('/api/say', { method: 'POST', body: big });
   const until = async (status) => { for (let i = 0; i < 100; i++) { const r = await send(); if (r.status === status) return true; await new Promise((ok) => setTimeout(ok, 20)); } return false; };
   assert.ok(await until(503)); assert.equal((await post(await signed())).status, 200, 'small ones go on'); for (const r of slow) r.destroy(); assert.ok(await until(403), 'free again: now only the key is missing');
+  assert.equal((await ask('/api/say', { method: 'POST', body: 'x'.repeat(7e6) })).status, 413, 'too large, and it still gets an answer');
 });
 test('no file outside the public folder', async () => {
   for (const p of ['/../package.json', '/..%2fpackage.json', '/%2e%2e/src/server.js', '/.DS_Store']) assert.notEqual((await ask(p)).status, 200, p);
