@@ -109,7 +109,7 @@ export class Collector extends EventEmitter {
     const p = a.pull; if (!p?.fail || !['open', 'draft'].includes(p.state)) return null;
     const id = `${a.git.top} ${a.git.branch}`, names = failing(p), calm = this.state.calm?.[id]; if (calm?.head === p.head && names.every((n) => calm.names.includes(n))) return null;
     // The other checks can fail too, so TokTok waits for them. But a check can also wait for hours, for example for a machine.
-    const end = p.failedAt ?? now, mark = `${p.head} ${names}`, fails = (this.fails ??= new Map()), old = fails.get(id); if (p.run && now - end < 900000) return null;
+    const end = p.failedAt ?? now, mark = `${p.head} ${names} ${p.badAt}`, fails = (this.fails ??= new Map()), old = fails.get(id); if (p.run && now - (p.badAt ?? now) < 900000) return null;
     if (old?.mark !== mark) fails.set(id, { mark, at: end });                              // the same failure keeps its time
     const last = (x) => x.changedAt ?? 0; return [...this.agents.values()].some((x) => x !== a && x.git?.top === a.git.top && x.git.branch === a.git.branch && (last(x) - last(a) || (x.key > a.key ? 1 : -1)) > 0) ? null : fails.get(id).at;
   }

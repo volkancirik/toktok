@@ -89,10 +89,10 @@ export class Push {
   #count() { return this.agents.filter((a) => needs(a) && !a.snoozed).length; }
   #later(w, key, ms, tries = this.again, only = null) { w.timer = setTimeout(() => this.#tell(w, key, tries, only).catch((e) => console.error(e.message)), ms); w.timer.unref(); }
   async #tell(w, key, tries, only) {
-    const a = this.agents.find((x) => x.key === key); if (!a || !this.on()) return; if (failure(a)) this.told.add(failure(a));
+    const a = this.agents.find((x) => x.key === key); if (!a || !this.on()) return;
     const all = (only ?? this.auth.devices).filter((d) => d.push && this.auth.devices.includes(d) && (needs(a) || d.push.done)), busy = all.filter((d) => this.open(d.id)), to = all.filter((d) => !busy.includes(d));
     const message = { title: cut(headline(a), 80), body: `${cut(a.folder, 40)}: ${cut(detail(a), 180)}`, key, count: this.#count() };
-    const failed = (await Promise.all(to.map(async (d) => { const s = await this.#deliver(d, message); return (!s || s === 429 || s > 499) && d; }))).filter(Boolean);
+    const failed = (await Promise.all(to.map(async (d) => { const s = await this.#deliver(d, message); return (!s || s === 429 || s > 499) && d; }))).filter(Boolean); if (failure(a) && to.length > failed.length) this.told.add(failure(a));
     // A phone that shows TokTok gets no message now. But it can lose its line, so TokTok looks at it again while the agent waits.
     const again = failed.length && tries.length; if ((again || busy.length) && this.waits.get(key) === w) this.#later(w, key, again ? tries[0] : this.wait, again ? tries.slice(1) : tries, [...(again ? failed : []), ...busy]);
   }

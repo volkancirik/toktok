@@ -20,15 +20,15 @@ const web = (u) => { try { const x = new URL(u); return x.protocol === 'https:' 
 const time = (t) => Math.max(0, Date.parse(t) || 0);                                          // "0001-01-01" means: not yet
 
 // One check can be there more than one time: an old run, and a new one after "run again". Then only the newest counts.
-// But one push can also start the same check two times, for the branch and for the pull request. Then both count.
+// But one push can also start the same check two times, for the branch and for the pull request. Then both count, also if the second one waits for a machine.
 export function readPull(p) {
   const rows = (p.statusCheckRollup ?? []).map((c) => {
     const link = c.detailsUrl ?? c.targetUrl, end = c.conclusion || (c.status ? '' : c.state) || '', is = BAD.includes(end) ? 'fail' : GOOD.includes(end) ? 'pass' : REST.includes(end) ? 'rest' : c.status === 'WAITING' ? 'wait' : 'run', t = time(c.startedAt || c.createdAt) || (is === 'run' ? LATER : 0);
     return { name: [c.workflowName, c.name ?? c.context].filter(Boolean).join(': ').slice(0, 120), run: String(link ?? '').match(/\/runs\/(\d+)/)?.[1], t, url: web(link), is, end: ['run', 'wait'].includes(is) ? 0 : time(c.completedAt) || t };
   });
-  const all = rows.filter((x, i) => !rows.some((y, k) => y.name === x.name && (y.t > x.t || (y.t === x.t && k > i)) && (!x.run || y.run === x.run || y.t - x.t > 180000))), rank = { fail: 0, run: 1, wait: 2, pass: 3, rest: 4 }, n = (is) => all.filter((c) => c.is === is).length;
+  const all = rows.filter((x, i) => !rows.some((y, k) => y.name === x.name && (y.t > x.t || (y.t === x.t && k > i)) && (!x.run || y.run === x.run || (y.t !== LATER && y.t - Math.max(x.t, x.end) > 180000)))), rank = { fail: 0, run: 1, wait: 2, pass: 3, rest: 4 }, n = (is) => all.filter((c) => c.is === is).length;
   return { number: p.number, title: String(p.title).slice(0, 200), url: web(p.url), state: p.state === 'OPEN' && p.isDraft ? 'draft' : String(p.state).toLowerCase(), review: { APPROVED: 'approved', CHANGES_REQUESTED: 'changes' }[p.reviewDecision] ?? null, conflict: p.state === 'OPEN' && p.mergeable === 'CONFLICTING', head: p.headRefOid,
-    fail: n('fail'), run: n('run'), pass: n('pass'), failedAt: (n('fail') && Math.max(0, ...all.map((c) => c.end))) || null, checks: all.sort((a, b) => rank[a.is] - rank[b.is] || (a.name < b.name ? -1 : 1)).slice(0, 40).map(({ name, url, is }) => ({ name, url, is })) };
+    fail: n('fail'), run: n('run'), pass: n('pass'), failedAt: (n('fail') && Math.max(0, ...all.map((c) => c.end))) || null, badAt: Math.max(0, ...all.filter((c) => c.is === 'fail').map((c) => c.end)) || null, checks: all.sort((a, b) => rank[a.is] - rank[b.is] || (a.name < b.name ? -1 : 1)).slice(0, 40).map(({ name, url, is }) => ({ name, url, is })) };
 }
 const late = () => Object.assign(new Error('The branch changed.'), { quiet: true });
 // null: this branch has no pull request, or this folder has nothing to do with GitHub.

@@ -114,7 +114,7 @@ TokTok can type into your terminals. For this reason, it has strict rules:
 - Only your computer can open it, until you connect a phone.
 - Each phone has its own key. You can remove a phone at any time.
 - It reads the screen of the agent again before it types. If the menu changed, it types nothing.
-- It sends nothing to the internet, and it has no AI of its own. The one exception is notifications on your phone. They are off until you turn them on, and they are encrypted.
+- It sends nothing to the internet, and it has no AI of its own. There are two exceptions, and both are off until you turn them on: notifications on your phone, which are encrypted, and questions to GitHub about your pull requests.
 - It does not change the settings of your agents.
 
 Read [all safety rules](docs/guide.md#safety). To report a safety problem, see [SECURITY.md](SECURITY.md).
