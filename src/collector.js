@@ -131,7 +131,7 @@ export class Collector extends EventEmitter {
     if (a.menu) a.busy = false;
     // Claude Code says "dialog open" also for a window that asks nothing, such as /usage.
     a.waiting = r.waiting && !a.menu && !(a.panel && r.waiting === 'dialog open') ? r.waiting : null;
-    a.error = r.error || null; const own = a.menu ? null : waitsItself(tab.screen); if (own) { a.busy = false; a.waiting = null; a.error ??= 'The usage limit is reached.'; }
+    a.error = r.error || null; const own = a.menu || a.kind !== 'claude' ? null : waitsItself(tab.screen); if (own) { a.busy = false; a.waiting = null; a.error ??= 'The usage limit is reached.'; }
     this.#limits(a, r, now, own);
     if (seen === false && !a.menu && !a.waiting) for (const s of a.steps) s.open = false;
     a.id = r.id; a.model = r.model; a.tokens = r.tokens;
@@ -160,9 +160,9 @@ export class Collector extends EventEmitter {
     else if (a.limit?.text !== a.error || a.limit.at !== r.errorAt || !a.limit.until) { const base = r.errorAt ?? r.since ?? a.steps.findLast((s) => s.t)?.t ?? now; a.limit = { text: a.error, at: r.errorAt, until: until(a.error, base, all[a.kind]?.list) ?? (own && when(`resets ${own[1]}`, now)) }; }
     if (a.limit) a.limit.own = Boolean(own);
   }
-  // Your choice is for one limit. The next limit of the same agent asks again.
+  // Your choice is for one limit. The next limit of the same agent asks again. The setting for all agents leaves out an old session that you open after its limit ended.
   #choice(a) { const v = this.state.later?.[this.#name(a)]; return v && Math.abs(v.end - a.limit?.until) < 6e5 ? v : {}; }
-  #planned(a) { return Boolean(a.limit?.until) && !a.limit.own && (this.#choice(a).on ?? this.getConfig().continueAfterLimit) && !(this.state.later?.[this.#name(a)]?.last >= a.limit.until); }
+  #planned(a) { return Boolean(a.limit?.until) && !a.limit.own && (this.#choice(a).on ?? (this.getConfig().continueAfterLimit && !(a.proc.started > a.limit.until))) && !(this.state.later?.[this.#name(a)]?.last >= a.limit.until); }
   // true: an agent waits for its limit, and the time comes soon. Then this computer should not sleep.
   get waits() { return [...this.agents.values()].some((a) => (this.#planned(a) || a.limit?.own) && a.limit.until - Date.now() < 12 * 36e5 && Date.now() - a.limit.until < 6e5); }
   #later(a, v) { v = { last: this.state.later?.[this.#name(a)]?.last, ...v, end: a.limit?.until ?? null }; const all = { ...this.state.later }; delete all[this.#name(a)]; this.state.later = Object.fromEntries([...Object.entries(all), [this.#name(a), v]].slice(-60)); this.save(); }
@@ -172,22 +172,22 @@ export class Collector extends EventEmitter {
   }
   // First the note, so that a new start of TokTok cannot send it again. The agent can go on in the last moment, so TokTok looks again before it types.
   async #go(a) {
-    const { until: end } = a.limit; this.#later(a, { ...this.#choice(a), last: Date.now() });
-    return this.say(a.key, this.getConfig().limitText, null, () => a.state === 'limit' && !a.limit.own && a.limit.until === end && !(Date.now() - a.saidAt < 10000));
+    const { until: end } = a.limit, was = this.state.later?.[this.#name(a)]?.last; this.#later(a, { ...this.#choice(a), last: Date.now() });
+    return this.say(a.key, this.getConfig().limitText, null, () => a.state === 'limit' && !a.panel && !a.limit.own && a.limit.until === end && !(Date.now() - a.saidAt < 10000)).catch((e) => { if (e.code === 'late') this.#later(a, { ...this.#choice(a), last: was }); throw e; });
   }
   // Sends one message to each agent that you chose, one minute after its limit ends. Only while it still stands there, and never into a menu or a window. After a day it is too late.
   #resume(now) {
     for (const a of this.agents.values()) {
-      if (a.state !== 'limit' || a.panel || a.resumes || !this.#planned(a) || now < a.limit.until + 60000 || now > a.limit.until + 864e5) continue;
+      if (a.state !== 'limit' || a.panel || a.resumes || now - a.saidAt < 10000 || !this.#planned(a) || now < a.limit.until + 60000 || now > a.limit.until + 864e5) continue;
       a.resumes = true; this.#go(a).catch((e) => { if (e.code === 'late') return; if (a.limit) this.#later(a, { note: e.message }); this.publish(); }).finally(() => { a.resumes = false; });
     }
   }
   // Opens the usage window in an agent that does nothing now, reads the bars, and closes it.
   async checkLimits(kind) {
     const K = KINDS[kind]; if (!K?.bars) throw new Refused('TokTok cannot ask this agent for its limits.', 'limit');
-    const rest = { idle: 0, done: 1, trouble: 2 }, a = [...this.agents.values()].filter((x) => x.kind === kind && x.group in rest && x.state !== 'stuck').sort((x, y) => rest[x.group] - rest[y.group])[0];
+    const rest = { idle: 0, done: 1, trouble: 2 }, a = [...this.agents.values()].filter((x) => x.kind === kind && x.group in rest && x.state !== 'stuck' && !x.limit?.own).sort((x, y) => rest[x.group] - rest[y.group])[0];
     if (!a) throw new Refused(`TokTok asks an open ${K.label} agent that does nothing now. There is none.`, 'agent');
-    const from = Date.now(), fresh = () => this.state.limits?.[kind]?.at >= from; await this.say(a.key, '/usage', null, () => a.group in rest && a.state !== 'stuck');
+    const from = Date.now(), fresh = () => this.state.limits?.[kind]?.at >= from; await this.say(a.key, '/usage', null, () => a.group in rest && a.state !== 'stuck' && !a.limit?.own);
     // The bars can come one after the other. The window must close, also if the terminal fails one time.
     try { for (let i = 0, more = 0; i < 24 && more < 3; i++) { await wait(500); await this.#queue(a, () => this.#fresh(a)); this.#show(a); if (fresh()) more++; } }
     finally { const shut = () => this.#queue(a, async () => { await this.#fresh(a); await this.#shut(a); }); await shut().catch(() => wait(700).then(shut)); }
@@ -301,7 +301,8 @@ export class Collector extends EventEmitter {
         if (i === 6) throw new Refused('The agent does not show your text, so nothing is sent. It may still be starting. Try again, or open the terminal to check.', 'stuck');
         await wait(500);
       }
-      const draft = draftBefore(a.tab.screen, t);
+      // For a message that TokTok sends by itself, the input line must hold this message and nothing else.
+      const now = inputText(a.tab.screen), draft = draftBefore(a.tab.screen, t) || (only && !command && tight(now) !== tight(t) && !/^\[Pasted[^\]]*\]$/i.test(now) ? now || '?' : '');
       if (file ? tight(draft).replace(tight(file), '').replace(ATTACHED, '') : draft) throw new Refused(`The input line already had the text "${cut(draft, 60)}". ${!file && t.length < 13 && await this.#undo(a, t) ? 'So nothing is sent.' : 'Your message is now behind it, and nothing is sent.'} Open the terminal to check.`, 'draft');
       // An agent can get its real name only with this message, so the picture also stands under the key.
       if (file) { const all = (this.state.photos ??= {}); for (const n of new Set([this.#name(a), a.key])) all[n] = [...(all[n] ?? []), { text: t, file, t: Date.now() }].slice(-30); this.save(); }
@@ -476,8 +477,9 @@ const attached = (screen) => inputText(screen).search(ATTACHED) >= 0 || /\d medi
 export function inputText(screen) {
   const l = screen.split('\n').map((x) => x.trimEnd()), end = l.findLastIndex((x) => /^\s*╹▀/.test(x)), out = [];
   if (end > 0) { for (let i = end - 2; i >= 0 && /^\s*┃/.test(l[i]) && !/┃.*\S.*┃$/.test(l[i]); i--) out.unshift(l[i].replace(/^\s*┃/, '').trim()); return out.join(' ').trim(); }      // OpenCode: a box without a sign, and its last line names the model. Its list of commands above has a line on both sides
-  const at = l.findLastIndex((x) => /^\s*[│┃▌]?\s*[❯›>→](\s|$)/.test(x)); if (at < 0) return '';
-  for (let i = at; i < l.length; i++) { const x = l[i].replace(/^\s*[│┃▌]/, '').replace(/[│┃]$/, '').trim(); if (i > at && (!x || /^[─━═╭╮╰╯▀▄╹]/.test(x))) break; out.push(i > at ? x : x.replace(/^[❯›>→]\s*/, '')); }
+  const at = l.findLastIndex((x) => /^\s*[│┃▌]?\s*[❯›>→](\s|$)/.test(x)), rule = (x) => /^\s*[─━═]{10,}/.test(x ?? ''); if (at < 0) return '';
+  const whole = rule(l[at - 1]) && l.slice(at + 1).some(rule);                              // between two rules, an empty line belongs to the text
+  for (let i = at; i < l.length; i++) { const x = l[i].replace(/^\s*[│┃▌]/, '').replace(/[│┃]$/, '').trim(); if (i > at && ((!x && !whole) || /^[─━═╭╮╰╯▀▄╹]/.test(x))) break; out.push(i > at ? x : x.replace(/^[❯›>→]\s*/, '')); }
   return out.join(' ').trim();
 }
 
@@ -491,6 +493,8 @@ export function shows(screen, text) {
 export function draftBefore(screen, text) {
   const line = inputText(screen), places = [...line.matchAll(/\S/g)].map((m) => m.index), all = tight(line), paste = line.search(/\[Pasted (text|content)/i);
   let at = all.lastIndexOf(tight(text)); if (at < 0) at = paste >= 0 ? places.indexOf(paste) : all.indexOf(tight(text.split('\n')[0].slice(0, 24)));
+  // The line shows another text, and nothing of the new one: a draft with an empty line in it, for example. A long text can also show only its end.
+  if (at < 0) return tight(text).includes(all) ? '' : line;
   return at > 0 ? line.slice(0, places[at]).trim() : '';
 }
 

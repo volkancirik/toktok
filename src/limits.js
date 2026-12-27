@@ -20,10 +20,12 @@ export function when(text, base = Date.now()) {
   if (ahead) return base + [...ahead.matchAll(/(\d+)\s*([dhms])/gi)].reduce((ms, [, n, u]) => ms + n * UNIT[u.toLowerCase()], 0);
   const c = s.match(/\b(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\b/i) ?? s.match(/\b(\d{1,2}):(\d{2})\b/), a = s.match(FIRST), b = !a && s.match(LATER); if (!c && !a && !b) return null;
   let zone = s.match(/\(([A-Za-z]+(?:\/[\w+-]+)*)\)/)?.[1]; try { wall(base, zone); } catch { zone = undefined; }
+  // A zone that TokTok does not know would give a wrong time, so then it gives none.
+  const tail = c ? s.slice(c.index + c[0].length) : ''; if (/^\s*(?:UTC|GMT|Z)\b(?!\s*[+-])/.test(tail)) zone = 'UTC'; else if (/^\s*(?:UTC|GMT|[A-Z]{1,3}T)\b/.test(tail) || (!zone && /^\s*\(/.test(tail))) return null;
   const clock = c ? ((c[3] ? (+c[1] % 12) + (/p/i.test(c[3]) ? 12 : 0) : +c[1]) * 60 + +(c[2] ?? 0)) * 6e4 : 0, now = new Date(wall(base, zone));
   if (!a && !b) {
     // "Mon 12:00am" is the next Monday. With other words before the clock, TokTok does not know the day, so it says nothing.
-    const words = s.slice(0, c.index), week = words.match(WEEKDAY)?.[1].toLowerCase(); if (/[a-z]/i.test(words.replace(WEEKDAY, '').replace(/\b(?:at|on|next|today|tonight|tomorrow)\b/gi, ''))) return null;
+    const words = s.slice(0, c.index), week = words.match(WEEKDAY)?.[1].toLowerCase(); if (/[a-z\d]/i.test(words.replace(WEEKDAY, '').replace(/\b(?:at|on|next|today|tonight|tomorrow)\b/gi, ''))) return null;
     const today = Math.floor(now / DAY) * DAY + clock, first = week ? (DAYS.indexOf(week) - now.getUTCDay() + 7) % 7 : /tomorrow/i.test(words) ? 1 : 0, t = real(today + first * DAY, zone); return t > base ? t : real(today + (first + (week ? 7 : 1)) * DAY, zone);
   }
   const [month, day, year] = a ? [a[1], a[2], a[3]] : [b[2], b[1], b[3]], at = (y) => real(Date.UTC(y, MONTHS.indexOf(month.toLowerCase()), +day) + clock, zone);
@@ -52,6 +54,6 @@ export function codexLimits(r) {
   return [r.primary, r.secondary].filter((x) => Number.isFinite(x?.used_percent)).map((x) => { const h = (x.window_minutes || 0) / 60; return { name: h === 168 ? 'Week' : h >= 48 ? `${Math.round(h / 24)} days` : h ? `${Math.round(h)} hours` : 'Limit', used: Math.round(x.used_percent * 10) / 10, resets: x.resets_at ? x.resets_at * 1000 : null }; });
 }
 // Claude Code can wait for the end of the limit and continue by itself. Then it says so near its input line.
-export const waitsItself = (screen) => String(screen).trimEnd().split('\n').slice(-15).join('\n').match(/\bContinuing automatically\b([^·\n]*)/i);
+export const waitsItself = (screen) => String(screen).trimEnd().split('\n').slice(-15).join('\n').match(/\bContinuing automatically\s+((?:at|in)\s+\d[^·\n]*)/i);
 // Until when an agent must wait: its own sentence says it, or else the full bars do.
 export const until = (text, base, list = []) => when(text, base) ?? (Math.max(0, ...list.filter((x) => x.used >= 99.5 && x.resets > base).map((x) => x.resets)) || null);
