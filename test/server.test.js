@@ -82,7 +82,10 @@ test('letters that need many bytes arrive whole', async () => {
 test('one device cannot send many large bodies at the same time, and the others still can', async () => {
   const slow = [1, 2, 3].map(() => { const r = http.request({ host: '127.0.0.1', port, path: '/api/say', method: 'POST', headers: { 'content-length': 900000 } }); r.on('error', () => {}); r.write('x'.repeat(300000)); return r; }), big = 'x'.repeat(300000), send = () => ask('/api/say', { method: 'POST', body: big });
   const until = async (status) => { for (let i = 0; i < 100; i++) { const r = await send(); if (r.status === status) return true; await new Promise((ok) => setTimeout(ok, 20)); } return false; };
-  assert.ok(await until(503)); assert.equal((await post(await signed())).status, 200, 'small ones go on'); for (const r of slow) r.destroy(); assert.ok(await until(403), 'free again: now only the key is missing');
+  assert.ok(await until(503));
+  const quick = (r) => { let t; return Promise.race([r, new Promise((_, no) => { t = setTimeout(() => no(new Error('no answer: the refusal before it stopped the connection')), 5000); })]).finally(() => clearTimeout(t)); };
+  for (let i = 0; i < 60; i++) assert.deepEqual((await Promise.all([quick(send()), quick(ask('/api/say', { method: 'POST', body: '{}' }))])).map((r) => r.status), [503, 403], 'each refusal gets its answer, and the next request on the same connection too');
+  assert.equal((await post(await signed())).status, 200, 'small ones go on'); for (const r of slow) r.destroy(); assert.ok(await until(403), 'free again: now only the key is missing');
   assert.equal((await ask('/api/say', { method: 'POST', body: 'x'.repeat(7e6) })).status, 413, 'too large, and it still gets an answer');
 });
 test('no file outside the public folder', async () => {
