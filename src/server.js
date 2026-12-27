@@ -31,6 +31,8 @@ export function createServer({ collector, auth, getConfig, setConfig, port, phon
     'POST /api/config': (b) => { const c = setConfig(b); collector.publish(); collector.poll().catch(() => {}); return { config: c }; },
     'GET /api/closed': (b, q) => ({ sessions: collector.closed(folder(q.get('cwd'))) }),
     'GET /api/screen': (b, q) => collector.screen(q.get('key')),
+    'GET /api/commands': (b, q) => collector.commands(q.get('key')),
+    'POST /api/panel': (b) => collector.panel(b.key, b.name),
     'POST /api/answer': (b) => collector.answer(b.key, b.sig, b.index),
     'POST /api/say': (b) => collector.say(b.key, b.text),
     'POST /api/heart': (b) => { const c = getConfig(), what = b.double ? c.buttons.doubleTap : c.buttons.heart; return collector.heart(b.key, what === 'continue' ? c.continueText : what === 'thumbs' ? c.thumbsText : '', what === 'continue'); },

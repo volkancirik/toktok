@@ -40,8 +40,9 @@ async function visit(name, size, url, allowed = null) {
       for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 }, s);
     },
     async press(key) { for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, ...(key.length === 1 && type === 'keyDown' && { text: key }) }, s); },
+    async picture(what) { const { data } = await send('Page.captureScreenshot', {}, s); writeFileSync(path.join(pictures, `${[name, what].join(' ').trim().replaceAll(' ', '-')}.png`), Buffer.from(data, 'base64')); },
     async end() {
-      const { data } = await send('Page.captureScreenshot', {}, s); writeFileSync(path.join(pictures, `${name.replaceAll(' ', '-')}.png`), Buffer.from(data, 'base64'));
+      await p.picture('');
       assert.ok(await js('document.scrollingElement.scrollWidth <= innerWidth'), `${name}: the page scrolls to the side`);
       assert.deepEqual(errors.filter((e) => !allowed?.test(e)), [], `${name}: the browser reports errors`); await send('Target.closeTarget', { targetId }); console.log(`ok: ${name}`);
     },
@@ -59,6 +60,12 @@ async function use(name, size, url) {
   else assert.equal(await p.js('location.hash'), '', 'the key must not stay in the address');
   const before = await p.js(badge); assert.ok(before > 0, 'agents wait'); await wait(600);
   await p.tap('a choice', "document.querySelector('.card .opt')"); await p.see('the agent got the answer', `${badge} < ${before}`);
+  // A command: suggestions, color, its window, and the key that closes the window.
+  await p.press('c'); await p.tap('the button for commands', "document.querySelector('.slash')"); await p.see('the list of commands', "document.querySelectorAll('.suggest button').length > 9");
+  await p.js("(() => { const t = document.querySelector('.field textarea'); t.value = '/usa'; t.dispatchEvent(new Event('input')); })()"); await p.see('the best name', "document.querySelector('.suggest .on b')?.textContent === '/usage'");
+  await p.tap('the suggestion', "document.querySelector('.suggest .on')"); await p.see('the command in color', "document.querySelector('.field.on .cmdword')?.textContent === '/usage'"); await p.picture('command');
+  await p.tap('Send', "document.querySelector('[aria-label=Send]')"); await p.see('the window with a bar', "document.querySelector('.chat .meter b')?.style.width === '38%' && !document.querySelector('.wkeys').hidden"); await p.picture('window');
+  await p.tap('Close', button('Close', "document.querySelector('.wkeys')")); await p.see('the window is closed, and its text stays', "document.querySelector('.wkeys').hidden && document.querySelector('.chat .meter')"); await p.press('Escape'); await p.see('Chat closes', "document.getElementById('sheet').hidden");
   await p.press('ArrowDown'); await p.see('the next card', "document.getElementById('feed').scrollTop > 200");
   await p.press('t'); await p.see('the terminal', "!document.getElementById('term').hidden"); await p.press('Escape'); await p.see('the terminal closes', "document.getElementById('term').hidden");
   for (const page of ['Projects', 'Inbox', 'Settings']) { await p.tap(page, button(page, "document.getElementById('nav')")); await p.see(`the page ${page}`, `document.querySelector('#page h2')?.textContent.includes('${page}')`); }

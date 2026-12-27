@@ -10,8 +10,8 @@ const MARKED = /^(\s*)([❯›→▶>])\s+(\S.*)$/;
 // ">" also starts a plain prompt or a quote, so it counts as a marker only above this line of keys.
 const PICK = /^\s*(?:>\s+)?↑\/↓ Navigate\b/;
 const HINT = /(enter|return|esc|↑|↓|tab|arrow keys)\b.*\b(confirm|select|continue|submit|cancel|quit|dismiss|choose|toggle)/i;
-// Antigravity and Grok always show "cancel" in their last line, also when no menu is open.
-const isHint = (l) => (HINT.test(l) || PICK.test(l)) && !/^esc to cancel(\s{2,}|$)|Shift\+Tab:mode/.test(l);
+// Antigravity and Grok always show "cancel" in their last line, also when no menu is open. The list of commands under an input line ("tab Complete") and a banner of Codex ("type to continue") are not menus.
+const isHint = (l) => (HINT.test(l) || PICK.test(l)) && !/^esc to cancel(\s{2,}|$)|Shift\+Tab:mode|type to continue|tab Complete/.test(l);
 // Lines that change while a menu waits. They are not a part of the menu.
 const CLOCK = /\b\d+(\.\d+)?\s?s\b|[⠁-⣿✻✽✶✳✢]|esc to interrupt/;
 const indent = (l) => l.match(/^\s*/)[0].length;
@@ -97,7 +97,7 @@ function marked(L) {
     if (rows.length < 2) continue;
     const texts = rows.map((r) => (r === i ? m[3] : L[r].trim()));
     const keyed = texts.filter((t) => /\((esc or )?(\w|tab|shift\+tab|esc)\)$/i.test(t)).length >= 2;
-    if (!keyed && !L.slice(rows.at(-1) + 1, rows.at(-1) + 6).some((l) => (m[2] === '>' ? PICK.test(l) : isHint(l)))) continue;
+    if (!keyed && !L.slice(rows.at(-1) + 1, rows.at(-1) + 6).some((l) => isHint(l) && (m[2] !== '>' || PICK.test(l)))) continue;
     if (keyed && m[2] === '>') continue;
     return { title: titleAbove(L, rows[0]), top: rows[0], options: texts.map((t, k) => option(t, rows[k] === i ? 0 : k - rows.indexOf(i), '', null)) };
   }

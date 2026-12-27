@@ -1,4 +1,5 @@
-import { $, el, icon, svg, avatar, markdown, count, short, ago } from './ui.js';
+import { $, el, icon, svg, avatar, markdown, count, short, ago, pane, colored } from './ui.js';
+import { suggest } from './suggest.js';
 import { pick, scene, approvalScene } from './clip.js';
 import { Link } from './link.js';
 
@@ -187,7 +188,7 @@ class Card {
   }
 
   #asks(a) {
-    const m = a.menu, stamp = m ? m.sig + JSON.stringify(m.options.map((o) => o.checked)) : a.replies.length ? JSON.stringify(a.replies) : a.needsTerminal ? 'term' : a.state === 'asks' ? 'reply' : '';
+    const m = a.menu, stamp = m ? m.sig + JSON.stringify(m.options.map((o) => o.checked)) : a.panel ? `window ${a.panel.title}` : a.replies.length ? JSON.stringify(a.replies) : a.needsTerminal ? 'term' : a.state === 'asks' ? 'reply' : '';
     if (stamp === this.askWas) return;
     this.askWas = stamp; this.ask.hidden = !stamp; this.ask.className = `ask${m && m.kind !== 'question' ? ' whole' : ''}`; this.root.classList.toggle('needs', Boolean(m));
     if (!stamp) return this.ask.replaceChildren();
@@ -199,7 +200,8 @@ class Card {
       const list = m.options.map((o, i) => opt((o.checked === undefined ? '' : o.checked ? '☑ ' : '☐ ') + o.label, String(i + 1), alts && i !== yes, few && !alts && o.note, () => api('answer', { key: a.key, sig: m.sig, index: i })));
       const brief = m.options.length === 2 && m.options.every((o) => o.label.length < 16);
       this.ask.replaceChildren(...[!(m.kind === 'approval' && m.command) && el('h4', {}, m.title), brief ? el('div.pair', {}, list) : list].flat().filter(Boolean));
-    } else if (a.replies.length) this.ask.replaceChildren(...a.replies.map((r) => opt(r.label, r.key, false, '', () => api('say', { key: a.key, text: r.say }))), el('button.opt.alt', { onclick: () => openChat(this.a) }, el('span', {}, 'Write a reply')));
+    } else if (a.panel) this.ask.replaceChildren(el('button.opt', { onclick: () => openChat(this.a) }, el('span', {}, `See the window "${a.panel.title}"`)));
+    else if (a.replies.length) this.ask.replaceChildren(...a.replies.map((r) => opt(r.label, r.key, false, '', () => api('say', { key: a.key, text: r.say }))), el('button.opt.alt', { onclick: () => openChat(this.a) }, el('span', {}, 'Write a reply')));
     else if (a.needsTerminal) this.ask.replaceChildren(el('button.opt', { onclick: () => openTerm(this.a) }, el('span', {}, 'Open the terminal to answer')));
     else this.ask.replaceChildren(el('button.opt', { onclick: () => openChat(this.a) }, el('span', {}, 'Write a reply')));
   }
@@ -304,27 +306,47 @@ $('shade').addEventListener('click', closeSheet);
 
 const grow = (t) => { t.style.height = '38px'; t.style.height = `${Math.min(120, t.scrollHeight)}px`; };
 function openChat(a) {
-  const list = el('div.chat'), note = el('div.note', { hidden: true });
-  const box = el('textarea', { placeholder: 'Add a comment…', rows: 1, oninput: () => { grow(box); send.disabled = !box.value.trim(); }, onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); post(); } if (e.key === 'Escape') closeSheet(); e.stopPropagation(); } });
+  const list = el('div.chat'), note = el('div.note', { hidden: true }), keys = el('div.wkeys', { hidden: true });
+  const box = el('textarea', { placeholder: 'Add a comment…', rows: 1, spellcheck: true, oninput: () => { grow(box); send.disabled = !box.value.trim(); }, onkeydown: (e) => { e.stopPropagation(); if (help.key(e)) return; if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); post(); } if (e.key === 'Escape') closeSheet(); } });
+  const help = suggest(box, () => api(`commands?key=${encodeURIComponent(a.key)}`).then((r) => r.commands));
+  const slash = el('button.go.slash', { 'aria-label': 'Commands and skills', onclick: () => { if (!/^[/$]/.test(box.value)) box.value = `/${box.value}`; box.focus(); box.dispatchEvent(new Event('input')); } }, '/');
   const send = el('button.go', { disabled: true, 'aria-label': 'Send', onclick: () => post() }, icon('up', 20));
   const post = async () => {
     const text = box.value.trim(); if (!text || send.disabled) return;
-    send.disabled = true; const m = bubble({ kind: 'user', text, t: Date.now() }, S.byKey.get(a.key) || a); m.classList.add('wait'); list.append(m); list.scrollTop = 1e9; box.value = ''; grow(box);
-    try { await api('say', { key: a.key, text }); S.chat && (S.chat.sent = { text, m }); } catch (e) { m.remove(); box.value = text; grow(box); send.disabled = false; toast(e.message); }
+    send.disabled = true; const m = bubble({ kind: 'user', text, t: Date.now() }, S.byKey.get(a.key) || a); m.classList.add('wait'); list.append(m); list.scrollTop = 1e9; box.value = ''; grow(box); help.draw();
+    try { await api('say', { key: a.key, text }); S.chat && (S.chat.sent = { text, m }); } catch (e) { m.remove(); box.value = text; grow(box); help.draw(); send.disabled = false; toast(e.message); }
   };
   const head = el('span');
-  openSheet(head, true, list, note, el('div.write', {}, box, send));
-  S.chat = { key: a.key, list, note, box, head, was: '', sent: null }; drawChat(); list.scrollTop = 1e9; if (matchMedia('(hover: hover)').matches) box.focus();
+  openSheet(head, true, list, note, keys, help.menu, el('div.write', {}, slash, help.field, send));
+  S.chat = { key: a.key, list, note, keys, box, head, was: '', sent: null }; drawChat(); list.scrollTop = 1e9; if (matchMedia('(hover: hover)').matches) box.focus();
 }
+const line = (me, a, s, ...body) => el('div.msg', {}, me ? el('div.av', {}, 'Y') : avatar(a.logo, a.label), el('div', {}, el('h5', {}, `${me ? 'You' : a.label}${s.t ? `  ${ago(s.t)}` : ''}`), body));
+// A message that starts with a command has the command in color. A path such as /Users/me is not a command.
+const mine = (text) => { const c = colored(text, () => true); return c.length > 1 ? el('p', {}, c) : markdown(text); };
 function bubble(s, a) {
-  const me = s.kind === 'user';
-  return el('div.msg', {}, me ? el('div.av', {}, 'Y') : avatar(a.logo, a.label), el('div', {}, el('h5', {}, `${me ? 'You' : a.label}${s.t ? `  ${ago(s.t)}` : ''}`), s.raw ? el('pre', {}, s.text) : markdown(s.text)));
+  if (s.kind !== 'screen') return line(s.kind === 'user', a, s, s.raw ? el('pre', {}, s.text) : s.kind === 'user' ? mine(s.text) : markdown(s.text));
+  return el('div', {}, line(true, a, s, mine(s.cmd)), s.text && line(false, a, s, pane(s.text)));
+}
+// The keys of the window that is open in the agent now. They stay above the input line, because a window can be long.
+const WINDOW_KEYS = { left: ['←', 'Left'], right: ['→', 'Right'], tab: ['Tab', 'Next tab'], up: ['↑', 'Up'], down: ['↓', 'Down'], pageUp: ['⇞', 'Page up'], pageDown: ['⇟', 'Page down'], enter: ['Enter', 'Enter'], esc: ['Close', 'Close'] };
+function windowKeys(a) {
+  const press = (name) => async (e) => { const b = e.target; b.disabled = true; await attempt(api('panel', { key: a.key, name })); b.disabled = false; };
+  return [...a.panel.keys.map((k) => el('button', { 'aria-label': WINDOW_KEYS[k][1], onclick: press(k) }, WINDOW_KEYS[k][0])), el('button', { 'aria-label': 'Full terminal', onclick: () => openTerm(a) }, icon('wide', 16))];
 }
 function drawChat() {
   const c = S.chat, a = c && S.byKey.get(c.key); if (!c) return; if (!a) return closeSheet();
-  const talk = a.steps.filter((s) => s.kind === 'say' || s.kind === 'user'), stamp = `${talk.length}|${talk.at(-1)?.n}|${talk.at(-1)?.text.length}`;
+  const talk = a.steps.filter((s) => ['say', 'user', 'screen'].includes(s.kind)), last = talk.at(-1), stamp = `${talk.length}|${last?.n}|${last?.text.length}|${last?.kind === 'screen' && last.text}|${a.panel?.text}`;
   c.head.textContent = count(a.chats, 'message');
-  if (stamp !== c.was) { const low = c.list.scrollHeight - c.list.scrollTop - c.list.clientHeight < 80; c.was = stamp; const keep = c.sent && !talk.slice(-4).some((s) => s.kind === 'user' && s.text.trim() === c.sent.text) ? c.sent.m : null; if (!keep) c.sent = null; c.list.replaceChildren(...talk.map((s) => bubble(s, a)), ...(keep ? [keep] : [])); if (low) c.list.scrollTop = 1e9; }
+  if (stamp !== c.was) {
+    const low = c.list.scrollHeight - c.list.scrollTop - c.list.clientHeight < 80, from = c.list.scrollTop; c.was = stamp;
+    const keep = c.sent && !talk.slice(-4).some((s) => (s.kind === 'user' && s.text.trim() === c.sent.text) || s.cmd === c.sent.text) ? c.sent.m : null; if (!keep) c.sent = null;
+    // The last command opened this window: show it once.
+    const live = a.panel && line(false, a, {}, pane(a.panel.text)), same = live && last?.kind === 'screen' && last.text === a.panel.text;
+    c.list.replaceChildren(...talk.map((s) => bubble(s === last && same ? { ...s, text: '' } : s, a)), ...(keep ? [keep] : []), ...(live ? [live] : []));
+    const fresh = live && c.window !== a.panel.title; c.window = a.panel?.title;
+    if (fresh) c.list.scrollTop = live.offsetTop - c.list.offsetTop - 50; else c.list.scrollTop = low && !live ? 1e9 : from;
+  }
+  const k = a.panel?.keys.join() ?? ''; c.keys.hidden = !k; if (k !== c.keysWas) { c.keysWas = k; c.keys.replaceChildren(...(k ? windowKeys(a) : [])); }
   c.note.hidden = !a.menu && a.group !== 'working'; c.box.disabled = Boolean(a.menu);
   const n = a.menu ? 'menu' : 'work'; if (c.note.stamp !== n) { c.note.stamp = n; c.note.replaceChildren(...(a.menu ? ['A menu is open. ', el('button', { onclick: closeSheet }, 'Pick an answer first')] : [`${a.label} works now. It reads your comment when it can.`])); }
 }

@@ -48,7 +48,9 @@ GitHub also looks for keys and private text in all commits, and for unsafe code 
 2. If the agent writes a log, add a reader in `src/logs/`.
 3. Copy a real screen of its menu into `test/screen.test.js`, and add a test for it.
 
-If an agent changes its menu, add the new screen to the tests first.
+If an agent changes its menu, add the new screen to the tests first. The windows of commands such as `/usage` are in `test/windows.json`.
+
+If an agent gets a new command, add it to `src/commands.json`.
 
 ## Words
 

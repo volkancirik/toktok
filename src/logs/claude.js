@@ -1,12 +1,12 @@
 // Claude Code: ~/.claude/sessions/<pid>.json (live status) and ~/.claude/projects/*/<session>.jsonl (the log).
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Tail } from './tail.js';
 import * as F from '../facts.js';
 
 const HOME = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
-const TYPES = /"type":"(assistant|user|ai-title|custom-title)"/;
+const TYPES = /"type":"(assistant|user|ai-title|custom-title)"|"subtype":"local_command"/;
 const want = (l) => !l.startsWith('{"type":"api-request') && TYPES.test(l.length > 4000 ? l.slice(0, 2000) + l.slice(-2000) : l);
 const slug = (cwd) => cwd.replace(/[^A-Za-z0-9]/g, '-');
 
@@ -42,8 +42,10 @@ export default class ClaudeLog {
   #add(r) {
     if (r.type === 'ai-title') { this.title = r.aiTitle; return; }
     if (r.type === 'custom-title') { this.title = r.customTitle; return; }
+    const t = Date.parse(r.timestamp);
+    if (r.subtype === 'local_command') return this.#command(String(r.content), t);
     if (r.isSidechain || r.isMeta || !r.message) return;
-    const t = Date.parse(r.timestamp), c = r.message.content, blocks = Array.isArray(c) ? c : [{ type: 'text', text: c }];
+    const c = r.message.content, blocks = Array.isArray(c) ? c : [{ type: 'text', text: c }];
     if (r.type === 'assistant') {
       const u = r.message.usage;
       if (u && r.message.model !== '<synthetic>') { this.model = r.message.model; this.tokens = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0); }
@@ -52,10 +54,30 @@ export default class ClaudeLog {
     for (const b of blocks) {
       if (b.type === 'text' && b.text?.trim()) {
         if (r.type === 'assistant') this.steps.push(F.say(b.text, { t }));
+        else if (/^\s*<(command-name|command-message|local-command-stdout)>/.test(b.text)) this.#command(b.text, t);
         else if (!/^\s*(<|\[Request interrupted|Caveat:|This session is being continued)/.test(b.text)) { this.error = null; this.steps.push(F.user(b.text, { t })); }
       } else if (b.type === 'tool_use') { const s = this.#tool(b.name, b.input || {}, t); this.calls.set(b.id, s); this.steps.push(s); }
       else if (b.type === 'tool_result') this.#result(b, r.toolUseResult, t);
     }
+  }
+
+  // A skill is a message for the model. Any other command is a job for Claude Code itself, and its answer can follow in the next line of the log.
+  #command(text, t) {
+    const out = text.match(/<local-command-stdout>([\s\S]*?)(<\/local-command-stdout>|$)/)?.[1], name = text.match(/<command-name>\/?([^<]+)</)?.[1], last = this.steps.at(-1);
+    if (out !== undefined) { if (last?.kind === 'screen' && !last.text) last.text = F.screen('', out.trimStart()).text; return; }
+    if (!name || name === 'clear') return;
+    const cmd = `/${name} ${text.match(/<command-args>([\s\S]*?)<\/command-args>/)?.[1] ?? ''}`.trim();
+    if (/^\s*<command-message>/.test(text)) { this.error = null; this.steps.push(F.user(cmd, { t })); } else this.steps.push(F.screen(cmd, '', { t }));
+  }
+
+  // The skills that this session knows. Claude Code writes them near the start of its log.
+  skills() {
+    if (this.known?.id === this.id) return this.known.list; const list = [];
+    try {
+      const fd = openSync(this.tail.file, 'r'), b = Buffer.alloc(3e6), n = readSync(fd, b, 0, b.length, 0); closeSync(fd);
+      for (const l of b.subarray(0, n).toString('utf8').split('\n')) if (l.includes('"type":"skill_listing"')) { const a = JSON.parse(l).attachment, about = new Map([...a.content.matchAll(/^- ([\w:.-]+): (.*)$/gm)].map((m) => [m[1], m[2]])); for (const name of a.names ?? []) list.push({ name, text: about.get(name) }); }
+    } catch { /* no log yet, or its last line is cut */ }
+    if (list.length) this.known = { id: this.id, list }; return list;
   }
 
   #tool(name, i, t) {
