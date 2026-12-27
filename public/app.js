@@ -5,7 +5,7 @@ import { pick, scene, approvalScene } from './clip.js';
 import { Link } from './link.js';
 import { detail, headline, needs } from './words.js';
 
-const S = { agents: [], byKey: new Map(), tab: 'foryou', trail: [], at: 0, visited: new Map(), config: null, kinds: [], known: null, ends: 0, page: null };
+const S = { agents: [], byKey: new Map(), tab: 'foryou', trail: [], at: 0, visited: new Map(), config: null, kinds: [], known: null, ends: 0, page: null, drafts: new Map() };
 const feed = $('feed'), cards = new Map();
 const isEnd = (k) => k.startsWith('end-');
 const mark = (a) => `${a.group === 'idle' ? 'done' : a.group}|${a.since}|${a.menu?.sig || ''}`;
@@ -311,33 +311,37 @@ $('shade').addEventListener('click', closeSheet);
 const grow = (t) => { t.style.height = '38px'; t.style.height = `${Math.min(120, t.scrollHeight)}px`; };
 function openChat(a) {
   const list = el('div.chat'), note = el('div.note', { hidden: true }), keys = el('div.wkeys', { hidden: true });
-  const pic = el('div.photo', { hidden: true }); let photo = null;
-  const box = el('textarea', { placeholder: 'Add a comment…', rows: 1, spellcheck: true, oninput: () => { grow(box); ready(); }, onpaste: (e) => { const f = [...e.clipboardData.files].find((x) => x.type.startsWith('image/')); if (f) { e.preventDefault(); take(f); } }, onkeydown: (e) => { e.stopPropagation(); if (help.key(e)) return; if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); post(); } if (e.key === 'Escape') closeSheet(); } });
+  const pic = el('div.photo', { hidden: true }); let photo = null, making = null;
+  const box = el('textarea', { placeholder: 'Add a comment…', rows: 1, spellcheck: true, oninput: () => { grow(box); ready(); }, onpaste: (e) => { const f = [...e.clipboardData.files].find((x) => x.type.startsWith('image/')); if (f && !e.clipboardData.getData('text/plain')) { e.preventDefault(); take(f); } }, onkeydown: (e) => { e.stopPropagation(); if (help.key(e)) return; if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); post(); } if (e.key === 'Escape') closeSheet(); } });
   const help = suggest(box, () => api(`commands?key=${encodeURIComponent(a.key)}`).then((r) => r.commands));
   const slash = el('button.go.slash', { 'aria-label': 'Commands and skills', onclick: () => { if (!/^[/$]/.test(box.value)) box.value = `/${box.value}`; box.focus(); box.dispatchEvent(new Event('input')); } }, '/');
   const send = el('button.go', { disabled: true, 'aria-label': 'Send', onclick: () => post() }, icon('up', 20));
   const ready = () => { send.disabled = !(box.value.trim() || photo); chips.hidden = Boolean(box.value || box.disabled); pic.hidden = !photo; };
   const hold = (p) => { photo = p; pic.replaceChildren(...(p ? [el('img', { src: p.url, alt: 'Your picture' }), el('button', { 'aria-label': 'Remove the picture', onclick: () => hold(null) }, icon('x', 16))] : [])); ready(); };
-  const take = async (f) => { if (f) try { hold(await shrink(f)); } catch { toast('The browser cannot read this file as a picture.'); } };
+  const take = (f) => { if (f) making = shrink(f).then(hold, () => toast('The browser cannot read this file as a picture.')); };
   const file = el('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { take(file.files[0]); file.value = ''; } }), add = el('button.go.slash', { 'aria-label': 'Add a picture', onclick: () => file.click() }, '+');
   const chips = el('div.quick', {}, (S.config.savedReplies ?? []).map((t) => el('button', { onclick: () => post(t) }, t)), el('button.dim', { onclick: () => { openPage('me'); $('savedReplies').scrollIntoView({ block: 'center' }); } }, 'Change'));
   let busy = false;
   const post = async (words = box.value.trim()) => {
     if (busy || box.disabled || !(words || photo)) return;
-    const p = photo, text = words || 'Look at this picture.', typed = box.value; busy = true;
+    busy = true; await making; if (box.disabled) { busy = false; return; } // the words never go out without the picture that you just chose
+    const p = photo, text = words || 'Look at this picture.', typed = box.value, here = () => S.chat?.list === list;
     const m = bubble({ kind: 'user', text, t: Date.now(), url: p?.url }, S.byKey.get(a.key) || a); m.classList.add('wait'); list.append(m); list.scrollTop = 1e9; box.value = ''; hold(null); grow(box); help.draw();
-    try { await api('say', { key: a.key, text, photo: p?.data }, p ? 90000 : 30000); S.chat && (S.chat.sent = { text, m }); } catch (e) { m.remove(); if (!box.value) box.value = typed; if (p && !photo) hold(p); grow(box); help.draw(); toast(e.message); }
+    try { await api('say', { key: a.key, text, photo: p?.data }, p ? 90000 : 30000); if (here()) S.chat.sent = { text, m }; } catch (e) { m.remove(); toast(e.message); if (!here()) S.drafts.set(a.key, { text: typed, photo: p }); else { box.value = [typed, box.value].filter(Boolean).join('\n'); if (p && !photo) hold(p); grow(box); help.draw(); } }
     busy = false; ready();
   };
   const head = el('span');
   openSheet(head, true, list, note, keys, help.menu, pic, chips, el('div.write', {}, file, add, slash, help.field, send));
-  S.chat = { key: a.key, list, note, keys, box, ready, head, was: '', sent: null }; drawChat(); list.scrollTop = 1e9; if (matchMedia('(hover: hover)').matches) box.focus();
+  S.chat = { key: a.key, list, note, keys, box, ready, head, was: '', sent: null, end: true }; drawChat(); list.scrollTop = 1e9;
+  list.addEventListener('scroll', () => { if (S.chat?.list === list) S.chat.end = list.scrollHeight - list.scrollTop - list.clientHeight < 80; });
+  const draft = S.drafts.get(a.key); if (draft) { S.drafts.delete(a.key); box.value = draft.text; if (draft.photo) hold(draft.photo); grow(box); ready(); }
+  if (matchMedia('(hover: hover)').matches) box.focus();
 }
 const line = (me, a, s, ...body) => el('div.msg', {}, me ? el('div.av', {}, 'Y') : avatar(a.logo, a.label), el('div', {}, el('h5', {}, `${me ? 'You' : a.label}${s.t ? `  ${ago(s.t)}` : ''}`), body));
 // A message that starts with a command has the command in color. A path such as /Users/me is not a command.
 const mine = (text) => { const c = colored(text, () => true); return c.length > 1 ? el('p', {}, c) : markdown(text); };
 // A picture that you sent: from this page, or from your computer after you open the chat again.
-function sent(s, a) { if (!s.photo && !s.url) return null; const img = el('img.sent', { alt: 'Your picture' }); if (s.url) img.src = s.url; else picture(`/api/image?key=${encodeURIComponent(a.key)}&n=${s.n}`).then((u) => { img.src = u; }, () => img.remove()); return img; }
+function sent(s, a) { if (!s.photo && !s.url) return null; const img = el('img.sent', { alt: 'Your picture', onload: () => { const c = S.chat; if (c?.end && c.list.contains(img)) c.list.scrollTop = 1e9; } }); if (s.url) img.src = s.url; else picture(`/api/image?key=${encodeURIComponent(a.key)}&n=${s.n}&t=${s.t}`).then((u) => { img.src = u; }, () => img.remove()); return img; }
 function bubble(s, a) {
   if (s.kind !== 'screen') return line(s.kind === 'user', a, s, s.raw ? el('pre', {}, s.text) : s.kind === 'user' ? mine(s.text) : markdown(s.text), sent(s, a));
   return el('div', {}, line(true, a, s, mine(s.cmd)), s.text && line(false, a, s, pane(s.text)));
@@ -353,7 +357,7 @@ function drawChat() {
   const talk = a.steps.filter((s) => ['say', 'user', 'screen'].includes(s.kind)), last = talk.at(-1), stamp = `${talk.length}|${last?.n}|${last?.text.length}|${last?.kind === 'screen' && last.text}|${a.panel?.text}`;
   c.head.textContent = count(a.chats, 'message');
   if (stamp !== c.was) {
-    const low = c.list.scrollHeight - c.list.scrollTop - c.list.clientHeight < 80, from = c.list.scrollTop; c.was = stamp;
+    const low = c.end, from = c.list.scrollTop; c.was = stamp;
     const keep = c.sent && !talk.slice(-4).some((s) => (s.kind === 'user' && s.text.trim() === c.sent.text) || s.cmd === c.sent.text) ? c.sent.m : null; if (!keep) c.sent = null;
     // The last command opened this window: show it once.
     const live = a.panel && line(false, a, {}, pane(a.panel.text)), same = live && last?.kind === 'screen' && last.text === a.panel.text;

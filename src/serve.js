@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { Auth } from './auth.js';
 import { Awake } from './awake.js';
 import { Collector } from './collector.js';
+import { clearNotes, clearPhotos } from './photos.js';
 import { clean, loadConfig, loadDevices, loadPush, loadState, saveConfig, saveDevices, savePush, saveState, saveToken, token } from './config.js';
 import { Demo } from './demo.js';
 import { Phone } from './phone.js';
@@ -37,6 +38,7 @@ export async function serve({ port, only, demo, find, ...more }) {
   await new Promise((ok, no) => web.make().once('error', no).listen(port, '127.0.0.1', ok));
   process.on('SIGTERM', quit); process.on('SIGINT', quit);
   const look = () => phone.check().then(() => awake?.check()); look(); setInterval(look, 15000);
+  const tidy = () => { clearPhotos(); if (clearNotes(state.photos)) save(); }; if (!demo) { tidy(); setInterval(tidy, 86400000); }
   if (demo) return;
 
   // Poll fast while a page is open, less often while a phone waits for messages, and else slowly.
