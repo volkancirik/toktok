@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { sharedLogs } from '../src/logs/codex.js';
+import { isService, sharedLogs } from '../src/logs/codex.js';
 
 const dir = path.join(mkdtempSync(path.join(os.tmpdir(), 'toktok-')), '.codex', 'sessions'), T = Date.parse('2026-12-27T10:00:00Z'), MIN = 60000; mkdirSync(dir, { recursive: true });
 let n = 0;
@@ -26,4 +26,15 @@ test('Codex with a shared service: two windows in one folder, a new session, and
   const old = log('/work/e', T - 90 * MIN, { changed: T + MIN }), older = log('/work/e', T - 80 * MIN, { changed: T - 70 * MIN });
   assert.deepEqual(find([{ pid: 1, cwd: '/work/e', started: T }], older, old), { 1: old.file }, 'opened again from the list');
   assert.deepEqual(find([{ pid: 1, cwd: '/work/x', started: T, resume: older.id }], older, old), { 1: older.file }, 'opened again by its name');
+  assert.deepEqual(find([{ pid: 1, cwd: '/work/e', started: T + 2 * MIN }], old), {}, 'closed, and a fresh window in the same folder');
+  assert.deepEqual(find([{ pid: 1, cwd: '/home', dir: '/work/e', started: T }], old), { 1: old.file }, 'codex -C /work/e');
+});
+test('Codex with a shared service: a window never gets the log of another window', () => {
+  const owner = new Map(), w = (pid, at) => ({ pid, cwd: '/work/f', started: T + at }), now = (procs, ...logs) => Object.fromEntries(sharedLogs(procs, logs.map((l) => l.file), owner));
+  const one = log('/work/f', T + 2000), two = log('/work/f', T + 6000); assert.deepEqual(now([w(1, 0), w(2, 4000)], one, two), { 1: one.file, 2: two.file }, 'two windows that open 4 seconds apart');
+  const next = log('/work/f', T + 9 * MIN); assert.deepEqual(now([w(1, 0), w(2, 4000)], one, two, next), { 1: one.file, 2: two.file }, '/new in one of them: nothing changes while both logs are open'); assert.deepEqual(now([w(1, 0), w(2, 4000)], two, next), { 1: next.file, 2: two.file }, 'then the old log closes');
+  assert.deepEqual(now([w(1, 0)], two), {}, 'window 2 closed, and its log is still open'); assert.equal(owner.has(one.file), true); now([], next); assert.deepEqual([...owner.keys()], [next.file], 'no old names stay');
+});
+test('only the service of Codex counts, not the one of an editor', () => {
+  assert.deepEqual(['/x/bin/codex app-server --listen unix:// --analytics-default-enabled --managed-daemon', '/x/bin/codex app-server --analytics-default-enabled', '/x/bin/codex app-server daemon pid-update-loop', 'codex resume'].map(isService), [true, false, false, false]);
 });
