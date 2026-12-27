@@ -40,7 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0, persist-credentials: false }
-      # Only the commits of this branch: another branch has its own rules and its own check.
+      # Only the commits of this branch: another branch can have other rules. A branch without a pull request gets no check here.
       - name: Look for keys and private text in all commits of this branch
         run: |
           curl -fsSL -o /tmp/g.tgz "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS/gitleaks_${GITLEAKS}_linux_x64.tar.gz"

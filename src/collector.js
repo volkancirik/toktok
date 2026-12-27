@@ -9,14 +9,14 @@ import iterm from './terminals/iterm.js';
 import tmux from './terminals/tmux.js';
 import { KINDS, kindOf, makerOf } from './kinds.js';
 import { KEY, looksBusy, parseMenu } from './screen.js';
-import { sharedLogs } from './logs/codex.js';
+import { isService, sharedLogs } from './logs/codex.js';
 import { commandsOf } from './commands.js';
 import { PANEL_KEYS, parsePanel, printed } from './panel.js';
 import { classify, endsWithQuestion, facts, isSnoozed, rank, why } from './feed.js';
 import { cut, loss, picture, screen as screenStep, unfold } from './facts.js';
 
 const sh = (cmd, args, timeout = 6000) => new Promise((res) => execFile(cmd, args, { timeout, maxBuffer: 32e6, env: { ...process.env, LC_ALL: 'en_US.UTF-8' } }, (e, out) => res(out || '')));
-const lsof = (args, note) => new Promise((res) => execFile('lsof', args, { timeout: 6000, maxBuffer: 32e6 }, (e, out) => { note(e?.code === 'ENOENT' ? 'TokTok needs the program "lsof", and this machine does not have it.' : null); res(out || ''); }));
+const lsof = (args, note) => new Promise((res) => execFile('lsof', args, { timeout: 6000, maxBuffer: 32e6, env: { ...process.env, LC_ALL: 'en_US.UTF-8' } }, (e, out) => { note(e?.code === 'ENOENT' ? 'TokTok needs the program "lsof", and this machine does not have it.' : null); res(out || ''); }));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // A terminal that collects whole lines belongs to a shell command, not to an agent with a screen of its own.
 const cooked = async (tty) => /(^|\s)icanon\b/.test(await sh('stty', [process.platform === 'darwin' ? '-f' : '-F', tty, '-a'], 1000));
@@ -33,10 +33,10 @@ export class Collector extends EventEmitter {
     const out = await sh('/bin/ps', ['-axo', 'pid=,ppid=,tty=,stat=,lstart=,command=']), rows = [], services = [];
     for (const l of out.split('\n')) {
       const m = l.match(/^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4}|\w{3}\s+\d+\s+\w{3}\s+[\d:]+\s+\d{4})\s+(.*)$/);
-      if (m && /\bcodex\b.* app-server /.test(m[6]) && m[3].startsWith('?')) services.push(+m[1]);
+      if (m && isService(m[6]) && m[3].startsWith('?')) services.push(+m[1]);
       if (!m || m[3].startsWith('?')) continue;
       const kind = kindOf(m[6]);
-      if (kind) rows.push({ pid: +m[1], ppid: +m[2], tty: m[3].startsWith('/dev/') ? m[3] : `/dev/${m[3]}`, started: Date.parse(m[5]), front: m[4].includes('+') && !m[4].startsWith('T'), kind, resume: m[6].match(/ resume ([\da-f-]{36})\b/)?.[1] });
+      if (kind) rows.push({ pid: +m[1], ppid: +m[2], tty: m[3].startsWith('/dev/') ? m[3] : `/dev/${m[3]}`, started: Date.parse(m[5]), front: m[4].includes('+') && !m[4].startsWith('T'), kind, resume: m[6].match(/ resume ([\da-f-]{36})\b/)?.[1], dir: m[6].match(/ (?:-C|--cd)[ =](\S+)/)?.[1] });
     }
     const pids = new Set(rows.map((r) => r.pid)), byTty = new Map();
     for (const r of rows) if (!pids.has(r.ppid) && !byTty.has(r.tty)) byTty.set(r.tty, r);
@@ -64,8 +64,8 @@ export class Collector extends EventEmitter {
     // The service of Codex can hold the logs of all its windows.
     const shared = ask.flatMap((pid) => files.get(pid)?.files ?? []);
     if (shared.length) {
-      const lost = codex.map((r) => ({ ...r, k: this.procs.get(r.pid) })).filter(({ k }) => k && (!k.files.length || k.shared)).map(({ k, ...r }) => ({ ...r, cwd: k.cwd }));
-      for (const [pid, file] of sharedLogs(lost, shared)) Object.assign(this.procs.get(pid), { files: [file], shared: true });
+      const lost = codex.map((r) => ({ ...r, k: this.procs.get(r.pid) })).filter(({ k }) => k && (!k.files.length || k.shared)).map(({ k, ...r }) => ({ ...r, cwd: k.cwd, dir: r.dir && path.resolve(k.cwd ?? '/', r.dir) }));
+      for (const [pid, file] of sharedLogs(lost, shared, (this.owners ??= new Map()))) Object.assign(this.procs.get(pid), { files: [file], shared: true });
     }
     // TokTok never reads the screen of an agent that you hide.
     const shown = (cwd) => Boolean(cwd) && (!cfg.onlyFolders.length || inside(cwd, cfg.onlyFolders)) && !inside(cwd, cfg.hideFolders);
