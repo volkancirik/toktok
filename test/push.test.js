@@ -2,14 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, verify } from 'node:crypto';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
+import os from 'node:os';
+import path from 'node:path';
 import { Auth } from '../src/auth.js';
 import { clean } from '../src/config.js';
-import { certificate, certParts, Phone } from '../src/phone.js';
+import { certificate, certParts, Phone, tail } from '../src/phone.js';
 import { address, newKeys, pass, Push, seal } from '../src/push.js';
 
-const b64 = (t) => Buffer.from(t, 'base64url'), wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const b64 = (t) => Buffer.from(t, 'base64url'), wait = (ms) => new Promise((ok) => setTimeout(ok, ms)), till = async (is) => { for (let i = 0; i < 500 && !is(); i++) await wait(10); };
 const phoneKeys = () => { const e = createECDH('prime256v1'); e.generateKeys(); const auth = randomBytes(16); return { e, auth, keys: { p256dh: e.getPublicKey('base64url'), auth: auth.toString('base64url') } }; };
 function openMessage(body, { e, auth }) {
   const derive = (k, s, i, n) => Buffer.from(hkdfSync('sha256', k, s, i, n)), salt = body.subarray(0, 16), from = body.subarray(21, 86), text = body.subarray(86);
@@ -57,6 +60,16 @@ test('no message if you answer at once, if the agent is snoozed, or if TokTok is
   look(push, agent('working')); look(push, agent('waiting')); look(push, agent('working')); await wait(40); assert.equal(sent.length, 0);
   look(push, agent('waiting', { snoozed: true })); await wait(40); assert.equal(sent.length, 0);
   open = true; look(push, agent('waiting', { since: 5 })); await wait(40); assert.deepEqual(sent.map(([n]) => n), ['2']);
+  open = false; await till(() => sent.length === 2); await wait(40); assert.deepEqual(sent.map(([n]) => n), ['2', '1'], 'it closed TokTok, or lost its line, and the agent still waits');
+});
+test('"off" on the computer stops all messages, and a phone with two codes gets one', async () => {
+  let on = false; const { push, auth, sent, sub } = setup({ on: () => on }), same = sub(1); push.set('one', { sub: same }); push.set('two', { sub: same }); assert.equal(push.wanted, false);
+  look(push, agent('working')); look(push, agent('waiting')); await wait(40); assert.equal(sent.length, 0); await assert.rejects(push.test('two'), /off on your computer/);
+  on = true; assert.ok(push.wanted); look(push, agent('waiting', { since: 2 })); await till(() => sent.length); await wait(40); assert.equal(sent.length, 1); assert.deepEqual(auth.devices.map((d) => Boolean(d.push)), [false, true]);
+});
+test('no message for old questions if no terminal answered at the start, and none for a phone that you just removed', async () => {
+  const { push, sent, sub } = setup(); push.set('one', { sub: sub(1) }); push.look({ agents: [], errors: ['iTerm2 does not answer'] }); look(push, agent('waiting')); await wait(40); assert.equal(sent.length, 0);
+  let n = 0; const b = setup({ again: [60], send: async () => { n++; return 0; } }); b.push.set('one', { sub: b.sub(1) }); look(b.push, agent('working')); look(b.push, agent('waiting')); await till(() => n); b.auth.remove('one'); await wait(120); assert.equal(n, 1);
 });
 test('a message when an agent finishes goes only to a phone that wants it', async () => {
   const { push, sent, sub } = setup(); push.set('one', { sub: sub(1) }); push.set('two', { sub: sub(2) }); push.set('two', { done: true }); assert.ok(push.now('two').done);
@@ -65,8 +78,8 @@ test('a message when an agent finishes goes only to a phone that wants it', asyn
 });
 test('a lost phone gets no more messages, and a short fault of the network costs none', async () => {
   const answers = [0, 201, 410], { push, auth, sent, sub, saves } = setup({ send: async (p, k, m) => { sent.push(m.key); return answers.shift(); } }); push.set('one', { sub: sub(1) }); const n = saves();
-  look(push, agent('working')); look(push, agent('waiting')); await wait(80); assert.equal(sent.length, 2, 'it tries again');
-  look(push, agent('waiting', { since: 2 })); await wait(40); assert.equal(sent.length, 3); assert.equal(auth.devices[0].push, undefined); assert.equal(saves(), n + 1); assert.equal(push.wanted, false);
+  look(push, agent('working')); look(push, agent('waiting')); await till(() => sent.length === 2); assert.equal(sent.length, 2, 'it tries again');
+  look(push, agent('waiting', { since: 2 })); await till(() => sent.length === 3 && !auth.devices[0].push); assert.equal(sent.length, 3); assert.equal(auth.devices[0].push, undefined); assert.equal(saves(), n + 1); assert.equal(push.wanted, false);
   await assert.rejects(push.test('one'), /off on this phone/); await assert.rejects(push.test('mac'), /on your phone/); assert.throws(() => push.set('mac', { sub: sub(1) }), /on your phone/); assert.throws(() => push.set('one', { done: true }), /off on this phone/);
   push.set('one', { sub: sub(1) }); auth.remove('one'); assert.equal(push.wanted, false, 'you removed the phone');
 });
@@ -75,7 +88,11 @@ test('the certificate comes from Tailscale, and each fault says what to do', asy
   const pem = (what) => `-----BEGIN ${what}-----\nAAAA\n-----END ${what}-----`, both = `${pem('CERTIFICATE')}\n${pem('CERTIFICATE')}\n${pem('EC PRIVATE' + ' KEY')}\n`, names = { out: JSON.stringify({ CertDomains: ['My-Mac.example.ts.net'] }), err: '' };
   const tail = (cert, status = names) => async ([job]) => (job === 'status' ? status : { out: '', err: '', ...cert });
   assert.deepEqual(await certificate(tail({ out: both })), { name: 'My-Mac.example.ts.net', cert: `${pem('CERTIFICATE')}\n${pem('CERTIFICATE')}`, key: pem('EC PRIVATE' + ' KEY') }); assert.equal(certParts(pem('CERTIFICATE')), null);
-  await assert.rejects(certificate(tail({}, { out: '{"CertDomains":null}', err: '' })), /admin\/dns/); await assert.rejects(certificate(tail({ failed: true, err: 'Access denied: cert access denied' })), /--operator/); await assert.rejects(certificate(tail({ failed: true, err: 'one\nrate limit' })), /rate limit/);
+  await assert.rejects(certificate(tail({}, { out: '{"CertDomains":null}', err: '' })), /admin\/dns/); await assert.rejects(certificate(tail({ failed: true, err: 'Access denied: cert access denied' })), /--operator/); await assert.rejects(certificate(tail({ failed: true, err: 'one\nrate limit' })), /rate limit/); await assert.rejects(certificate(tail({}, { failed: true, out: '', err: '' })), /does not answer/);
+});
+test('the first program of Tailscale that works counts', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'toktok-')), file = (n, text) => { const f = path.join(dir, n); writeFileSync(f, `#!/bin/sh\n${text}\n`, { mode: 0o755 }); return f; }, bad = file('bad', 'echo no service >&2; exit 1'), good = file('good', 'echo "$1 works"');
+  assert.equal((await tail(['status'], 20000, [path.join(dir, 'none'), bad, good])).out, 'status works\n'); const r = await tail(['status'], 20000, [bad, path.join(dir, 'none')]); assert.deepEqual([r.failed, r.err], [true, 'no service\n']);
 });
 test('the encrypted address opens next to the plain one, and only while you want it', async () => {
   const text = execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', '-', '-subj', '/CN=localhost', '-days', '2'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });

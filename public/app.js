@@ -10,7 +10,7 @@ const isEnd = (k) => k.startsWith('end-');
 const mark = (a) => `${a.group === 'idle' ? 'done' : a.group}|${a.since}|${a.menu?.sig || ''}`;
 
 // The address brings the key once, after the "#", which a browser never sends. Then this browser keeps it for this page only.
-const HOME = ['127.0.0.1', 'localhost'].includes(location.hostname), FAR = /^100\./.test(location.hostname), hash = new URLSearchParams(location.hash.slice(1)), given = hash.get('k')?.match(/^\w+\.[0-9a-f]+$/)?.[0], who = given || localStorage.getItem('toktok-key') || '';
+const HOME = ['127.0.0.1', 'localhost'].includes(location.hostname), FAR = /^100\./.test(location.hostname) || location.protocol === 'https:', hash = new URLSearchParams(location.hash.slice(1)), given = hash.get('k')?.match(/^\w+\.[0-9a-f]+$/)?.[0], who = given || localStorage.getItem('toktok-key') || '';
 const PHONE = !HOME && matchMedia('(pointer: coarse)').matches, ICON = Boolean(navigator.standalone) || matchMedia('(display-mode: standalone)').matches, APPLE = /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 if (given) localStorage.setItem('toktok-key', given);
 S.want = hash.get('a');                                      // a tap on a notification opens the page with the name of an agent
@@ -497,6 +497,9 @@ function onData(snap) {
   if (S.push?.on && S.badge !== waits.size) { S.badge = waits.size; navigator.setAppBadge?.(waits.size).catch(() => {}); }
   const err = (snap.errors || []).join(); if (err !== S.err) { S.err = err; if (err && S.agents.length) toast(snap.errors[0]); }
 }
+// Another part of TokTok sets the number on the icon while this page sleeps. And the computer must know that this phone still has a line.
+addEventListener('visibilitychange', () => { S.badge = null; });
+if (PHONE) setInterval(() => { if (!document.hidden && S.build && !S.gone) api('here', {}).catch(() => {}); }, 25000);
 async function connect() {
   for (;;) {
     // In the pocket, a phone needs no live data. Then your computer also knows that it must send a message.
@@ -539,14 +542,16 @@ if (canPush) {
   navigator.serviceWorker.addEventListener('message', (e) => { S.want = e.data.open; if (S.byKey.has(S.want)) { S.want = null; jump(e.data.open); } });
 }
 function clearNotes() { if (canPush) navigator.serviceWorker.getRegistration().then((r) => r?.getNotifications()).then((l) => l?.forEach((n) => n.close()), () => {}); }
-async function subscription(key) {
+// fresh: the message server refused the old address of this phone, so the browser must make a new one.
+async function subscription(key, fresh = false) {
   const { pushManager } = await navigator.serviceWorker.ready, raw = Uint8Array.from(atob(key.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0)), old = await pushManager.getSubscription();
-  if (old && String(new Uint8Array(old.options.applicationServerKey)) === String(raw)) return old;
+  if (old && !fresh && String(new Uint8Array(old.options.applicationServerKey)) === String(raw)) return old;
   await old?.unsubscribe(); return pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw });      // no message without a visible notification
 }
+const testPush = () => api('push', { test: true }).catch(async (e) => { S.push = await api('push').catch(() => S.push); throw e; });
 async function pushOn() {
   if (await Notification.requestPermission() !== 'granted') throw new Error('Your phone blocks notifications. Change this in the settings of the phone.');
-  S.push = await api('push', { sub: await subscription((await api('push')).key) }); await api('push', { test: true }); toast('You get a test message now');
+  S.push = await api('push', { sub: await subscription((await api('push')).key, true) }); await testPush(); toast('You get a test message now');
 }
 // A browser can change its address for messages, so TokTok looks at each start.
 async function startPush() {
@@ -567,7 +572,7 @@ function pushRows(row, toggle) {
   if (!S.push?.on) return [row('Notifications', 'A message when an agent needs you, also when this phone is locked', el('button.do', { onclick: change(pushOn) }, 'Turn on'))];
   const set = (b) => api('push', b).then((r) => (S.push = r));
   return [row('Notifications', 'You get a message when an agent waits for more than 10 seconds and TokTok is not open here', el('button.do', { onclick: change(() => set({ off: true })) }, 'Turn off')), toggle(S.push.done, 'Also when an agent finishes', '', (done) => attempt(set({ done }))),
-    row('Test', '', el('button.do', { onclick: change(() => api('push', { test: true })) }, 'Send'))];
+    row('Test', '', el('button.do', { onclick: change(testPush) }, 'Send'))];
 }
 
 /* ---------- your phone ---------- */
@@ -598,7 +603,7 @@ async function openPhone() {
     const status = el('p.status', {}, el('i'), 'Waits for your phone'), n = r.qr.length, w = 210;
     box.replaceChildren(...[el('div.qr', {}, svg(w, w, [['path', { fill: '#000', 'shape-rendering': 'crispEdges', d: r.qr.flatMap((l, y) => [...l].map((b, x) => (b === '1' ? `M${(x * w) / n} ${(y * w) / n}h${w / n}v${w / n}h-${w / n}z` : ''))).join('') }]])),
       el('ol', {}, el('li', {}, r.mode === 'wifi' ? 'Connect your phone to the same Wi-Fi.' : 'Open the Tailscale app on your phone, and turn it on.'), el('li', {}, 'Point its camera at this code.'), el('li', {}, 'Tap the link.'), safe && el('li', {}, 'On an iPhone, tap Share, then "Add to Home Screen", and open TokTok from there.'), safe && el('li', {}, 'Turn on notifications.')), status,
-      small('The code is for one phone, and works for 10 minutes. It can type into your terminals, so do not share it.', r.firewall ? ' The firewall of this Mac is on. If macOS asks about "node", allow it.' : ''), people(r), safe && r.devices.some((d) => !d.push) && small('A phone that you added before works as before. To get notifications on it, scan this code with it, and remove the old one.'), r.mode === 'tailscale' && el('button.main.second', { onclick: () => (safe ? load({ secure: false, invite: true }) : explain(r)) }, safe ? 'Turn off notifications on phones' : 'Get notifications on your phone'), r.mode === 'wifi' && r.tailscale && el('button.main.second', { onclick: () => load({ mode: 'tailscale', invite: true }) }, 'Change to any place, with Tailscale'), el('button.main.second', { onclick: () => load({ mode: 'off' }) }, 'Turn off phone access')].filter(Boolean));
+      small('The code is for one phone, and works for 10 minutes. It can type into your terminals, so do not share it.', r.firewall ? ' The firewall of this Mac is on. If macOS asks about "node", allow it.' : ''), people(r), safe && r.devices.some((d) => !d.push) && small('A phone that you added before works as before. To get notifications on it, scan this code with it, and remove the old one.'), r.mode === 'tailscale' && el('button.main.second', { onclick: () => (safe ? load({ secure: false, invite: true }) : explain(r)) }, safe ? 'Turn off notifications on phones' : 'Get notifications on your phone'), safe && small('This also closes the encrypted address. Phones that use it must scan a new code then.'), r.mode === 'wifi' && r.tailscale && el('button.main.second', { onclick: () => load({ mode: 'tailscale', invite: true }) }, 'Change to any place, with Tailscale'), el('button.main.second', { onclick: () => load({ mode: 'off' }) }, 'Turn off phone access')].filter(Boolean));
     for (let i = 0; here() && status.isConnected; i++) {
       await new Promise((ok) => setTimeout(ok, 1500)); if (!here() || !status.isConnected) return;
       const p = await api('phone').catch(() => null), d = p?.devices.find((x) => x.id === r.invite);

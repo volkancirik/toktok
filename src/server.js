@@ -46,6 +46,7 @@ export function createServer({ collector, auth, getConfig, setConfig, port, phon
     'POST /api/snooze': (b) => collector.snooze(b.key, b.off ? 0 : getConfig().snoozeMinutes),
     'POST /api/focus': (b) => collector.focus(b.key),
     'GET /api/push': (b, q, own, id) => ({ secure: phone?.secure ?? 'off', ...push?.now(id) }),
+    'POST /api/here': () => {},
     'POST /api/push': (b, q, own, id) => (b.test ? push.test(id) : push.set(id, b)),
     'POST /api/start': (b) => collector.start({ kind: b.kind, cwd: folder(b.cwd), prompt: b.prompt && String(b.prompt).slice(0, 8000), resume: b.resume && String(b.resume).match(/^[\w-]{8,80}$/)?.[0] }),
   };
@@ -66,7 +67,7 @@ export function createServer({ collector, auth, getConfig, setConfig, port, phon
   const phoneNow = async () => {
     const [ts, wall, up, name] = await Promise.all([phone.find.tailscale(), firewall(), awake?.check(), phone.find.tailName?.()]);
     const tail = ts ? await phone.find.tailPhone() : null;
-    return { mode: getConfig().phone, state: phone.state, tailscale: Boolean(ts), tailPhone: tail, tailHelp: ts ? tailHelp(tail) : '', secure: phone.secure, secureHelp: phone.lockError, secureName: name ?? null, awake: up, firewall: wall, devices: auth.devices.map(({ id, name, added, last, push: p }) => ({ id, name, added, last, push: Boolean(p) })) };
+    return { mode: getConfig().phone, state: phone.state, tailscale: Boolean(ts), tailPhone: tail, tailHelp: ts ? tailHelp(tail) : '', secure: phone.secure, secureHelp: phone.lockError, secureName: name ?? null, awake: up, firewall: wall, devices: auth.devices.map(({ id, name, added, last, push: p }) => ({ id, name, added, last, push: Boolean(p && push?.on()) })) };
   };
 
   function folder(cwd) {
@@ -75,6 +76,8 @@ export function createServer({ collector, auth, getConfig, setConfig, port, phon
     return p;
   }
 
+  // A phone that loses its network cannot say so. So its page says "here" again and again, and TokTok does not trust an old line.
+  const last = new Map();
   async function handle(req, res) {
     const send = (code, body, extra = {}) => { res.writeHead(code, { ...HEADERS, 'Content-Type': 'application/json', ...extra }); res.end(typeof body === 'string' ? body : JSON.stringify(body)); };
     const ip = req.socket.remoteAddress, home = isLocal(ip) && hosts.includes(req.headers.host);
@@ -88,6 +91,7 @@ export function createServer({ collector, auth, getConfig, setConfig, port, phon
 
     const parts = []; let size = 0; for await (const c of req) { parts.push(c); if ((size += c.length) > 200000) return send(413, { error: 'Too large.' }); }
     const text = Buffer.concat(parts).toString('utf8'), who = auth.check(req.headers['x-toktok'], req.method, req.url, text, req.headers['user-agent']);
+    if (!who.error) last.set(who.id, Date.now());
     if (who.error) return send(who.error === 'session' ? 401 : 403, { error: who.error === 'session' ? 'Say hello again.' : 'This key does not work any more.', code: who.error });
     const mine = home && who.id === 'mac';
 
@@ -125,5 +129,5 @@ export function createServer({ collector, auth, getConfig, setConfig, port, phon
 
   // Lines stay open for a while, because a new one costs a phone in a weak Wi-Fi some time.
   const make = (cert) => (cert ? https : http).createServer({ keepAliveTimeout: 75000, ...cert }, (req, res) => handle(req, res).catch((e) => { if (!res.headersSent) { res.writeHead(500, HEADERS); } res.end(); console.error(e.message); }));
-  return { make, open: (id) => (id ? [...clients.values()].includes(id) : clients.size > 0) };
+  return { make, open: (id) => (id ? [...clients.values()].includes(id) && Date.now() - (last.get(id) ?? 0) < 75000 : clients.size > 0) };
 }

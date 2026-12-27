@@ -50,28 +50,31 @@ export async function post({ endpoint, keys }, vapid, message) {
 const mark = (a) => `${a.group}|${a.since}|${a.menu?.sig || ''}`, cut = (t, n) => { const l = [...String(t).replace(/\s+/g, ' ')]; return l.length > n ? `${l.slice(0, n - 1).join('')}…` : l.join(''); };
 
 export class Push {
-  // open(id): does this phone show TokTok now? wait: time for you to answer at the computer first.
-  constructor({ auth, keys, open = () => false, send = post, wait = 10000, again = [5000, 30000] }) { Object.assign(this, { auth, keys, open, send, wait, again, waits: new Map(), agents: [], was: null }); }
+  // on(): do you want messages on phones at all? open(id): does this phone show TokTok now? wait: time for you to answer at the computer first.
+  constructor({ auth, keys, on = () => true, open = () => false, send = post, wait = 10000, again = [5000, 30000] }) { Object.assign(this, { auth, keys, on, open, send, wait, again, waits: new Map(), agents: [], was: null }); }
 
-  get wanted() { return this.auth.devices.some((d) => d.push); }
+  get wanted() { return this.on() && this.auth.devices.some((d) => d.push); }
   #device(id) { const d = this.auth.devices.find((x) => x.id === id); if (!d) throw new Refused('Open TokTok on your phone to do this.', 'push'); return d; }
   now(id) { const p = this.auth.devices.find((d) => d.id === id)?.push; return { key: this.keys().open, on: Boolean(p), done: Boolean(p?.done), endpoint: p?.endpoint ?? '' }; }
 
   set(id, { sub, done, off }) {
     const d = this.#device(id);
     if (off) delete d.push; else { if (!sub && !d.push) throw new Refused('Notifications are off on this phone.', 'push'); d.push = { ...(sub ? address(sub) : d.push), done: Boolean(done ?? d.push?.done) }; }
+    // A phone that scanned a second code is there two times, but it must get each message one time.
+    if (d.push) for (const x of this.auth.devices) if (x !== d && x.push?.endpoint === d.push.endpoint) delete x.push;
     this.auth.save(); return this.now(id);
   }
 
   async test(id) {
+    if (!this.on()) throw new Refused('Notifications on phones are off on your computer.', 'push');
     const d = this.#device(id); if (!d.push) throw new Refused('Notifications are off on this phone.', 'push');
     const status = await this.#deliver(d, { title: 'TokTok can reach you now', body: 'A tap on a message opens the card of the agent.', key: '', count: this.#count() });
     if (status < 200 || status > 299) throw new Refused(!status ? 'Your computer does not reach the message server.' : d.push ? `The message server refused the message (${status}).` : 'Your phone stopped the notifications. Turn them on again.', 'push');
   }
 
   // Gets each new state of the agents. What waits already when TokTok starts gives no message.
-  look({ agents, loading }) {
-    if (loading) return;
+  look({ agents, errors = [], loading }) {
+    if (loading || (!this.was && !agents.length && errors.length)) return;                      // no terminal answered yet
     this.agents = agents; const was = this.was, finished = (a) => a.group === 'done' && (this.waits.get(a.key)?.mark === mark(a) || ![undefined, 'done'].includes(was?.get(a.key)));
     const now = new Map(agents.filter((a) => !a.snoozed && (needs(a) || finished(a))).map((a) => [a.key, a]));
     for (const [k, w] of this.waits) if (!now.has(k) || mark(now.get(k)) !== w.mark) { clearTimeout(w.timer); this.waits.delete(k); }
@@ -83,11 +86,12 @@ export class Push {
   #count() { return this.agents.filter((a) => needs(a) && !a.snoozed).length; }
   #later(w, key, ms, tries = this.again, only = null) { w.timer = setTimeout(() => this.#tell(w, key, tries, only).catch((e) => console.error(e.message)), ms); w.timer.unref(); }
   async #tell(w, key, tries, only) {
-    const a = this.agents.find((x) => x.key === key); if (!a) return;
-    const to = (only ?? this.auth.devices).filter((d) => d.push && (needs(a) || d.push.done) && !this.open(d.id));
+    const a = this.agents.find((x) => x.key === key); if (!a || !this.on()) return;
+    const all = (only ?? this.auth.devices).filter((d) => d.push && this.auth.devices.includes(d) && (needs(a) || d.push.done)), busy = all.filter((d) => this.open(d.id)), to = all.filter((d) => !busy.includes(d));
     const message = { title: cut(headline(a), 80), body: `${cut(a.folder, 40)}: ${cut(detail(a), 180)}`, key, count: this.#count() };
     const failed = (await Promise.all(to.map(async (d) => { const s = await this.#deliver(d, message); return (!s || s === 429 || s > 499) && d; }))).filter(Boolean);
-    if (failed.length && tries.length && this.waits.get(key) === w) this.#later(w, key, tries[0], tries.slice(1), failed);
+    // A phone that shows TokTok gets no message now. But it can lose its line, so TokTok looks at it again while the agent waits.
+    const again = failed.length && tries.length; if ((again || busy.length) && this.waits.get(key) === w) this.#later(w, key, again ? tries[0] : this.wait, again ? tries.slice(1) : tries, [...(again ? failed : []), ...busy]);
   }
   async #deliver(d, message) {
     const p = d.push, status = await this.send(p, this.keys(), message);
