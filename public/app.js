@@ -87,12 +87,14 @@ function activate() {
 // Called when a scroll comes to rest on a card.
 function settle() {
   const i = Math.round(feed.scrollTop / feed.clientHeight), key = feed.children[i]?.dataset.key;
-  if (!key || key === currentKey()) return;
+  if (key && key !== currentKey()) arrive(key);
+}
+function arrive(key) {
   const old = S.byKey.get(currentKey());
   if (old) S.visited.set(old.key, mark(old));
   const t = S.trail.indexOf(key);
   if (t >= 0) S.at = t;
-  else { S.trail = [...S.trail.filter((k) => k !== key), key]; S.at = S.trail.length - 1; }
+  else { S.trail = [...S.trail, key]; S.at = S.trail.length - 1; }
   if (isEnd(key)) S.ends++;
   render();
 }
@@ -103,14 +105,12 @@ function go(by) { settle(); const i = Math.round(feed.scrollTop / feed.clientHei
 function jump(key) {
   closePage(); closeSheet(); closeTerm(); $('banner').hidden = true;
   const a = S.byKey.get(key);
-  if (!a || key === currentKey()) return;
+  if (!a) return;
   if (S.tab === 'following' && !a.pinned) setTab('foryou');
   if (a.snoozed) attempt(api('snooze', { key, off: true }));
-  let i = [...feed.children].findIndex((c) => c.dataset.key === key);
-  const here = [...feed.children].findIndex((c) => c.dataset.key === currentKey());
-  if (i < 0) return;
-  if (i > here + 1) { feed.insertBefore(cards.get(key).root, feed.children[here + 1]); i = here + 1; }
-  feed.scrollTo({ top: i * feed.clientHeight, behavior: 'smooth' });
+  // The card is the current one before the feed moves. New data in the middle of a slow scroll would end at another card.
+  if (key !== currentKey()) arrive(key);
+  feed.scrollTo({ top: [...feed.children].indexOf(cards.get(key).root) * feed.clientHeight, behavior: 'instant' });
 }
 
 // Starts the feed from the top. It drops the old cards first, because the browser scrolls to keep an old card in view.
