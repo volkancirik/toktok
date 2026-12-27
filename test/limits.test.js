@@ -18,6 +18,7 @@ test('the moment when a limit ends, in the words of each agent', () => {
   assert.equal(when('Refreshes in 5d 14h 30m', 0), ((5 * 24 + 14) * 60 + 30) * 60000); assert.equal(when('try again in 2 hours and 5 minutes', 0), 125 * 60000);
   const tue = Date.UTC(2026, 11, 22, 12, 0); assert.equal(when("You've hit your weekly limit · resets Mon 12:00am (UTC)", tue), Date.UTC(2026, 11, 28), 'the next Monday'); assert.equal(when('resets Tue 3pm (UTC)', tue), Date.UTC(2026, 11, 22, 15)); assert.equal(when('resets Tuesday at 11am (UTC)', tue), Date.UTC(2026, 11, 29, 11), 'this day, but the time is over'); assert.equal(when('resets tomorrow at 1pm (UTC)', tue), Date.UTC(2026, 11, 23, 13));
   assert.equal(when('Your quota will reset after 20h10m5s', 0), ((20 * 60 + 10) * 60 + 5) * 1000);
+  for (const t of ['Your limit will reset at 2026-12-31 16:51:01', 'resets at 2026-12-31 16:51:01', 'resets 12/31 at 3pm', 'resets 31.12. 15:00', 'resets 3pm PT', 'resets 3pm (GMT+3)', 'resets 15:00 UTC+3']) assert.equal(when(t, base), null, t); assert.equal(when('resets 15:00 UTC', tue), Date.UTC(2026, 11, 22, 15));
   for (const t of ['resets every month at 3pm', 'You hit your weekly limit.', 'try again later', 'Up to 2x usage until Jan 3, 4pm PT', 'in 8 hours']) assert.equal(when(t, base), null, t);
 });
 test('which errors are a limit', () => {
@@ -43,12 +44,12 @@ test('Codex: the numbers of its log', () => {
 
 // An agent at a limit that ended some minutes ago (or ends later). The terminal is a fake one that shows what TokTok types.
 const hhmm = (t) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-async function agent(minutes, { config = {}, line = '', state = {}, error, below = () => '' } = {}) {
-  const now = Date.now(), end = now + minutes * 60000, typed = [], tab = { id: 't', tty: '/dev/ttys999', name: 'x', cols: 80, rows: 24, line }, draw = () => { tab.screen = `answer\n──────────────────────\n❯ ${tab.line}\n──────────────────────\n  ? for shortcuts${below(end)}`; };
-  const type = async (id, t) => { typed.push(t); if (t === '\r') tab.line = ''; else if (t === '\x7f') tab.line = tab.line.slice(0, -1); else if (t[0] !== '\x1b') tab.line += t; draw(); }, terminal = { label: 'fake', available: async () => true, list: async () => [{ ...tab, terminal }], write: type, paste: type }; tab.terminal = terminal; draw();
-  const cfg = clean(config), c = new Collector({ getConfig: () => cfg, state: { seen: {}, snoozed: {}, pins: [], hearts: {}, ...state }, save() {}, terminals: [terminal] }), proc = { pid: process.pid, kind: 'claude', tty: tab.tty, started: now }; c.processes = async () => new Map([[proc.tty, proc]]);
+async function agent(minutes, { config = {}, line = '', state = {}, error, below = () => '', behind = '', started = 0 } = {}) {
+  const now = Date.now(), end = now + minutes * 60000, typed = [], sent = [], tab = { id: 't', tty: '/dev/ttys999', name: 'x', cols: 80, rows: 24, line }, draw = () => { tab.screen = `answer\n──────────────────────\n❯ ${tab.line}\n──────────────────────\n  ? for shortcuts${below(end)}`; };
+  const type = async (id, t) => { typed.push(t); if (t === '\r') { if (tab.line) sent.push(tab.line); tab.line = ''; } else if (t === '\x7f') tab.line = tab.line.slice(0, -1); else if (t[0] !== '\x1b') tab.line += t + behind; draw(); }, terminal = { label: 'fake', available: async () => true, list: async () => [{ ...tab, terminal }], write: type, paste: type }; tab.terminal = terminal; draw();
+  const cfg = clean(config), c = new Collector({ getConfig: () => cfg, state: { seen: {}, snoozed: {}, pins: [], hearts: {}, ...state }, save() {}, terminals: [terminal] }), proc = { pid: process.pid, kind: 'claude', tty: tab.tty, started: started || Math.min(now, end) - 36e5 }; c.processes = async () => new Map([[proc.tty, proc]]);
   const log = { at: Math.min(now, end) - 36e5, error: error ?? `You've hit your session limit · resets ${hhmm(end)}` }; await c.poll(); const a = [...c.agents.values()][0]; a.log = { refresh: () => ({ id: 's1', steps: [{ kind: 'user', text: 'go', t: now - 36e5 }], busy: false, since: now, errorAt: log.at, error: log.error }) };
-  await c.poll(); const settle = async () => { await c.poll(); await new Promise((r) => setTimeout(r, 1500)); }; return { c, a, typed, log, tab, settle, key: a.key, view: () => c.publish().agents[0] };
+  await c.poll(); const settle = async () => { await c.poll(); await new Promise((r) => setTimeout(r, 1500)); }; return { c, a, typed, sent, log, tab, settle, key: a.key, view: () => c.publish().agents[0] };
 }
 test('at a limit, the card says until when. TokTok sends nothing by itself', async () => {
   const { typed, view, settle } = await agent(-5); await settle(); const v = view(); assert.deepEqual([v.state, v.limit.planned, typed], ['limit', false, []]); assert.ok(Math.abs(v.limit.until - (Date.now() - 5 * 60000)) < 120000);
@@ -68,6 +69,17 @@ test('the setting works for all agents, but not for one that you took out, that 
 test('a text in the input line stops the message, and the card says why', async () => {
   const x = await agent(-5, { config: { continueAfterLimit: true }, line: 'my half thought ' }); await x.settle(); assert.ok(!x.typed.includes('\r')); assert.match(x.view().limit.note, /already had the text/);
   const y = await agent(-5, { line: 'my half thought ' }); await assert.rejects(y.c.say(y.key, '/usage'), /So nothing is sent/); assert.equal(y.tab.line, 'my half thought ', 'TokTok takes its own short command back');
+});
+test('TokTok never sends a draft of yours: not one with an empty line, and not one behind its own text', async () => {
+  const config = { continueAfterLimit: true };
+  for (const x of [await agent(-5, { config, line: 'Do NOT delete the\n\nold table ' }), await agent(-5, { config, behind: 'my half thought' })]) { await x.settle(); assert.deepEqual(x.sent, []); assert.match(x.view().limit.note, /nothing is sent/); }
+  const y = await agent(-5, { line: 'Do NOT delete the\n\nold table ' }); await assert.rejects(y.c.say(y.key, 'Run the tests please'), { code: 'draft' }); assert.deepEqual(y.sent, []);
+});
+test('a message at the wrong moment waits, and its one try is not lost', async () => {
+  const config = { continueAfterLimit: true }, x = await agent(-5); x.a.saidAt = Date.now() - 1000; await assert.rejects(x.c.later(x.key, true, true), { code: 'late' }); assert.deepEqual(x.typed, []); x.a.saidAt = Date.now() - 11000; x.c.later(x.key, true); await x.settle(); assert.equal(x.sent.length, 1, 'later it goes out');
+  const old = await agent(-5, { config, started: Date.now() }); await old.settle(); assert.deepEqual([old.typed, old.view().limit.planned], [[], false], 'an old session that you open after its limit ended'); old.c.later(old.key, true); await old.settle(); assert.equal(old.sent.length, 1, 'but you can ask for it');
+  const own = await agent(30, { below: (end) => `\n  Continuing automatically at ${hhmm(end)} · esc to cancel` }); await assert.rejects(own.c.checkLimits('claude'), { code: 'agent' }); assert.deepEqual(own.typed, []);
+  const word = await agent(30, { below: () => '\n⏺ Continuing automatically with the next file.' }); word.log.error = null; await word.c.poll(); assert.notEqual(word.view().state, 'limit', 'the same words in an answer');
 });
 test('your choice is for one limit only, and the time of the error counts, not the time when you open the session again', async () => {
   const x = await agent(-5); x.c.later(x.key, true); await x.settle(); assert.equal(x.typed.length, 2); x.log.error = null; await x.c.poll(); x.log.at = Date.now() - 36e5; x.log.error = `You've hit your session limit · resets ${hhmm(Date.now() + 40 * 60000)}`; await x.c.poll(); assert.equal(x.view().limit.planned, false);

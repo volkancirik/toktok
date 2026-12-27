@@ -114,7 +114,7 @@ You can also give one agent its own copy: turn on **Own copy of the folder**.
 
 **Check now** opens `/usage` in an agent that does nothing at that moment, reads the bars, and closes the window. TokTok never does this by itself.
 
-If an agent stops at a limit, its card says until when. Tap **Continue by itself then**, and TokTok sends one message to the agent one minute after the limit ends: `limitText`. This is for one limit. To do it for all agents and all limits, turn on `continueAfterLimit`.
+If an agent stops at a limit, its card says until when. Tap **Continue by itself then**, and TokTok sends one message to the agent one minute after the limit ends: `limitText`. This is for one limit. To do it for all agents and all limits, turn on `continueAfterLimit`. This does not count for an old session that you open after its limit ended.
 
 - Claude Code can wait and continue by itself, if the limit ends in less than 24 hours. Then its card says so, and TokTok sends nothing. If it opens a menu, answer the menu on the card.
 - Cursor CLI writes no limit into its log, so its card cannot say it.
@@ -127,7 +127,7 @@ If an agent stops at a limit, its card says until when. Tap **Continue by itself
 
 Each card shows the branch of its folder. Turn on **Settings > Pull requests and checks**, and the card also shows the pull request of this branch and its checks. TokTok asks GitHub with your own program `gh`, so install it and log in first: `gh auth login`. It asks one time each minute for each branch, or two times while checks run, and only while a page is open or a phone waits for notifications.
 
-If a check fails and the agent does nothing, its card comes back to the front. TokTok first waits for the checks that still run, but not longer than 15 minutes. A question of the agent, or an answer that you did not see yet, comes first:
+If a check fails and the agent does nothing, its card comes back to the front. TokTok first waits for the checks that still run, but not longer than 15 minutes. A question of the agent comes first, and so does a new answer that you did not see yet:
 
 - **Ask ... to repair it** opens a message with the names of the failed checks. You can change it first. It tells the agent not to push before you say so
 - **Not now** hides the failure until the next commit, or until another check fails
@@ -199,7 +199,7 @@ TokTok can type into your terminals, so it is strict.
 - It sends nothing if the input line of the agent already holds text that you did not send.
 - It does not read the screen of an agent in a hidden folder.
 - It does not show the choices "Run Everything" (Cursor) and "don't ask again for anything" (Grok), so no tap can allow everything. You can still pick them in the terminal.
-- It sends nothing to the internet, except [notifications on your phone](#on-your-phone) after you turn them on. It has no account, no tracking and no AI of its own. All text on the cards comes from the logs and the screens of your agents.
+- It sends nothing to the internet, except [notifications on your phone](#on-your-phone) and [questions to GitHub about your pull requests](#pull-requests-and-checks), after you turn them on. It has no account, no tracking and no AI of its own. All text on the cards comes from the logs and the screens of your agents.
 - It does not change the settings of your agents.
 
 **Phone access in your Wi-Fi is not encrypted.** Other people in the same Wi-Fi can read the text of your agents. A person who can change the traffic of that Wi-Fi could also take control. Use it only in a Wi-Fi that you trust, such as your home. TokTok remembers the network where you turned it on, and closes phone access in each other network. Tailscale encrypts the connection.
