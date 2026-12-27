@@ -76,7 +76,7 @@ export function createServer({ collector, auth, getConfig, setConfig, port, phon
     return p;
   }
 
-  let heavy = 0;                                                  // how many large bodies come in now
+  const heavy = new Map();                                        // how many large bodies come in now, for each address
   // A phone that loses its network cannot say so. So its page says "here" again and again, and TokTok does not trust an old line.
   const last = new Map();
   async function handle(req, res) {
@@ -91,9 +91,9 @@ export function createServer({ collector, auth, getConfig, setConfig, port, phon
     if (url.pathname === '/api/hello') return send(req.method === 'POST' ? 200 : 404, { session: auth.hello(), build });
 
     const most = url.pathname === '/api/say' ? 6e6 : 200000;       // a message can carry a picture
-    // The signature covers the body, so TokTok must read it first. A few large ones at a time, so that a stranger in your Wi-Fi cannot fill the memory.
-    const parts = []; let size = 0, big = false;
-    try { for await (const c of req) { parts.push(c); if ((size += c.length) > most) return send(413, { error: 'Too large.' }); if (size > 200000 && !big) { if (heavy >= 8) return send(503, { error: 'TokTok gets too many pictures now. Try again.' }); big = true; heavy++; } } } finally { if (big) heavy--; }
+    // The signature covers the body, so TokTok must read it first. A few large ones at a time for each device, so that a stranger in your Wi-Fi can neither fill the memory nor stop your pictures.
+    const parts = [], from = req.socket.remoteAddress; let size = 0, big = false;
+    try { for await (const c of req) { parts.push(c); if ((size += c.length) > most) return send(413, { error: 'Too large.' }); if (size > 200000 && !big) { const n = heavy.get(from) ?? 0; if (n >= 3 || heavy.size >= 20) return send(503, { error: 'TokTok gets too many pictures now. Try again.' }); big = true; heavy.set(from, n + 1); } } } finally { if (big) { const n = heavy.get(from) - 1; if (n) heavy.set(from, n); else heavy.delete(from); } }
     const text = Buffer.concat(parts).toString('utf8'), who = auth.check(req.headers['x-toktok'], req.method, req.url, text, req.headers['user-agent']);
     if (!who.error) last.set(who.id, Date.now());
     if (who.error) return send(who.error === 'session' ? 401 : 403, { error: who.error === 'session' ? 'Say hello again.' : 'This key does not work any more.', code: who.error });

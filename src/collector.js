@@ -245,7 +245,7 @@ export class Collector extends EventEmitter {
   // Each picture belongs to one message: the first one after it with the same words. TokTok notes the time of that message.
   #photos(a, steps) {
     const all = [a.id, a.key].flatMap((n) => this.state.photos?.[n] ?? []); if (!all.length) return;
-    const said = steps.filter((s) => s.kind === 'user'), used = new Set(said.map((s) => s.picFile)), flat = said.length > 1 && new Set(said.map((s) => s.t)).size === 1; // some logs have no time for each message
+    const said = steps.filter((s) => s.kind === 'user'), used = new Set(said.map((s) => s.picFile)), flat = a.kind === 'cursor' || (said.length > 1 && new Set(said.map((s) => s.t)).size === 1); // some logs have no time for each message
     for (const s of said) if (s.picFile === undefined) {
       const words = (x) => tight(s.text.replaceAll(x.file, '').replace(ATTACHED, '')), same = (x) => { const w = words(x), t = tight(x.text); return w === t || (w.length > 1000 && t.startsWith(w.replace(/…$/, ''))); };
       const p = all.find((x) => !used.has(x.file) && (x.at && !flat ? x.at === s.t : s.t >= x.t - 1000) && same(x)); s.picFile = p?.file ?? null;
