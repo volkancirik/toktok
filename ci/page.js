@@ -84,7 +84,13 @@ async function notifications() {
   const mac = new Link(`mac.${token()}`, `http://127.0.0.1:${port}`); await mac.json('phone', { mode: 'tailscale', secure: true }); await until('the encrypted address', async () => (await mac.json('phone')).secure === 'on');
   const { url } = await mac.json('phone', { invite: true }), { origin } = new URL(url), name = 'notifications on a phone'; assert.match(url, /^https:/);
   // The browser would ask Google for an address, so this part of it is made up.
-  const first = `{ const key = new Uint8Array(65); let sub = null; Object.assign(PushManager.prototype, { getSubscription: async () => sub, subscribe: async (o) => (sub = { endpoint: 'https://fcm.googleapis.com/fcm/send/test', options: o, unsubscribe: async () => (sub = null), toJSON: () => ({ endpoint: sub.endpoint, keys: ${JSON.stringify({ p256dh: (await import('../src/push.js')).newKeys().open, auth: 'A'.repeat(22) })} }) }) }); }`;
+  const first = `{
+    let sub = null; const text = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+    Object.assign(PushManager.prototype, { getSubscription: async () => sub, subscribe: async (options) => {
+      const { publicKey } = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']), keys = { p256dh: text(await crypto.subtle.exportKey('raw', publicKey)), auth: text(new Uint8Array(16)) }, endpoint = 'https://fcm.googleapis.com/fcm/send/test';
+      return (sub = { endpoint, options, unsubscribe: async () => (sub = null), toJSON: () => ({ endpoint, keys }) });
+    } });
+  }`;
   const p = await visit(name, 'phone', url, { agent: ANDROID, first, permissions: ['notifications'] });
   await p.tap('the tip for the phone', button('OK')); await p.tap('Settings', button('Settings', "document.getElementById('nav')")); await p.tap('Turn on', button('Turn on', "document.getElementById('page')"));
   await until('the test message', () => sent.length === 1); assert.equal((await mac.json('phone')).devices[0].push, true);

@@ -84,6 +84,6 @@ test('the encrypted address opens next to the plain one, and only while you want
   await phone.set('tailscale'); assert.equal(phone.secure, 'off'); assert.match(phone.address(), /^http:\/\/127/);
   await phone.setSecure(true); await until('failed'); assert.equal(phone.lockError, 'not yet'); assert.equal(phone.state, 'on', 'the plain address works as before');
   works = true; await phone.setSecure(true); await until('on'); const [, host] = phone.hosts(), port = +host.split(':')[1]; assert.match(host, /^my-mac\.example\.ts\.net:\d+$/); assert.equal(phone.nice(), `https://${host}`); assert.equal(phone.address(), `https://${host}`);
-  assert.equal(await new Promise((ok, no) => https.get({ host: '127.0.0.1', port, rejectUnauthorized: false, agent: false }, (r) => r.on('data', (d) => ok(String(d)))).on('error', no)), 'safe');
+  assert.equal(await new Promise((ok, no) => https.get({ host: '127.0.0.1', servername: 'localhost', port, ca: certParts(text).cert, agent: false }, (r) => r.on('data', (d) => ok(String(d)))).on('error', no)), 'safe');
   await phone.setSecure(false); assert.equal(phone.secure, 'off'); assert.equal(phone.hosts().length, 1); assert.match(phone.nice(), /^http:/); await phone.set('off');
 });
