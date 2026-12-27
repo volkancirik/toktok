@@ -1,5 +1,5 @@
-// Codex: the process keeps its log open, so the open files of the process name the right one.
-import { closeSync, existsSync, openSync, readSync } from 'node:fs';
+// Codex: the process, or the service of Codex, keeps its log open. So the open files name the right one.
+import { closeSync, existsSync, openSync, readSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Tail } from './tail.js';
@@ -12,13 +12,32 @@ const DB = path.join(HOME, 'state_5.sqlite');
 const text = (c) => (Array.isArray(c) ? c.map((p) => p.text || '').join('\n') : String(c ?? ''));
 
 // Codex has helpers, for example one that reviews commands. The same process holds their logs open too, and the first line names the parent.
-const helpers = new Map();
-export function isHelper(file) {
-  if (helpers.has(file)) return helpers.get(file);
+const heads = new Map();
+function start(file) {
+  if (heads.has(file)) return heads.get(file);
   const b = Buffer.alloc(4096); let n = 0;
-  try { const fd = openSync(file, 'r'); try { n = readSync(fd, b, 0, b.length, 0); } finally { closeSync(fd); } } catch { return false; }
-  if (!n) return false;
-  const yes = /"parent_thread_id":"|"source":\{"subagent"/.test(b.toString('utf8', 0, n)); helpers.set(file, yes); return yes;
+  try { const fd = openSync(file, 'r'); try { n = readSync(fd, b, 0, b.length, 0); } finally { closeSync(fd); } } catch { return ''; }
+  const text = b.toString('utf8', 0, n); if (n) heads.set(file, text); return text;
+}
+export const isHelper = (file) => /"parent_thread_id":"|"source":\{"subagent"/.test(start(file));
+function head(file) {
+  const t = start(file), dir = t.match(/"cwd":("(?:[^"\\]|\\.)*")/)?.[1], times = [...t.matchAll(/"timestamp":"([^"]+)"/g)].map((m) => Date.parse(m[1]));
+  return { cwd: dir ? JSON.parse(dir) : null, t: Math.min(...times), changed: statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0 };
+}
+
+// A new Codex keeps its logs in a service that all its windows share. So the window itself holds no log open, and TokTok finds the
+// right one by its folder and by its time. procs: [{ pid, cwd, started, resume }]. Returns a Map from pid to file.
+export function sharedLogs(procs, files) {
+  const logs = files.filter((f) => CodexLog.openFile.test(f) && !isHelper(f)).map((file) => ({ file, ...head(file) })), out = new Map();
+  const take = (p, log) => { if (log) { out.set(p.pid, log.file); logs.splice(logs.indexOf(log), 1); } };
+  for (const p of procs) if (p.resume) take(p, logs.find((l) => l.file.endsWith(`${p.resume}.jsonl`)));
+  // The newest window chooses first. Its log starts just after it. One window alone can also have a newer log, from /new.
+  for (const p of procs.toSorted((a, b) => b.started - a.started)) {
+    if (out.has(p.pid)) continue;
+    const here = logs.filter((l) => l.cwd === p.cwd), after = here.filter((l) => l.t >= p.started - 5000).sort((a, b) => a.t - b.t);
+    take(p, procs.filter((x) => x.cwd === p.cwd).length > 1 ? after[0] : after.at(-1) ?? here.sort((a, b) => b.changed - a.changed)[0]);
+  }
+  return out;
 }
 
 export default class CodexLog {

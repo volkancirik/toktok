@@ -12,6 +12,7 @@ import { KEY, looksBusy, parseMenu } from './screen.js';
 import { photoOf, savePhoto } from './photos.js';
 import { change, changes } from './changes.js';
 import { isLimit, readLimits, until } from './limits.js';
+import { sharedLogs } from './logs/codex.js';
 import { commandsOf } from './commands.js';
 import { PANEL_KEYS, parsePanel, printed } from './panel.js';
 import { classify, endsWithQuestion, facts, isSnoozed, rank, why } from './feed.js';
@@ -32,16 +33,17 @@ export class Collector extends EventEmitter {
   }
 
   async processes() {
-    const out = await sh('/bin/ps', ['-axo', 'pid=,ppid=,tty=,stat=,lstart=,command=']), rows = [];
+    const out = await sh('/bin/ps', ['-axo', 'pid=,ppid=,tty=,stat=,lstart=,command=']), rows = [], services = [];
     for (const l of out.split('\n')) {
       const m = l.match(/^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4}|\w{3}\s+\d+\s+\w{3}\s+[\d:]+\s+\d{4})\s+(.*)$/);
+      if (m && /\bcodex\b.* app-server /.test(m[6]) && m[3].startsWith('?')) services.push(+m[1]);
       if (!m || m[3].startsWith('?')) continue;
       const kind = kindOf(m[6]);
-      if (kind) rows.push({ pid: +m[1], ppid: +m[2], tty: m[3].startsWith('/dev/') ? m[3] : `/dev/${m[3]}`, started: Date.parse(m[5]), front: m[4].includes('+') && !m[4].startsWith('T'), kind });
+      if (kind) rows.push({ pid: +m[1], ppid: +m[2], tty: m[3].startsWith('/dev/') ? m[3] : `/dev/${m[3]}`, started: Date.parse(m[5]), front: m[4].includes('+') && !m[4].startsWith('T'), kind, resume: m[6].match(/ resume ([\da-f-]{36})\b/)?.[1] });
     }
     const pids = new Set(rows.map((r) => r.pid)), byTty = new Map();
     for (const r of rows) if (!pids.has(r.ppid) && !byTty.has(r.tty)) byTty.set(r.tty, r);
-    return byTty;
+    this.services = services; return byTty;
   }
 
   #shown(dir) { const { onlyFolders, hideFolders } = this.getConfig(); return Boolean(dir) && (!onlyFolders.length || inside(dir, onlyFolders)) && !inside(dir, hideFolders); }
@@ -62,7 +64,14 @@ export class Collector extends EventEmitter {
     if (!this.terminals) { this.terminals = []; for (const t of this.all) if (await t.available()) this.terminals.push(t); }
     const now = Date.now(), cfg = this.getConfig(), byTty = await this.processes();
     const need = [...byTty.values()].filter((r) => { const k = this.procs.get(r.pid); return !k || (!k.files.length && ['codex', 'cursor', 'antigravity'].includes(r.kind) && now - k.at > 2500) || now - k.at > 20000; }).map((r) => r.pid);
-    for (const [pid, f] of await this.#files(need)) this.procs.set(pid, { ...f, at: now });
+    const codex = [...byTty.values()].filter((r) => r.kind === 'codex'), ask = codex.some((r) => need.includes(r.pid)) ? this.services : [], files = await this.#files([...need, ...ask]);
+    for (const pid of need) if (files.has(pid)) this.procs.set(pid, { ...files.get(pid), at: now });
+    // The service of Codex can hold the logs of all its windows.
+    const shared = ask.flatMap((pid) => files.get(pid)?.files ?? []);
+    if (shared.length) {
+      const lost = codex.map((r) => ({ ...r, k: this.procs.get(r.pid) })).filter(({ k }) => k && (!k.files.length || k.shared)).map(({ k, ...r }) => ({ ...r, cwd: k.cwd }));
+      for (const [pid, file] of sharedLogs(lost, shared)) Object.assign(this.procs.get(pid), { files: [file], shared: true });
+    }
     // TokTok never reads the screen of an agent that you hide.
     const ttys = [...byTty].filter(([, r]) => this.#shown(this.procs.get(r.pid)?.cwd)).map(([tty]) => tty);
     const lists = await Promise.all(this.terminals.map((t) => t.list(ttys).then((l) => { this.errors[t.name] = null; return l.map((s) => ({ ...s, terminal: t })); }, (e) => { this.errors[t.name] = e.message; return null; })));
