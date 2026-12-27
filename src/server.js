@@ -93,8 +93,14 @@ export function createServer({ collector, auth, getConfig, setConfig, port, phon
 
     const most = url.pathname === '/api/say' ? 6e6 : 200000;       // a message can carry a picture
     // The signature covers the body, so TokTok must read it first. A few large ones at a time for each device, so that a stranger in your Wi-Fi can neither fill the memory nor stop your pictures.
-    const parts = [], from = req.socket.remoteAddress; let size = 0, big = false;
-    try { for await (const c of req) { parts.push(c); if ((size += c.length) > most) return send(413, { error: 'Too large.' }); if (size > 200000 && !big) { const n = heavy.get(from) ?? 0; if (n >= 3 || heavy.size >= 20) return send(503, { error: 'TokTok gets too many pictures now. Try again.' }); big = true; heavy.set(from, n + 1); } } } finally { if (big) { const n = heavy.get(from) - 1; if (n) heavy.set(from, n); else heavy.delete(from); } }
+    const parts = [], from = req.socket.remoteAddress; let size = 0, big = false, no = null;
+    // A refusal waits for the end of the body, without keeping it. An answer in the middle can break the line, and then the phone cannot show why.
+    try { for await (const c of req) {
+      if ((size += c.length) > 2e7) return req.destroy(); if (no) continue; parts.push(c);
+      if (size > most) no = [413, 'Too large.']; else if (size > 200000 && !big) { const n = heavy.get(from) ?? 0; if (n >= 3 || heavy.size >= 20) no = [503, 'TokTok gets too many pictures now. Try again.']; else { big = true; heavy.set(from, n + 1); } }
+      if (no) parts.length = 0;
+    } } finally { if (big) { const n = heavy.get(from) - 1; if (n) heavy.set(from, n); else heavy.delete(from); } }
+    if (no) return send(no[0], { error: no[1] });
     const text = Buffer.concat(parts).toString('utf8'), who = auth.check(req.headers['x-toktok'], req.method, req.url, text, req.headers['user-agent']);
     if (!who.error) last.set(who.id, Date.now());
     if (who.error) return send(who.error === 'session' ? 401 : 403, { error: who.error === 'session' ? 'Say hello again.' : 'This key does not work any more.', code: who.error });
