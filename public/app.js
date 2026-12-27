@@ -403,7 +403,7 @@ async function openChanges(a) {
   }
   await load();
 }
-const CHECK = { fail: ['✕', 'Failed'], run: ['…', 'Runs'], pass: ['✓', 'Passed'], rest: ['–', 'Did not run'] };
+const CHECK = { fail: ['✕', 'Failed'], run: ['…', 'Runs'], wait: ['…', 'Waits'], pass: ['✓', 'Passed'], rest: ['–', 'Did not run'] };
 function openPull(a) {
   const p = a.pull, link = (url, props, ...kids) => (url ? el('a', { href: url, target: '_blank', rel: 'noopener noreferrer', ...props }, ...kids) : el('div', props, ...kids));
   const facts = [{ draft: 'Draft', open: 'Open', merged: 'Merged', closed: 'Closed' }[p.state], p.review === 'approved' && 'approved', p.review === 'changes' && 'a reviewer asked for changes', p.conflict && 'has a conflict with the other branch'].filter(Boolean).join(', ');
@@ -411,8 +411,8 @@ function openPull(a) {
     el('div.form', {}, p.fail > 0 && el('button.main', { onclick: () => repair(a) }, `Ask ${a.label} to repair it`), p.url && link(p.url, { className: `main${p.fail > 0 ? ' second' : ''} link` }, 'Open at GitHub'), el('button.main.second', { onclick: () => openChanges(a) }, 'All changes')));
 }
 function repair(a) {
-  const names = a.pull.checks.filter((c) => c.is === 'fail').map((c) => `"${c.name}"`).join(', ');
-  handOff(a, `These checks failed in pull request #${a.pull.number}: ${names}. Read the log with "gh pr checks ${a.pull.number}" and "gh run view --log-failed". Find the cause and repair it in this branch. Do not turn off or weaken a check. Commit the repair, but do not push it before I say so.`, () => api('calm', { key: a.key }).catch(() => {}));
+  const bad = a.pull.checks.filter((c) => c.is === 'fail'), names = bad.map((c) => `"${c.name}"`).join(', '), runs = [...new Set(bad.map((c) => c.url?.match(/\/actions\/runs\/(\d+)/)?.[1]).filter(Boolean))].slice(0, 5);
+  handOff(a, `These checks failed in pull request #${a.pull.number}: ${names}. Read the log with "gh pr checks ${a.pull.number}" ${runs.map((r) => ` and "gh run view ${r} --log-failed"`).join('')}. Find the cause and repair it in this branch. Do not turn off or weaken a check. Commit the repair, but do not push it before I say so.`, () => api('calm', { key: a.key }).catch(() => {}));
 }
 function openReview(a, r) {
   const text = `Review the changes in ${r.top}${r.branch ? ` (branch ${r.branch})` : ''}. See them with "git diff ${r.from}", and look at the new files in "git status". Only read: do not change a file. List real problems, the worst first, each with its file and line. If you find none, say so.`;

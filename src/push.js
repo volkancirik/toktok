@@ -49,9 +49,12 @@ export async function post({ endpoint, keys }, vapid, message) {
 
 const mark = (a) => `${a.group}|${a.since}|${a.menu?.sig || ''}`, cut = (t, n) => { const l = [...String(t).replace(/\s+/g, ' ')]; return l.length > n ? `${l.slice(0, n - 1).join('')}…` : l.join(''); };
 
+// Failed checks stay failed while the agent goes on with its work. One message for them is enough.
+const failure = (a) => (a.state === 'checks' ? `${a.cwd}|${a.branch}|${a.since}` : null);
+
 export class Push {
   // on(): do you want messages on phones at all? open(id): does this phone show TokTok now? wait: time for you to answer at the computer first.
-  constructor({ auth, keys, on = () => true, open = () => false, send = post, wait = 10000, again = [5000, 30000] }) { Object.assign(this, { auth, keys, on, open, send, wait, again, waits: new Map(), agents: [], was: null }); }
+  constructor({ auth, keys, on = () => true, open = () => false, send = post, wait = 10000, again = [5000, 30000] }) { Object.assign(this, { auth, keys, on, open, send, wait, again, waits: new Map(), agents: [], was: null, told: new Set() }); }
 
   get wanted() { return this.on() && this.auth.devices.some((d) => d.push); }
   #device(id) { const d = this.auth.devices.find((x) => x.id === id); if (!d) throw new Refused('Open TokTok on your phone to do this.', 'push'); return d; }
@@ -78,7 +81,7 @@ export class Push {
     this.agents = agents; const was = this.was, finished = (a) => a.group === 'done' && (this.waits.get(a.key)?.mark === mark(a) || ![undefined, 'done'].includes(was?.get(a.key)));
     const now = new Map(agents.filter((a) => !a.snoozed && (needs(a) || finished(a))).map((a) => [a.key, a]));
     for (const [k, w] of this.waits) if (!now.has(k) || mark(now.get(k)) !== w.mark) { clearTimeout(w.timer); this.waits.delete(k); }
-    for (const [k, a] of now) if (!this.waits.has(k)) { const w = { mark: mark(a) }; this.waits.set(k, w); if (was) this.#later(w, k, this.wait); }
+    for (const [k, a] of now) if (!this.waits.has(k)) { const w = { mark: mark(a) }; this.waits.set(k, w); if (was && !this.told.has(failure(a))) this.#later(w, k, this.wait); }
     this.was = new Map(agents.map((a) => [a.key, a.group]));
   }
   stop() { for (const w of this.waits.values()) clearTimeout(w.timer); }
@@ -86,7 +89,7 @@ export class Push {
   #count() { return this.agents.filter((a) => needs(a) && !a.snoozed).length; }
   #later(w, key, ms, tries = this.again, only = null) { w.timer = setTimeout(() => this.#tell(w, key, tries, only).catch((e) => console.error(e.message)), ms); w.timer.unref(); }
   async #tell(w, key, tries, only) {
-    const a = this.agents.find((x) => x.key === key); if (!a || !this.on()) return;
+    const a = this.agents.find((x) => x.key === key); if (!a || !this.on()) return; if (failure(a)) this.told.add(failure(a));
     const all = (only ?? this.auth.devices).filter((d) => d.push && this.auth.devices.includes(d) && (needs(a) || d.push.done)), busy = all.filter((d) => this.open(d.id)), to = all.filter((d) => !busy.includes(d));
     const message = { title: cut(headline(a), 80), body: `${cut(a.folder, 40)}: ${cut(detail(a), 180)}`, key, count: this.#count() };
     const failed = (await Promise.all(to.map(async (d) => { const s = await this.#deliver(d, message); return (!s || s === 429 || s > 499) && d; }))).filter(Boolean);

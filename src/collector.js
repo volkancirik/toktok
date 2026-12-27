@@ -25,6 +25,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // A terminal that collects whole lines belongs to a shell command, not to an agent with a screen of its own.
 const cooked = async (tty) => /(^|\s)icanon\b/.test(await sh('stty', [process.platform === 'darwin' ? '-f' : '-F', tty, '-a'], 1000));
 const inside = (dir, list) => list.some((d) => { const x = d.replace(/^~(?=\/|$)/, process.env.HOME).replace(/\/+$/, ''); return dir === x || dir.startsWith(x + '/'); });
+const failing = (p) => p.checks.filter((c) => c.is === 'fail').map((c) => c.name).sort();
 export class Refused extends Error { constructor(message, code) { super(message); this.code = code; } }
 
 export class Collector extends EventEmitter {
@@ -104,12 +105,16 @@ export class Collector extends EventEmitter {
     this.errors.gh = cfg.pullRequests ? this.pulls.error : null;
   }
   // If more than one agent works in a branch, its failed checks belong to the one that worked last.
-  #failed(a) {
-    const p = a.pull; if (!p?.fail || !['open', 'draft'].includes(p.state) || p.run || this.state.calm?.[`${a.git.top} ${a.git.branch}`] === p.head) return null;
-    const last = (x) => x.changedAt ?? 0; return [...this.agents.values()].some((x) => x !== a && x.git?.top === a.git.top && x.git.branch === a.git.branch && (last(x) - last(a) || (x.key > a.key ? 1 : -1)) > 0) ? null : p.failedAt ?? Date.now();
+  #failed(a, now) {
+    const p = a.pull; if (!p?.fail || !['open', 'draft'].includes(p.state)) return null;
+    const id = `${a.git.top} ${a.git.branch}`, names = failing(p), calm = this.state.calm?.[id]; if (calm?.head === p.head && names.every((n) => calm.names.includes(n))) return null;
+    // The other checks can fail too, so TokTok waits for them. But a check can also wait for hours, for example for a machine.
+    const end = p.failedAt ?? now, mark = `${p.head} ${names}`, fails = (this.fails ??= new Map()), old = fails.get(id); if (p.run && now - end < 900000) return null;
+    if (old?.mark !== mark) fails.set(id, { mark, at: end });                              // the same failure keeps its time
+    const last = (x) => x.changedAt ?? 0; return [...this.agents.values()].some((x) => x !== a && x.git?.top === a.git.top && x.git.branch === a.git.branch && (last(x) - last(a) || (x.key > a.key ? 1 : -1)) > 0) ? null : fails.get(id).at;
   }
-  // "Not now" for the failed checks of this commit. The next commit counts again.
-  calm(key) { const a = this.get(key); if (a.pull) { this.state.calm = Object.fromEntries([...Object.entries(this.state.calm ?? {}), [`${a.git.top} ${a.git.branch}`, a.pull.head]].slice(-100)); this.save(); this.#show(a); } return { ok: true }; }
+  // "Not now" for the failed checks of this commit. The next commit counts again, and so does another check.
+  calm(key) { const a = this.get(key); if (a.pull) { this.state.calm = Object.fromEntries([...Object.entries(this.state.calm ?? {}), [`${a.git.top} ${a.git.branch}`, { head: a.pull.head, names: failing(a.pull) }]].slice(-100)); this.save(); this.#show(a); } return { ok: true }; }
 
   #read(a, tab, cfg, now) {
     let r = {};
@@ -137,7 +142,7 @@ export class Collector extends EventEmitter {
     a.since0 = a.menu && a.sigSeen === a.menu.sig ? a.menuSince : a.menu ? (a.menuSince = r.since && r.waiting ? r.since : a.changedAt) : seen === null ? r.since : a.changedAt;
     a.sigSeen = a.menu?.sig;
     a.seenAt = this.state.seen[this.#name(a)];
-    a.git = gitAt(a.proc.cwd); a.pull = this.pulls.get(a.git); a.failed = this.#failed(a);
+    a.git = gitAt(a.proc.cwd); a.pull = this.pulls.get(a.git); a.failed = this.#failed(a, now);
     Object.assign(a, { replies: [] }, classify({ ...a, since: a.since0 ?? a.changedAt }, cfg, now));
   }
 

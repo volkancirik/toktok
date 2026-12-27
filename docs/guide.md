@@ -111,10 +111,10 @@ If an agent stops at a limit, its card says until when. Tap **Continue by itself
 
 Each card shows the branch of its folder. Turn on **Settings > Pull requests and checks**, and the card also shows the pull request of this branch and its checks. TokTok asks GitHub with your own program `gh`, so install it and log in first: `gh auth login`. It asks one time each minute for each branch, or two times while checks run, and only while a page is open or a phone waits for notifications.
 
-If a check fails and the agent does nothing, its card comes back to the front:
+If a check fails and the agent does nothing, its card comes back to the front. TokTok first waits for the checks that still run, but not longer than 15 minutes. A question of the agent, or an answer that you did not see yet, comes first:
 
 - **Ask ... to repair it** opens a message with the names of the failed checks. You can change it first. It tells the agent not to push before you say so
-- **Not now** hides the failure until the next commit
+- **Not now** hides the failure until the next commit, or until another check fails
 
 TokTok never merges, never pushes and never writes to GitHub.
 

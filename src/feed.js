@@ -18,12 +18,12 @@ export function classify(a, cfg, now) {
     return { group: 'working', state: 'working', since };
   }
   if (a.error) return { group: 'trouble', state: a.limit ? 'limit' : 'error', since };
-  // Checks that failed at GitHub bring the card of a quiet agent back.
-  if (a.failed) return { group: 'trouble', state: 'checks', since: a.failed };
-  if (!lastSay) return { group: 'idle', state: 'idle', since };
   const seen = (a.seenAt ?? 0) >= since;
   const asks = cfg.questionsInText && last?.kind === 'say' && endsWithQuestion(last.text);
   if (asks) return { group: 'waiting', state: 'asks', since, replies: quickReplies(last.text) };
+  // Checks that failed at GitHub bring the card of a quiet agent back. But first you see its question, or an answer that is newer than the failure.
+  if (a.failed && (!lastSay || seen || a.failed > since)) return { group: 'trouble', state: 'checks', since: a.failed };
+  if (!lastSay) return { group: 'idle', state: 'idle', since };
   return seen ? { group: 'idle', state: 'idle', since } : { group: 'done', state: 'done', since };
 }
 
