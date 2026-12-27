@@ -40,11 +40,26 @@ test('a folder without git, and a new repository without a commit', async () => 
   const { dir, g, put } = repo(); put('a', '1\n'); put('b', '1\n'); g('add', 'a'); const r = await changes(dir); assert.deepEqual([short(r), r.commits], [[['a', 'new', 1, 0], ['b', 'new', 1, 0]], 0]);
 });
 test('it starts no program of the repository, writes nothing, and does not follow a link out of it', async () => {
-  const { dir, g, put, save } = repo(); put('a.txt', 'a\n'); put('.gitattributes', '*.txt diff=evil\n'); save('one'); const mark = path.join(dir, '.git', 'ran'), evil = path.join(dir, '.git', 'evil.sh');
-  writeFileSync(evil, `#!/bin/sh\necho ran >> '${mark}'\n`); chmodSync(evil, 0o755); for (const k of ['core.fsmonitor', 'diff.external', 'diff.evil.command', 'diff.evil.textconv', 'core.pager']) g('config', k, evil);
+  const { dir, g, put, save } = repo(); put('a.txt', 'a\n'); put('.gitattributes', '*.txt diff=evil filter=ev=il\n'); save('one'); const mark = path.join(dir, '.git', 'ran'), evil = path.join(dir, '.git', 'evil.sh');
+  writeFileSync(evil, `#!/bin/sh\necho ran >> '${mark}'\n`); chmodSync(evil, 0o755); for (const k of ['core.fsmonitor', 'diff.external', 'diff.evil.command', 'diff.evil.textconv', 'core.pager', 'filter.ev=il.clean', 'filter.ev=il.process']) g('config', k, evil); g('config', 'filter.ev=il.required', 'true'); put('new.txt', 'n\n');
   put('a.txt', 'b\n'); symlinkSync('/etc/hosts', path.join(dir, 'link')); const index = path.join(dir, '.git', 'index'), before = statSync(index).mtimeMs; rmSync(mark, { force: true });
-  assert.deepEqual(short(await changes(dir)), [['a.txt', 'changed', 1, 1], ['link', 'new', 1, 0]]); assert.equal((await change(dir, 'a.txt')).parts.length, 1); assert.deepEqual((await change(dir, 'link')).parts[0].lines, ['+/etc/hosts']);
+  assert.deepEqual(short(await changes(dir)), [['a.txt', 'changed', 1, 1], ['link', 'new', 1, 0], ['new.txt', 'new', 1, 0]]); for (const f of ['a.txt', 'new.txt']) assert.equal((await change(dir, f)).parts.length, 1); assert.deepEqual((await change(dir, 'link')).parts[0].lines, ['+/etc/hosts']);
   assert.equal(existsSync(mark), false); assert.equal(statSync(index).mtimeMs, before);
+  const other = mkdtempSync(path.join(os.tmpdir(), 'toktok-')); writeFileSync(path.join(other, 'null'), 'hidden\n'); symlinkSync(other, path.join(dir, 'l')); assert.deepEqual((await change(dir, 'l')).parts[0].lines, [`+${other}`], 'a link to a folder with a file that has the name "null"');
+});
+test('a clone that leaves the old files at the server: TokTok loads nothing', async () => {
+  const { dir, g, put, save } = repo(); put('a', '1\n'); save('one'); put('a', '2\n'); save('two'); g('config', 'uploadpack.allowFilter', 'true'); const part = mkdtempSync(path.join(os.tmpdir(), 'toktok-part-'));
+  execFileSync('git', ['clone', '-q', '--filter=blob:none', `file://${dir}`, part], { env: clean, stdio: 'ignore' }); const p = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=user@example.com', ...a], { cwd: part, env: clean, encoding: 'utf8' }).trim(), missing = () => p('rev-list', '--objects', '--all', '--missing=print').split('\n').filter((l) => l[0] === '?').length;
+  p('checkout', '-q', '-b', 'work'); p('update-ref', 'refs/remotes/origin/main', 'HEAD~1'); p('update-ref', 'refs/heads/main', 'HEAD~1'); const n = missing(); assert.ok(n > 0); assert.deepEqual(short(await changes(part)), [['a', 'changed', undefined, undefined]]); await assert.rejects(change(part, 'a'), { code: 'far' }); assert.equal(missing(), n);
+});
+test('odd states: a conflict, a file that git must forget, a name like an option, a folder that is gone', async () => {
+  const { dir, g, put, save } = repo(); put('a', '1\n'); put('b', '1\n'); save('one'); g('checkout', '-q', '-b', 'work'); put('a', '2\n'); save('two'); g('checkout', '-q', 'main'); put('a', '3\n'); save('three'); assert.throws(() => g('merge', 'work')); g('rm', '-q', '--cached', 'b'); put('-', 'x\n');
+  assert.deepEqual((await changes(dir)).files.map((f) => [f.file, f.how]), [['-', 'new'], ['a', 'conflict'], ['b', 'gone']]); assert.deepEqual((await change(dir, '-')).parts[0].lines, ['+x']);
+  rmSync(dir, { recursive: true }); await assert.rejects(changes(dir), { code: 'gone' });
+});
+test('where the work of a branch starts', async () => {
+  const { dir, g, put, save } = repo(); put('a', '1\n'); save('one'); g('branch', 'master'); put('a', '2\n'); save('two'); assert.equal((await changes(dir)).commits, 0, 'an old master says nothing about main');
+  g('checkout', '-q', '-b', 'develop'); put('a', '3\n'); save('three'); g('update-ref', 'refs/remotes/origin/develop', 'HEAD'); put('a', '4\n'); save('four'); const r = await changes(dir); assert.deepEqual([r.commits, r.main, r.pushed], [1, 'develop', true]); assert.match(r.from, /^[0-9a-f]{40}$/);
 });
 test('a very big change is cut, and lines that look like a head stay lines', () => {
   const r = readDiff(`diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -0,0 +1,3000 @@\n${'+@@ -1 +1 @@\n'.repeat(3000)}`); assert.deepEqual([r.parts.length, r.parts[0].lines.length, r.more], [1, 2500, 500]);

@@ -29,7 +29,7 @@ export default class ClaudeLog {
     if (this.tail) for (const r of this.tail.read()) this.#add(r);
     if (this.steps.length > 240) this.dropped = (this.dropped || 0) + this.steps.splice(0, this.steps.length - 240).length;
     return {
-      id: this.id, title: live.name || this.title, model: this.model, tokens: this.tokens, steps: this.steps, error: this.error,
+      id: this.id, title: live.name || this.title, model: this.model, tokens: this.tokens, steps: this.steps, error: this.error, errorAt: this.error ? this.errorAt : null,
       busy: live.status ? live.status === 'busy' : null, waiting: live.status === 'waiting' ? live.waitingFor || 'input needed' : null, since: live.statusUpdatedAt || null,
     };
   }
@@ -49,7 +49,7 @@ export default class ClaudeLog {
     if (r.type === 'assistant') {
       const u = r.message.usage;
       if (u && r.message.model !== '<synthetic>') { this.model = r.message.model; this.tokens = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0); }
-      this.error = r.isApiErrorMessage ? F.cut(blocks.map((b) => b.text || '').join(' '), 200) : null;
+      this.error = r.isApiErrorMessage ? F.cut(blocks.map((b) => b.text || '').join(' '), 200) : null; this.errorAt = t;
     }
     for (const b of blocks) {
       if (b.type === 'text' && b.text?.trim()) {

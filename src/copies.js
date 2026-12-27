@@ -1,7 +1,8 @@
 // Own copies: a git worktree with an own branch for each agent, so that agents with the same task do not mix their changes.
-import { existsSync, mkdirSync, realpathSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, realpathSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { git } from './changes.js';
+import { git, noFilters } from './changes.js';
 import { DIR } from './config.js';
 import { gitAt } from './pulls.js';
 
@@ -15,10 +16,13 @@ export function slug(text) {
   for (const x of w.slice(0, 5)) if ([...out, x].join('-').length <= 36) out.push(x);
   return out.join('-') || 'task';
 }
-// How many files have changes without a commit, new files included.
-export const open = async (dir) => (await git(dir, ['status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none'], [0], LONG)).split('\n').filter(Boolean).length;
+// What has no commit. open: changed and new files. extra: what git ignores, a whole folder counts as one. mark: another one if the list changes.
+export async function left(dir, ignored = true) {
+  const out = await git(dir, ['status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none', ...(ignored ? ['--ignored=matching'] : [])], [0], { timeout: LONG, more: await noFilters(dir) }), all = out.split('\n').filter(Boolean), extra = all.filter((l) => l.startsWith('!!')).length;
+  return { open: all.length - extra, extra, names: all.slice(0, 40).map((l) => l.slice(3)), mark: createHash('sha256').update(out).digest('hex').slice(0, 16) };
+}
 
-// state.copies: { [folder of the copy]: { from, branch, base, kind, task, title, at } }
+// state.copies: { [folder of the copy]: { from, git, branch, base, kind, task, title, at } }
 export class Copies {
   constructor({ state, save, dir = path.join(DIR, 'copies') }) { Object.assign(this, { state, save, dir }); }
   get all() { return (this.state.copies ??= {}); }
@@ -29,38 +33,65 @@ export class Copies {
   // What the page tells before a start.
   async about(cwd) {
     const g = gitAt(cwd); if (!g) return { git: false };
-    const [head, n] = await Promise.all([line(g.top, ['rev-parse', '--verify', '-q', 'HEAD']).catch(() => ''), open(g.top)]); return { git: true, top: g.top, branch: g.branch, commit: Boolean(head), open: n };
+    const [head, l] = await Promise.all([line(g.top, ['rev-parse', '--verify', '-q', 'HEAD']).catch(() => ''), left(g.top, false)]); return { git: true, top: g.top, branch: g.branch, commit: Boolean(head), open: l.open };
   }
 
+  // One job at a time, so that two quick taps cannot take the same name.
+  #one(job) { const run = (this.lock ?? Promise.resolve()).then(job); this.lock = run.catch(() => {}); return run; }
+  make(...a) { return this.#one(() => this.#make(...a)); }
+  remove(...a) { return this.#one(() => this.#remove(...a)); }
+
   // One copy for each agent. If one of them fails, the others of this task go away again.
-  async make(cwd, kinds, title, task) {
-    const g = gitAt(cwd); if (!g) throw fail('This folder has no git, so TokTok cannot make a copy of it.');
+  async #make(cwd, kinds, title, task) {
+    const real = realpathSync.native(cwd), g = gitAt(real); if (!g) throw fail('This folder has no git, so TokTok cannot make a copy of it.');
     const base = await line(g.top, ['rev-parse', '--verify', '-q', 'HEAD']).catch(() => ''); if (!base) throw fail('This repository has no commit yet, so there is nothing to copy.');
-    const from = this.at(g.top)?.from ?? g.top, home = path.join(this.dir, path.basename(from)), made = []; mkdirSync(home, { recursive: true, mode: 0o700 });
+    const store = path.resolve(g.top, await line(g.top, ['rev-parse', '--git-common-dir'])), from = this.at(g.top)?.from ?? g.top, home = path.join(this.dir, path.basename(from)), made = []; mkdirSync(home, { recursive: true, mode: 0o700 });
     const taken = new Set((await git(g.top, ['for-each-ref', '--format=%(refname:short)', 'refs/heads'])).split('\n'));
     try {
       for (const kind of kinds) {
         let name = `${slug(title)}-${kind}`; for (let i = 2; taken.has(`toktok/${name}`) || existsSync(path.join(home, name)); i++) name = `${slug(title)}-${kind}-${i}`;
-        const branch = `toktok/${name}`, dir = path.join(realpathSync(home), name); taken.add(branch);
-        await git(g.top, ['worktree', 'add', '-q', '--no-track', '-b', branch, dir, base], [0], LONG);
-        this.all[dir] = { from, branch, base, kind, task, title: title.length > 80 ? `${title.slice(0, 79).replace(/\s+\S*$/, '')}…` : title, at: Date.now() }; made.push(dir); this.save();
+        const branch = `toktok/${name}`, dir = path.join(realpathSync.native(home), name); taken.add(branch); made.push([dir, branch]);
+        // Some clones leave old files at the server. For a copy, git may load them.
+        await git(g.top, ['worktree', 'add', '-q', '--no-track', '-b', branch, dir, base], [0], { timeout: LONG, more: { GIT_NO_LAZY_FETCH: '0' } });
+        this.all[dir] = { from, git: store, branch, base, kind, task, title: title.length > 80 ? `${title.slice(0, 79).replace(/\s+\S*$/, '')}…` : title, at: Date.now() }; this.save();
       }
-    } catch (e) { for (const d of made) await this.remove(d).catch(() => {}); throw fail(`git could not make the copy: ${e.message}`); }
+    } catch (e) { for (const m of made) await this.#undo(g.top, base, ...m); throw fail(`git could not make the copy: ${e.message}`); }
     // An agent in a folder below the top starts in the same folder of its copy.
-    return made.map((d) => { const same = path.join(d, path.relative(g.top, cwd)); return existsSync(same) ? same : d; });
+    return made.map(([d]) => { const same = path.join(d, path.relative(g.top, real)); return existsSync(same) ? same : d; });
+  }
+  // Takes back a copy that no agent used yet.
+  async #undo(top, base, dir, branch) {
+    await git(top, ['worktree', 'remove', '--force', dir], [0], { timeout: LONG }).catch(() => {}); rmSync(dir, { recursive: true, force: true });
+    if (await line(top, ['rev-parse', '--verify', '-q', `refs/heads/${branch}`]).catch(() => '') === base) await git(top, ['branch', '-q', '-D', branch]).catch(() => {});
+    delete this.all[dir]; this.save();
   }
 
-  // lose: how many files without a commit you agreed to lose. If the number is different now, the answer is the new number, and nothing happens.
-  // Commits never get lost: the branch goes away only if it has none of its own.
-  async remove(dir, lose = 0) {
-    const c = this.all[dir]; if (!c) throw fail('TokTok did not make this copy.');
-    if (existsSync(dir)) {
-      if (gitAt(dir)?.top !== dir) throw fail('This folder is not a copy any more. Look at it yourself, please.');
-      const n = await open(dir); if (n !== lose) return { ok: false, lose: n };
-      await git(c.from, ['worktree', 'remove', ...(n ? ['--force'] : []), dir], [0], LONG);
-    } else await git(c.from, ['worktree', 'remove', dir]).catch(() => {}); // you deleted the folder by hand, so git must forget it too
-    delete this.all[dir]; this.save(); let kept = true;
-    try { if (await line(c.from, ['rev-parse', '--verify', '-q', `refs/heads/${c.branch}`]) === c.base) { await git(c.from, ['branch', '-q', '-D', c.branch]); kept = false; } } catch { kept = false; /* the branch is gone already, or another folder uses it */ }
-    return { ok: true, branch: kept ? c.branch : null };
+  // The branch where the work is now. An agent can make its own branch, or work without one. Then the commit has to do.
+  async tip(dir) { const branch = await line(dir, ['symbolic-ref', '-q', '--short', 'HEAD']).catch(() => ''); return branch ? { branch } : { branch: (await line(dir, ['rev-parse', 'HEAD'])).slice(0, 12), loose: true }; }
+
+  // yes: the mark of the files that you agreed to lose. If they are different now, the answer is the new list, and nothing happens.
+  // Commits never get lost: the branch of the copy goes away only if it has none of its own, and commits without a branch get one.
+  async #remove(dir, yes = '') {
+    const c = Object.hasOwn(this.all, dir) ? this.all[dir] : null; if (!c) throw fail('TokTok did not make this copy.');
+    const store = c.git && existsSync(c.git) ? c.git : c.from, dot = path.join(dir, '.git'), stay = [];
+    if (existsSync(dot)) {
+      if (!statSync(dot).isFile()) throw fail('This folder is not a copy any more. Look at it yourself, please.');
+      if (!existsSync(store)) throw fail(`The repository of this copy is gone, so TokTok cannot check the copy. Its files are in ${dir}.`);
+      const inner = (await git(dir, ['worktree', 'list', '--porcelain'])).split('\n').filter((l) => l.startsWith('worktree ')).map((l) => l.slice(9)).find((p) => p !== dir && inside(p, dir));
+      if (inner) throw fail(`Another copy of git is inside this one: ${path.relative(dir, inner)}. Look at it and remove it first.`);
+      const sub = (await git(dir, ['ls-files', '-s', '-z'], [0], { timeout: LONG })).split('\0').filter((l) => l.startsWith('160000 ')).map((l) => l.slice(l.indexOf('\t') + 1)).find((p) => existsSync(path.join(dir, p, '.git')));
+      if (sub) throw fail(`TokTok does not remove a copy with files in a submodule (${sub}), because it cannot check them. Remove the folder yourself: ${dir}`);
+      const l = await left(dir), some = l.open + l.extra > 0; if (some && l.mark !== yes) return { ok: false, ...l };
+      const head = await line(dir, ['rev-parse', '--verify', '-q', 'HEAD']).catch(() => ''), now = head && await this.tip(dir);
+      if (head && +(await line(dir, ['rev-list', '--count', 'HEAD', '--not', '--branches', '--tags', '--remotes']))) {
+        const all = (await git(dir, ['for-each-ref', '--format=%(refname:short)', 'refs/heads'])).split('\n'); let name = `${c.branch}-rest`; for (let i = 2; all.includes(name); i++) name = `${c.branch}-rest-${i}`;
+        await git(dir, ['branch', '--no-track', name, 'HEAD']); stay.push(name);
+      } else if (now && !now.loose && now.branch !== c.branch) stay.push(now.branch);
+      // A program can still write into the folder. Then git forgets the copy, and some files stay.
+      await git(store, ['worktree', 'remove', ...(some ? ['--force'] : []), dir], [0], { timeout: LONG }).catch((e) => { if (existsSync(dot)) throw e; });
+    } else await git(store, ['worktree', 'remove', dir]).catch(() => {}); // you deleted the folder by hand, so git must forget it too
+    delete this.all[dir]; this.save();
+    try { if (await line(store, ['rev-parse', '--verify', '-q', `refs/heads/${c.branch}`]) === c.base) await git(store, ['branch', '-q', '-D', c.branch]); else stay.unshift(c.branch); } catch { /* the branch is gone already, or another folder uses it */ }
+    return { ok: true, branch: stay.join(' and ') || null, left: existsSync(dir) ? dir : null };
   }
 }

@@ -6,13 +6,13 @@ import { pick, scene, approvalScene } from './clip.js';
 import { Link } from './link.js';
 import { detail, headline, needs } from './words.js';
 
-const S = { agents: [], byKey: new Map(), tab: 'foryou', trail: [], at: 0, visited: new Map(), config: null, kinds: [], known: null, ends: 0, page: null };
+const S = { agents: [], byKey: new Map(), tab: 'foryou', trail: [], at: 0, visited: new Map(), config: null, kinds: [], known: null, ends: 0, page: null, drafts: new Map() };
 const feed = $('feed'), cards = new Map();
 const isEnd = (k) => k.startsWith('end-');
 const mark = (a) => `${a.group === 'idle' ? 'done' : a.group}|${a.since}|${a.menu?.sig || ''}`;
 
 // The address brings the key once, after the "#", which a browser never sends. Then this browser keeps it for this page only.
-const HOME = ['127.0.0.1', 'localhost'].includes(location.hostname), FAR = /^100\./.test(location.hostname), hash = new URLSearchParams(location.hash.slice(1)), given = hash.get('k')?.match(/^\w+\.[0-9a-f]+$/)?.[0], who = given || localStorage.getItem('toktok-key') || '';
+const HOME = ['127.0.0.1', 'localhost'].includes(location.hostname), FAR = /^100\./.test(location.hostname) || location.protocol === 'https:', hash = new URLSearchParams(location.hash.slice(1)), given = hash.get('k')?.match(/^\w+\.[0-9a-f]+$/)?.[0], who = given || localStorage.getItem('toktok-key') || '';
 const PHONE = !HOME && matchMedia('(pointer: coarse)').matches, ICON = Boolean(navigator.standalone) || matchMedia('(display-mode: standalone)').matches, APPLE = /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 if (given) localStorage.setItem('toktok-key', given);
 S.want = hash.get('a');                                      // a tap on a notification opens the page with the name of an agent
@@ -194,7 +194,7 @@ class Card {
   }
 
   #asks(a) {
-    const m = a.menu, stamp = m ? m.sig + JSON.stringify(m.options.map((o) => o.checked)) : a.panel ? `window ${a.panel.title}` : a.replies.length ? JSON.stringify(a.replies) : a.needsTerminal ? 'term' : a.state === 'asks' ? 'reply' : a.state === 'limit' ? `limit ${JSON.stringify(a.limit)} ${a.limit.until > Date.now()}` : a.state === 'checks' ? `checks ${JSON.stringify(a.pull)}` : '';
+    const m = a.menu, stamp = m ? m.sig + JSON.stringify(m.options.map((o) => o.checked)) : a.panel ? `window ${a.panel.title}` : a.replies.length ? JSON.stringify(a.replies) : a.needsTerminal ? 'term' : a.state === 'asks' ? 'reply' : a.state === 'limit' ? `limit ${JSON.stringify(a.limit)} ${a.limit.until > Date.now() && wait(a.limit.until)}` : a.state === 'checks' ? `checks ${JSON.stringify(a.pull)}` : '';
     if (stamp === this.askWas) return;
     this.askWas = stamp; this.ask.hidden = !stamp; this.ask.className = `ask${m && m.kind !== 'question' ? ' whole' : ''}`; this.root.classList.toggle('needs', Boolean(m));
     if (!stamp) return this.ask.replaceChildren();
@@ -214,10 +214,10 @@ class Card {
       this.ask.replaceChildren(el('h4', {}, `Pull request #${a.pull.number}: ${bad.slice(0, 3).map((c) => c.name).join(', ')}${bad.length > 3 ? ` and ${bad.length - 3} more` : ''} failed`),
         el('button.opt', { onclick: () => repair(this.a) }, el('span', {}, `Ask ${a.label} to repair it`)), el('button.opt.alt', { onclick: () => openPull(this.a) }, el('span', {}, 'See all checks')), opt('Not now', null, true, '', () => api('calm', { key: a.key })));
     } else if (a.state === 'limit') {
-      const { until, planned, note } = a.limit, over = until && until <= Date.now(), later = (on) => () => api('later', { key: a.key, on });
+      const { until, planned, note, own } = a.limit, over = until && until <= Date.now(), later = (on) => () => api('later', { key: a.key, on });
       const all = el('button.opt.alt', { onclick: () => openPage('limits') }, el('span', {}, 'See all limits'));
       this.ask.replaceChildren(...[el('h4', {}, !until ? 'The limit is reached' : over ? 'The limit is over' : `The limit ends ${dayTime(until)}, in ${wait(until)}`), note && el('p.dim', {}, `TokTok did not continue: ${note}`),
-        !until ? el('p.dim', {}, 'The agent does not say until when. "See all limits" can ask it.') : over ? opt('Continue now', '1', false, '', () => api('say', { key: a.key, text: S.config.limitText })) : planned ? opt('Continues by itself then', '✓', false, 'Tap to cancel', later(false)) : opt('Continue by itself then', '1', false, 'TokTok sends a message to the agent', later(true)), all].filter(Boolean));
+        own ? el('p.dim', {}, `${a.label} waits for it, and then continues by itself.`) : !until ? el('p.dim', {}, 'The agent does not say until when. "See all limits" can ask it.') : over ? opt('Continue now', '1', false, '', () => api('later', { key: a.key, now: true })) : planned ? opt('Continues by itself then', '✓', false, 'Tap to cancel', later(false)) : opt('Continue by itself then', '1', false, 'TokTok sends a message to the agent', later(true)), all].filter(Boolean));
     } else this.ask.replaceChildren(el('button.opt', { onclick: () => openChat(this.a) }, el('span', {}, 'Write a reply')));
   }
 
@@ -322,33 +322,37 @@ $('shade').addEventListener('click', closeSheet);
 const grow = (t) => { t.style.height = '38px'; t.style.height = `${Math.min(120, t.scrollHeight)}px`; };
 function openChat(a, words = '') {
   const list = el('div.chat'), note = el('div.note', { hidden: true }), keys = el('div.wkeys', { hidden: true });
-  const pic = el('div.photo', { hidden: true }); let photo = null;
-  const box = el('textarea', { placeholder: 'Add a comment…', rows: 1, spellcheck: true, oninput: () => { grow(box); ready(); }, onpaste: (e) => { const f = [...e.clipboardData.files].find((x) => x.type.startsWith('image/')); if (f) { e.preventDefault(); take(f); } }, onkeydown: (e) => { e.stopPropagation(); if (help.key(e)) return; if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); post(); } if (e.key === 'Escape') closeSheet(); } });
+  const pic = el('div.photo', { hidden: true }); let photo = null, making = null;
+  const box = el('textarea', { placeholder: 'Add a comment…', rows: 1, spellcheck: true, oninput: () => { grow(box); ready(); }, onpaste: (e) => { const f = [...e.clipboardData.files].find((x) => x.type.startsWith('image/')); if (f && !e.clipboardData.getData('text/plain')) { e.preventDefault(); take(f); } }, onkeydown: (e) => { e.stopPropagation(); if (help.key(e)) return; if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); post(); } if (e.key === 'Escape') closeSheet(); } });
   const help = suggest(box, () => api(`commands?key=${encodeURIComponent(a.key)}`).then((r) => r.commands));
   const slash = el('button.go.slash', { 'aria-label': 'Commands and skills', onclick: () => { if (!/^[/$]/.test(box.value)) box.value = `/${box.value}`; box.focus(); box.dispatchEvent(new Event('input')); } }, '/');
   const send = el('button.go', { disabled: true, 'aria-label': 'Send', onclick: () => post() }, icon('up', 20));
   const ready = () => { send.disabled = !(box.value.trim() || photo); chips.hidden = Boolean(box.value || box.disabled); pic.hidden = !photo; };
   const hold = (p) => { photo = p; pic.replaceChildren(...(p ? [el('img', { src: p.url, alt: 'Your picture' }), el('button', { 'aria-label': 'Remove the picture', onclick: () => hold(null) }, icon('x', 16))] : [])); ready(); };
-  const take = async (f) => { if (f) try { hold(await shrink(f)); } catch { toast('The browser cannot read this file as a picture.'); } };
+  const take = (f) => { if (f) making = shrink(f).then(hold, () => toast('The browser cannot read this file as a picture.')); };
   const file = el('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { take(file.files[0]); file.value = ''; } }), add = el('button.go.slash', { 'aria-label': 'Add a picture', onclick: () => file.click() }, '+');
   const chips = el('div.quick', {}, (S.config.savedReplies ?? []).map((t) => el('button', { onclick: () => post(t) }, t)), el('button.dim', { onclick: () => { openPage('me'); $('savedReplies').scrollIntoView({ block: 'center' }); } }, 'Change'));
   let busy = false;
   const post = async (words = box.value.trim()) => {
     if (busy || box.disabled || !(words || photo)) return;
-    const p = photo, text = words || 'Look at this picture.', typed = box.value; busy = true;
+    busy = true; await making; if (box.disabled) { busy = false; return; } // the words never go out without the picture that you just chose
+    const p = photo, text = words || 'Look at this picture.', typed = box.value, here = () => S.chat?.list === list;
     const m = bubble({ kind: 'user', text, t: Date.now(), url: p?.url }, S.byKey.get(a.key) || a); m.classList.add('wait'); list.append(m); list.scrollTop = 1e9; box.value = ''; hold(null); grow(box); help.draw();
-    try { await api('say', { key: a.key, text, photo: p?.data }, p ? 90000 : 30000); S.chat && (S.chat.sent = { text, m }); } catch (e) { m.remove(); if (!box.value) box.value = typed; if (p && !photo) hold(p); grow(box); help.draw(); toast(e.message); }
+    try { await api('say', { key: a.key, text, photo: p?.data }, p ? 90000 : 30000); if (here()) S.chat.sent = { text, m }; } catch (e) { m.remove(); toast(e.message); if (!here()) S.drafts.set(a.key, { text: typed, photo: p }); else { box.value = [typed, box.value].filter(Boolean).join('\n'); if (p && !photo) hold(p); grow(box); help.draw(); } }
     busy = false; ready();
   };
   const head = el('span');
   openSheet(head, true, list, note, keys, help.menu, pic, chips, el('div.write', {}, file, add, slash, help.field, send));
-  S.chat = { key: a.key, list, note, keys, box, ready, head, was: '', sent: null }; drawChat(); list.scrollTop = 1e9; if (words) { box.value = words; grow(box); ready(); } if (words || matchMedia('(hover: hover)').matches) box.focus();
+  S.chat = { key: a.key, list, note, keys, box, ready, head, was: '', sent: null, end: true }; drawChat(); list.scrollTop = 1e9;
+  list.addEventListener('scroll', () => { if (S.chat?.list === list) S.chat.end = list.scrollHeight - list.scrollTop - list.clientHeight < 80; });
+  const draft = S.drafts.get(a.key); S.drafts.delete(a.key); if (draft?.photo) hold(draft.photo); if (words || draft) { box.value = [draft?.text, words].filter(Boolean).join('\n'); grow(box); ready(); }
+  if (words || matchMedia('(hover: hover)').matches) box.focus();
 }
 const line = (me, a, s, ...body) => el('div.msg', {}, me ? el('div.av', {}, 'Y') : avatar(a.logo, a.label), el('div', {}, el('h5', {}, `${me ? 'You' : a.label}${s.t ? `  ${ago(s.t)}` : ''}`), body));
 // A message that starts with a command has the command in color. A path such as /Users/me is not a command.
 const mine = (text) => { const c = colored(text, () => true); return c.length > 1 ? el('p', {}, c) : markdown(text); };
 // A picture that you sent: from this page, or from your computer after you open the chat again.
-function sent(s, a) { if (!s.photo && !s.url) return null; const img = el('img.sent', { alt: 'Your picture' }); if (s.url) img.src = s.url; else picture(`/api/image?key=${encodeURIComponent(a.key)}&n=${s.n}`).then((u) => { img.src = u; }, () => img.remove()); return img; }
+function sent(s, a) { if (!s.photo && !s.url) return null; const img = el('img.sent', { alt: 'Your picture', onload: () => { const c = S.chat; if (c?.end && c.list.contains(img)) c.list.scrollTop = 1e9; } }); if (s.url) img.src = s.url; else picture(`/api/image?key=${encodeURIComponent(a.key)}&n=${s.n}&t=${s.t}`).then((u) => { img.src = u; }, () => img.remove()); return img; }
 function bubble(s, a) {
   if (s.kind !== 'screen') return line(s.kind === 'user', a, s, s.raw ? el('pre', {}, s.text) : s.kind === 'user' ? mine(s.text) : markdown(s.text), sent(s, a));
   return el('div', {}, line(true, a, s, mine(s.cmd)), s.text && line(false, a, s, pane(s.text)));
@@ -364,7 +368,7 @@ function drawChat() {
   const talk = a.steps.filter((s) => ['say', 'user', 'screen'].includes(s.kind)), last = talk.at(-1), stamp = `${talk.length}|${last?.n}|${last?.text.length}|${last?.kind === 'screen' && last.text}|${a.panel?.text}`;
   c.head.textContent = count(a.chats, 'message');
   if (stamp !== c.was) {
-    const low = c.list.scrollHeight - c.list.scrollTop - c.list.clientHeight < 80, from = c.list.scrollTop; c.was = stamp;
+    const low = c.end, from = c.list.scrollTop; c.was = stamp;
     const keep = c.sent && !talk.slice(-4).some((s) => (s.kind === 'user' && s.text.trim() === c.sent.text) || s.cmd === c.sent.text) ? c.sent.m : null; if (!keep) c.sent = null;
     // The last command opened this window: show it once.
     const live = a.panel && line(false, a, {}, pane(a.panel.text)), same = live && last?.kind === 'screen' && last.text === a.panel.text;
@@ -399,7 +403,7 @@ async function openChanges(a) {
   }
   await load();
 }
-const CHECK = { fail: ['✕', 'Failed'], run: ['…', 'Runs'], pass: ['✓', 'Passed'], rest: ['–', 'Did not run'] };
+const CHECK = { fail: ['✕', 'Failed'], run: ['…', 'Runs'], wait: ['…', 'Waits'], pass: ['✓', 'Passed'], rest: ['–', 'Did not run'] };
 function openPull(a) {
   const p = a.pull, link = (url, props, ...kids) => (url ? el('a', { href: url, target: '_blank', rel: 'noopener noreferrer', ...props }, ...kids) : el('div', props, ...kids));
   const facts = [{ draft: 'Draft', open: 'Open', merged: 'Merged', closed: 'Closed' }[p.state], p.review === 'approved' && 'approved', p.review === 'changes' && 'a reviewer asked for changes', p.conflict && 'has a conflict with the other branch'].filter(Boolean).join(', ');
@@ -407,8 +411,8 @@ function openPull(a) {
     el('div.form', {}, p.fail > 0 && el('button.main', { onclick: () => repair(a) }, `Ask ${a.label} to repair it`), p.url && link(p.url, { className: `main${p.fail > 0 ? ' second' : ''} link` }, 'Open at GitHub'), el('button.main.second', { onclick: () => openChanges(a) }, 'All changes')));
 }
 function repair(a) {
-  const names = a.pull.checks.filter((c) => c.is === 'fail').map((c) => `"${c.name}"`).join(', ');
-  handOff(a, `These checks failed in pull request #${a.pull.number}: ${names}. Read the log with "gh pr checks ${a.pull.number}" and "gh run view --log-failed". Find the cause and repair it in this branch. Do not turn off or weaken a check. Commit the repair, but do not push it before I say so.`, () => api('calm', { key: a.key }).catch(() => {}));
+  const bad = a.pull.checks.filter((c) => c.is === 'fail'), names = bad.map((c) => `"${c.name}"`).join(', '), runs = [...new Set(bad.map((c) => c.url?.match(/\/actions\/runs\/(\d+)/)?.[1]).filter(Boolean))].slice(0, 5);
+  handOff(a, `These checks failed in pull request #${a.pull.number}: ${names}. Read the log with "gh pr checks ${a.pull.number}" ${runs.map((r) => ` and "gh run view ${r} --log-failed"`).join('')}. Find the cause and repair it in this branch. Do not turn off or weaken a check. Commit the repair, but do not push it before I say so.`, () => api('calm', { key: a.key }).catch(() => {}));
 }
 function openReview(a, r) {
   const text = `Review the changes in ${r.top}${r.branch ? ` (branch ${r.branch})` : ''}. See them with "git diff ${r.from}", and look at the new files in "git status". Only read: do not change a file. List real problems, the worst first, each with its file and line. If you find none, say so.`;
@@ -431,10 +435,10 @@ function openNew(cwd, words = '') {
   const draw = () => {
     for (const b of row.children) b.classList.toggle('pick', picked.has(b.kind)); start.textContent = picked.size > 1 ? `Start ${picked.size} agents` : 'Start';
     const open = repo?.open ? ` ${count(repo.open, 'file')} without a commit ${repo.open === 1 ? 'stays' : 'stay'} only in your folder.` : '';
-    note.textContent = !copy ? (many ? 'All agents work in the same folder, so their changes mix.' : '') : repo?.git === false ? 'This folder has no git, so TokTok cannot copy it.' : repo?.commit === false ? 'This repository has no commit yet, so there is nothing to copy.' : `Each copy starts from the last commit${repo?.branch ? ` of ${repo.branch}` : ''}.${open} Files that git ignores, such as .env, are not in a copy.`;
+    note.textContent = !copy ? (many ? 'All agents work in the same folder, so their changes mix.' : '') : repo?.error ? repo.error : repo?.git === false ? 'This folder has no git, so TokTok cannot copy it.' : repo?.commit === false ? 'This repository has no commit yet, so there is nothing to copy.' : `Each copy starts from the last commit${repo?.branch ? ` of ${repo.branch}` : ''}.${open} Files that git ignores, such as .env, are not in a copy.`;
   };
-  async function ask() { repo = null; draw(); if (copy) { repo = await api(`repo?cwd=${encodeURIComponent(dir.value)}`).catch(() => null); draw(); } }
-  async function go() { start.disabled = true; const n = picked.size, r = await attempt(api('start', { kinds: [...picked], cwd: dir.value, prompt: text.value.trim(), copy }, 180000)); if (r) { closeSheet(); toast(n > 1 ? `${n} agents open in new terminal tabs` : 'Opens in a new terminal tab'); } else start.disabled = false; }
+  async function ask() { repo = null; draw(); const d = dir.value; if (!copy) return; const r = await api(`repo?cwd=${encodeURIComponent(d)}`).catch((e) => ({ error: e.message })); if (copy && d === dir.value) { repo = r; draw(); } }
+  async function go() { start.disabled = true; const n = picked.size, r = await attempt(api('start', { kinds: [...picked], cwd: dir.value, prompt: text.value.trim(), copy }, 180000)); if (r) { closeSheet(); toast(r.failed?.length ? `Not started: ${r.failed.join('. ')}` : n > 1 ? `${n} agents open in new terminal tabs` : 'Opens in a new terminal tab'); } else start.disabled = false; }
   openSheet('New agent', false, el('div.form', {}, row, el('label', {}, 'Folder'), dir, folders.length > 1 && el('div.chips', {}, folders.map((f) => el('button', { onclick: () => { dir.value = f; ask(); } }, f.split('/').pop()))), el('label', {}, 'First message'), text, more, own, note, start)); draw();
 }
 
@@ -444,20 +448,21 @@ async function openCompare(task) {
   let r; try { r = await api(`compare?task=${encodeURIComponent(task)}`); } catch (e) { return list.replaceChildren(el('p.dim', {}, e.message)); }
   list.replaceChildren(el('p.sum', {}, r.title), ...r.copies.map((c) => {
     const a = S.byKey.get(c.key);
-    return el('div.copy', {}, el('div.item', {}, avatar(c.logo, c.label), el('div', {}, el('b', {}, c.label), el(`span${a && needs(a) ? '.need' : ''}`, {}, a ? a.why : c.there ? 'The agent is closed' : 'The folder is gone'))),
+    return el('div.copy', {}, el('div.item', {}, avatar(c.logo, c.label), el('div', {}, el('b', {}, c.label), el(`span${a && needs(a) ? '.need' : ''}`, {}, a ? a.why : c.there ? 'The agent is closed' : 'The folder is gone'), c.error && el('span', {}, c.error))),
       el('p', {}, c.files ? count(c.files, 'file') : 'No changes yet', c.files > 0 && total([c]), c.facts && el('span.dim', {}, ` ${c.facts}`)), c.said && el('p.said', {}, c.said),
       el('div.do3', {}, a && el('button', { onclick: () => jump(a.key) }, 'Card'), a && el('button', { onclick: () => openChanges(a) }, 'Changes'), c.files > 0 && el('button', { onclick: () => takeCopy(c, a) }, 'Use this one'), !a && removeCopy(c, () => openCompare(task))));
   }));
 }
 function takeCopy(c, a) {
-  const cmd = `git merge ${c.branch}`;
-  openSheet(`Use the result of ${c.label}`, false, el('div.form', {}, el('p', {}, `The work is in the branch ${c.branch}.`),
-    c.open > 0 && el('p', {}, `${count(c.open, 'file')} ${c.open === 1 ? 'has' : 'have'} no commit yet, so a merge would miss ${c.open === 1 ? 'it' : 'them'}.`), c.open > 0 && a && el('button.main', { onclick: () => handOff(a, `I take your result. Commit all your work in the branch ${c.branch}, with a clear message. Do not merge it and do not push it.`) }, `Ask ${c.label} to commit`),
+  // An agent can choose the name of a branch, so a name with odd letters needs quote marks in the terminal.
+  const cmd = `git merge ${/^[\w./-]+$/.test(c.branch) ? c.branch : `'${c.branch.replaceAll("'", "'\\''")}'`}`;
+  openSheet(`Use the result of ${c.label}`, false, el('div.form', {}, el('p', {}, `The work is in the ${c.loose ? 'commit' : 'branch'} ${c.branch}.`),
+    c.open > 0 && el('p', {}, `${count(c.open, 'file')} ${c.open === 1 ? 'has' : 'have'} no commit yet, so a merge would miss ${c.open === 1 ? 'it' : 'them'}.`), c.open > 0 && a && el('button.main', { onclick: () => handOff(a, `I take your result. Commit all your work${c.loose ? '' : ` in the branch ${c.branch}`}, with a clear message. Do not merge it and do not push it.`) }, `Ask ${c.label} to commit`),
     el('p', {}, `${c.open > 0 ? 'Then type' : 'Type'} this in your own folder. TokTok never merges by itself.`), el('div.cmdline', {}, cmd), el('button.main.second', { onclick: () => copy(cmd).then(() => toast('Copied'), () => toast('The browser did not allow the copy.')) }, 'Copy the command')));
 }
 // The first tap removes a copy only if nothing gets lost. Else the button says what you would lose.
 function removeCopy(c, then) {
-  let lose = 0; const b = el('button', { onclick: async () => { const r = await attempt(api('uncopy', { path: c.path, lose }, 130000)); if (!r) return; if (!r.ok) { lose = r.lose; b.classList.add('sure'); b.textContent = `Remove and lose ${count(lose, 'file')}`; return toast(`${count(lose, 'file')} in this copy ${lose === 1 ? 'has' : 'have'} no commit.`); } toast(r.branch ? `Removed. Its commits stay in the branch ${r.branch}` : 'Removed'); then?.(); } }, 'Remove copy'); return b;
+  let yes; const b = el('button', { onclick: async () => { const r = await attempt(api('uncopy', { path: c.path, yes }, 130000)); if (!r) return; if (!r.ok) { yes = r.mark; b.classList.add('sure'); b.textContent = `Remove and lose ${count(r.open + r.extra, 'file')}`; return toast(`No commit has these: ${r.names.join(', ')}${r.open + r.extra > r.names.length ? ' and more' : ''}${r.extra ? `. git ignores ${r.open ? r.extra : 'them'}` : ''}.`); } toast(`Removed.${r.branch ? ` Its commits stay in ${r.branch}.` : ''}${r.left ? ` Some files are still in ${r.left}.` : ''}`); then?.(); } }, 'Remove copy'); return b;
 }
 
 /* ---------- pages ---------- */
@@ -592,6 +597,9 @@ function onData(snap) {
   if (S.push?.on && S.badge !== waits.size) { S.badge = waits.size; navigator.setAppBadge?.(waits.size).catch(() => {}); }
   const err = (snap.errors || []).join(); if (err !== S.err) { S.err = err; if (err && S.agents.length) toast(snap.errors[0]); }
 }
+// Another part of TokTok sets the number on the icon while this page sleeps. And the computer must know that this phone still has a line.
+addEventListener('visibilitychange', () => { S.badge = null; });
+if (PHONE) setInterval(() => { if (!document.hidden && S.build && !S.gone) api('here', {}).catch(() => {}); }, 25000);
 async function connect() {
   for (;;) {
     // In the pocket, a phone needs no live data. Then your computer also knows that it must send a message.
@@ -634,14 +642,16 @@ if (canPush) {
   navigator.serviceWorker.addEventListener('message', (e) => { S.want = e.data.open; if (S.byKey.has(S.want)) { S.want = null; jump(e.data.open); } });
 }
 function clearNotes() { if (canPush) navigator.serviceWorker.getRegistration().then((r) => r?.getNotifications()).then((l) => l?.forEach((n) => n.close()), () => {}); }
-async function subscription(key) {
+// fresh: the message server refused the old address of this phone, so the browser must make a new one.
+async function subscription(key, fresh = false) {
   const { pushManager } = await navigator.serviceWorker.ready, raw = Uint8Array.from(atob(key.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0)), old = await pushManager.getSubscription();
-  if (old && String(new Uint8Array(old.options.applicationServerKey)) === String(raw)) return old;
+  if (old && !fresh && String(new Uint8Array(old.options.applicationServerKey)) === String(raw)) return old;
   await old?.unsubscribe(); return pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw });      // no message without a visible notification
 }
+const testPush = () => api('push', { test: true }).catch(async (e) => { S.push = await api('push').catch(() => S.push); throw e; });
 async function pushOn() {
   if (await Notification.requestPermission() !== 'granted') throw new Error('Your phone blocks notifications. Change this in the settings of the phone.');
-  S.push = await api('push', { sub: await subscription((await api('push')).key) }); await api('push', { test: true }); toast('You get a test message now');
+  S.push = await api('push', { sub: await subscription((await api('push')).key, true) }); await testPush(); toast('You get a test message now');
 }
 // A browser can change its address for messages, so TokTok looks at each start.
 async function startPush() {
@@ -662,7 +672,7 @@ function pushRows(row, toggle) {
   if (!S.push?.on) return [row('Notifications', 'A message when an agent needs you, also when this phone is locked', el('button.do', { onclick: change(pushOn) }, 'Turn on'))];
   const set = (b) => api('push', b).then((r) => (S.push = r));
   return [row('Notifications', 'You get a message when an agent waits for more than 10 seconds and TokTok is not open here', el('button.do', { onclick: change(() => set({ off: true })) }, 'Turn off')), toggle(S.push.done, 'Also when an agent finishes', '', (done) => attempt(set({ done }))),
-    row('Test', '', el('button.do', { onclick: change(() => api('push', { test: true })) }, 'Send'))];
+    row('Test', '', el('button.do', { onclick: change(testPush) }, 'Send'))];
 }
 
 /* ---------- your phone ---------- */
@@ -693,7 +703,7 @@ async function openPhone() {
     const status = el('p.status', {}, el('i'), 'Waits for your phone'), n = r.qr.length, w = 210;
     box.replaceChildren(...[el('div.qr', {}, svg(w, w, [['path', { fill: '#000', 'shape-rendering': 'crispEdges', d: r.qr.flatMap((l, y) => [...l].map((b, x) => (b === '1' ? `M${(x * w) / n} ${(y * w) / n}h${w / n}v${w / n}h-${w / n}z` : ''))).join('') }]])),
       el('ol', {}, el('li', {}, r.mode === 'wifi' ? 'Connect your phone to the same Wi-Fi.' : 'Open the Tailscale app on your phone, and turn it on.'), el('li', {}, 'Point its camera at this code.'), el('li', {}, 'Tap the link.'), safe && el('li', {}, 'On an iPhone, tap Share, then "Add to Home Screen", and open TokTok from there.'), safe && el('li', {}, 'Turn on notifications.')), status,
-      small('The code is for one phone, and works for 10 minutes. It can type into your terminals, so do not share it.', r.firewall ? ' The firewall of this Mac is on. If macOS asks about "node", allow it.' : ''), people(r), safe && r.devices.some((d) => !d.push) && small('A phone that you added before works as before. To get notifications on it, scan this code with it, and remove the old one.'), r.mode === 'tailscale' && el('button.main.second', { onclick: () => (safe ? load({ secure: false, invite: true }) : explain(r)) }, safe ? 'Turn off notifications on phones' : 'Get notifications on your phone'), r.mode === 'wifi' && r.tailscale && el('button.main.second', { onclick: () => load({ mode: 'tailscale', invite: true }) }, 'Change to any place, with Tailscale'), el('button.main.second', { onclick: () => load({ mode: 'off' }) }, 'Turn off phone access')].filter(Boolean));
+      small('The code is for one phone, and works for 10 minutes. It can type into your terminals, so do not share it.', r.firewall ? ' The firewall of this Mac is on. If macOS asks about "node", allow it.' : ''), people(r), safe && r.devices.some((d) => !d.push) && small('A phone that you added before works as before. To get notifications on it, scan this code with it, and remove the old one.'), r.mode === 'tailscale' && el('button.main.second', { onclick: () => (safe ? load({ secure: false, invite: true }) : explain(r)) }, safe ? 'Turn off notifications on phones' : 'Get notifications on your phone'), safe && small('This also closes the encrypted address. Phones that use it must scan a new code then.'), r.mode === 'wifi' && r.tailscale && el('button.main.second', { onclick: () => load({ mode: 'tailscale', invite: true }) }, 'Change to any place, with Tailscale'), el('button.main.second', { onclick: () => load({ mode: 'off' }) }, 'Turn off phone access')].filter(Boolean));
     for (let i = 0; here() && status.isConnected; i++) {
       await new Promise((ok) => setTimeout(ok, 1500)); if (!here() || !status.isConnected) return;
       const p = await api('phone').catch(() => null), d = p?.devices.find((x) => x.id === r.invite);

@@ -84,21 +84,21 @@ Tap **Changes** on a card, or **All changes** under Share. TokTok lists each fil
 
 Tap a file to read its lines. Tap a line to write to the agent about it: the message starts with the file and the line number. **Ask an agent to review** sends the task to another open agent, or to a new one. You can change the text first.
 
-The list is for the folder, not for one agent. If two agents work in one folder, it has the changes of both, and your own. TokTok only reads: it never changes a file, a commit or the state of git. It cannot do this in a folder without git.
+The list is for the folder, not for one agent. If two agents work in one folder, it has the changes of both, and your own. TokTok only reads: it never changes a file, a commit or the state of git, and it loads nothing from the server. It also starts no program that the repository names, so a file of Git LFS can show as changed if only its time changed. It cannot do this in a folder without git.
 
 ## One task for more than one agent
 
 Tap **+**, turn on **More than one agent**, and choose the agents. All get the same task. Each one works in its own copy of the folder, so their changes do not mix.
 
 - A copy is a git worktree in `~/.toktok/copies`, with its own branch. The name of the branch starts with `toktok/`.
-- It starts from your last commit. Your changes without a commit stay only in your folder. Files that git ignores, such as `.env` or `node_modules`, are not in it.
+- It starts from your last commit. Your changes without a commit stay only in your folder. Files that git ignores, such as `.env` or `node_modules`, are not in it. The folders of submodules are empty.
 - An agent that does not trust the folder yet asks for it on its card. Your answer counts for the original folder too.
 - No hook of git runs when TokTok makes a copy.
 - The rules for hidden folders also count for the copies of a folder.
 
 **Compare** on the card shows the results side by side: changed files, tests, and the last answer. **Use this one** shows the command for the merge. TokTok never merges by itself. If you have changes without a commit in the same files, git refuses the merge. Commit them first.
 
-**Remove copy** is there after you close the agent. If the copy has files without a commit, the button says how many you would lose, and you must tap again. Commits never get lost: if the branch has some, it stays. Files that git ignores go away with the copy. You find copies without an agent under **Projects**.
+**Remove copy** is there after you close the agent. If the copy has files without a commit, or files that git ignores, TokTok names them, and you must tap again. Commits never get lost: a branch with commits stays, and commits without a branch get one. TokTok does not remove a copy while an agent runs in it, or if it has another git copy or a submodule with files inside. You find copies without an agent under **Projects**.
 
 You can also give one agent its own copy: turn on **Own copy of the folder**.
 
@@ -114,9 +114,12 @@ You can also give one agent its own copy: turn on **Own copy of the folder**.
 
 **Check now** opens `/usage` in an agent that does nothing at that moment, reads the bars, and closes the window. TokTok never does this by itself.
 
-If an agent stops at a limit, its card says until when. Tap **Continue by itself then**, and TokTok sends one message to the agent one minute after the limit ends: `limitText`. To do this for all agents, turn on `continueAfterLimit`.
+If an agent stops at a limit, its card says until when. Tap **Continue by itself then**, and TokTok sends one message to the agent one minute after the limit ends: `limitText`. This is for one limit. To do it for all agents and all limits, turn on `continueAfterLimit`.
 
-- TokTok sends it only if the agent still stands at that limit. If a menu is open, it waits. If the input line holds a text, it sends nothing, and the card says why.
+- Claude Code can wait and continue by itself, if the limit ends in less than 24 hours. Then its card says so, and TokTok sends nothing. If it opens a menu, answer the menu on the card.
+- Cursor CLI writes no limit into its log, so its card cannot say it.
+
+- TokTok sends it only if the agent still stands at that limit. If a menu or a window is open, it waits. If the input line holds a text, it sends nothing, and the card says why. The message then stands behind your text.
 - It sends one message for each limit, also if you start TokTok again. After 24 hours it is too late, and TokTok sends nothing.
 - TokTok must run at that time. In the last 12 hours before it, TokTok keeps a Mac awake, if `awake` is on.
 
@@ -124,10 +127,10 @@ If an agent stops at a limit, its card says until when. Tap **Continue by itself
 
 Each card shows the branch of its folder. Turn on **Settings > Pull requests and checks**, and the card also shows the pull request of this branch and its checks. TokTok asks GitHub with your own program `gh`, so install it and log in first: `gh auth login`. It asks one time each minute for each branch, or two times while checks run, and only while a page is open or a phone waits for notifications.
 
-If a check fails and the agent does nothing, its card comes back to the front:
+If a check fails and the agent does nothing, its card comes back to the front. TokTok first waits for the checks that still run, but not longer than 15 minutes. A question of the agent, or an answer that you did not see yet, comes first:
 
 - **Ask ... to repair it** opens a message with the names of the failed checks. You can change it first. It tells the agent not to push before you say so
-- **Not now** hides the failure until the next commit
+- **Not now** hides the failure until the next commit, or until another check fails
 
 TokTok never merges, never pushes and never writes to GitHub.
 
@@ -156,7 +159,8 @@ Your phone gets a message also when it is locked and TokTok is closed.
 3. On an iPhone, tap Share, then "Add to Home Screen", and open TokTok from there. An iPhone needs iOS 16.4 or newer. On Android, Chrome is enough.
 4. Tap **Turn on**. You get a test message.
 
-- You get a message when an agent waits for more than 10 seconds. So you get none if you answer at your computer at once, or if TokTok is open on the phone.
+- You get a message when an agent waits for more than 10 seconds. So you get none if you answer at your computer at once.
+- If TokTok is open on the phone, the message waits. It comes if you close TokTok, or if the phone loses its line, and the agent still waits.
 - A snoozed agent sends no message.
 - "Also when an agent finishes" is a switch in Settings on the phone.
 - It works only over Tailscale, because phones allow notifications only from an encrypted web address, and Tailscale can give you one. Your Tailscale network needs "HTTPS Certificates". You turn this on at [login.tailscale.com/admin/dns](https://login.tailscale.com/admin/dns).

@@ -83,9 +83,9 @@ export class Demo extends EventEmitter {
     const all = [...this.agents.values()].filter((a) => a.copy?.task === task), sum = (l, k) => l.reduce((n, s) => n + s[k], 0);
     return { title: 'Make the snake faster at each level', from: '/demo/game-of-snakes', copies: [...all.map((a) => { const e = a.steps.filter((s) => s.kind === 'edit'); return { path: a.copy.path, branch: `toktok/make-the-snake-faster-${a.kind}`, key: a.key, label: KINDS[a.kind].label, logo: KINDS[a.kind].logo, there: true, files: new Set(e.map((s) => s.file)).size, plus: sum(e, 'plus'), minus: sum(e, 'minus'), commits: 0, open: 1, facts: facts(a.steps), said: a.steps.findLast((s) => s.kind === 'say')?.text ?? '' }; }), ...this.copies.map((c) => ({ ...c, key: null, there: true, files: 2, plus: 9, minus: 1, commits: 0, open: 2, facts: '', said: '' }))] };
   }
-  removeCopy(dir, lose) { if (lose !== 2) return { ok: false, lose: 2 }; this.copies = this.copies.filter((c) => c.path !== dir); this.publish(); return { ok: true, branch: null }; }
+  removeCopy(dir, yes) { if (yes !== 'demo') return { ok: false, open: 2, extra: 1, names: ['snake.js', 'speed.js', '.env'], mark: 'demo' }; this.copies = this.copies.filter((c) => c.path !== dir); this.publish(); return { ok: true, branch: null }; }
   calm(key) { this.get(key).failed = null; this.publish(); return { ok: true }; }
-  later(key, on) { const a = this.get(key); if (a.limit) a.limit = { ...a.limit, planned: Boolean(on) }; this.publish(); return { ok: true }; }
+  later(key, on, now) { const a = this.get(key); if (now) return this.say(key, this.getConfig().limitText); if (a.limit) a.limit = { ...a.limit, planned: Boolean(on) }; this.publish(); return { ok: true }; }
   checkLimits(kind) { this.limits = this.limits.map((l) => (l.kind === kind ? { ...l, at: Date.now(), list: l.list.length ? l.list : [{ name: 'Weekly limit', used: 11, resets: Date.now() + 96 * 36e5 }] } : l)); this.publish(); return { ok: true }; }
   commands(key) { return { commands: [...ownCommands(this.get(key).kind), { name: '/release-check', text: 'Checks that the project is ready for a release', skill: true }] }; }
   #command(a, text) {
