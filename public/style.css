@@ -173,6 +173,8 @@ button { cursor: pointer; }
   :root { --navh: calc(56px + env(safe-area-inset-bottom)); }
   body { background: var(--bg); display: block; }
   .phone, .screen { width: 100%; height: 100%; border-radius: 0; box-shadow: none; position: fixed; inset: 0; zoom: 1; }
+  /* An iPhone app from the Home Screen starts below the clock, but its page is as high as the screen. */
+  @media (display-mode: standalone) { html, body, .phone, .screen { height: 100vh; bottom: auto; } }
   .demo { top: calc(46px + env(safe-area-inset-top)); }
   .status { height: env(safe-area-inset-top, 0px); padding: 0; visibility: hidden; } .tabs { padding-top: 12px; } .col { top: calc(66px + env(safe-area-inset-top)); } .page { padding-top: calc(14px + env(safe-area-inset-top)); } .banner { top: calc(10px + env(safe-area-inset-top)); }
   @media (max-height: 740px) { .needs .cap p, .needs .full { display: none; } }
