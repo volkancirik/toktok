@@ -515,9 +515,9 @@ function onData(snap) {
   if (S.push?.on && S.badge !== waits.size) { S.badge = waits.size; navigator.setAppBadge?.(waits.size).catch(() => {}); }
   const err = (snap.errors || []).join(); if (err !== S.err) { S.err = err; if (err && S.agents.length) toast(snap.errors[0]); }
 }
-// Another part of TokTok sets the number on the icon while this page sleeps. And the computer must know that this phone still has a line.
+// Another part of TokTok sets the number on the icon while this page sleeps. And the computer must know that this phone, or another computer, still has a line.
 addEventListener('visibilitychange', () => { S.badge = null; });
-if (PHONE) setInterval(() => { if (!document.hidden && S.build && !S.gone) api('here', {}).catch(() => {}); }, 25000);
+if (!HOME) setInterval(() => { if (!document.hidden && S.build && !S.gone) api('here', {}).catch(() => {}); }, 25000);
 async function connect() {
   for (;;) {
     // In the pocket, a phone needs no live data. Then your computer also knows that it must send a message.

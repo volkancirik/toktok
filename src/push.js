@@ -73,8 +73,8 @@ export class Push {
   }
 
   // Gets each new state of the agents. What waits already when TokTok starts gives no message.
-  look({ agents, errors = [], loading }) {
-    if (loading || (!this.was && !agents.length && errors.length)) return;                      // no terminal answered yet
+  look({ agents, blind, loading }) {
+    if (loading || (!this.was && blind)) return;                                                // no terminal answered yet
     this.agents = agents; const was = this.was, finished = (a) => a.group === 'done' && (this.waits.get(a.key)?.mark === mark(a) || ![undefined, 'done'].includes(was?.get(a.key)));
     const now = new Map(agents.filter((a) => !a.snoozed && (needs(a) || finished(a))).map((a) => [a.key, a]));
     for (const [k, w] of this.waits) if (!now.has(k) || mark(now.get(k)) !== w.mark) { clearTimeout(w.timer); this.waits.delete(k); }

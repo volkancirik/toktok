@@ -64,7 +64,7 @@ export class Collector extends EventEmitter {
     const ttys = [...byTty].filter(([, r]) => shown(this.procs.get(r.pid)?.cwd)).map(([tty]) => tty);
     const lists = await Promise.all(this.terminals.map((t) => t.list(ttys).then((l) => { this.errors[t.name] = null; return l.map((s) => ({ ...s, terminal: t })); }, (e) => { this.errors[t.name] = e.message; return null; })));
     this.errors.none = this.terminals.length ? null : 'TokTok needs iTerm2 or tmux, and it found neither.';
-    if (lists.every((l) => l === null)) return this.publish();
+    if ((this.blind = lists.every((l) => l === null))) return this.publish();
     const alive = new Set();
     for (const tab of lists.flat().filter(Boolean)) {
       const p = byTty.get(tab.tty), more = p && this.procs.get(p.pid);
@@ -135,7 +135,7 @@ export class Collector extends EventEmitter {
     const now = Date.now(), cfg = this.getConfig();
     const shown = rank([...this.agents.values()], cfg);
     const agents = shown.map((a) => ({ ...this.#view(a, now), snoozed: isSnoozed(a, this.state.snoozed[this.#name(a)], cfg, now) }));
-    this.snapshot = { agents, errors: Object.entries(this.errors).filter(([, v]) => v).map(([, v]) => v) };
+    this.snapshot = { agents, blind: this.blind, errors: Object.entries(this.errors).filter(([, v]) => v).map(([, v]) => v) };
     const stamp = JSON.stringify(this.snapshot, (k, v) => (k === 'why' ? undefined : v)) + agents.map((a) => a.why).join();
     if (stamp !== this.stamp) { this.stamp = stamp; this.emit('change', this.snapshot); }
     return this.snapshot;

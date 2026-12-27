@@ -69,7 +69,8 @@ test('"off" on the computer stops all messages, and a phone with two codes gets 
   on = true; assert.ok(push.wanted); look(push, agent('waiting', { since: 2 })); await till(() => sent.length); await wait(40); assert.equal(sent.length, 1); assert.deepEqual(auth.devices.map((d) => Boolean(d.push)), [false, true]);
 });
 test('no message for old questions if no terminal answered at the start, and none for a phone that you just removed', async () => {
-  const { push, sent, sub } = setup(); push.set('one', { sub: sub(1) }); push.look({ agents: [], errors: ['iTerm2 does not answer'] }); look(push, agent('waiting')); await wait(40); assert.equal(sent.length, 0);
+  const { push, sent, sub } = setup(); push.set('one', { sub: sub(1) }); push.look({ agents: [], errors: ['iTerm2 does not answer'], blind: true }); look(push, agent('waiting')); await wait(40); assert.equal(sent.length, 0);
+  const one = setup(); one.push.set('one', { sub: one.sub(1) }); const ill = { errors: ['iTerm2 does not answer'], blind: false }; one.push.look({ agents: [], ...ill }); one.push.look({ agents: [agent('waiting')], ...ill }); await till(() => one.sent.length); assert.equal(one.sent.length, 1, 'only one of two terminals does not answer');
   let n = 0; const b = setup({ again: [60], send: async () => { n++; return 0; } }); b.push.set('one', { sub: b.sub(1) }); look(b.push, agent('working')); look(b.push, agent('waiting')); await till(() => n); b.auth.remove('one'); await wait(120); assert.equal(n, 1);
 });
 test('a message when an agent finishes goes only to a phone that wants it', async () => {
