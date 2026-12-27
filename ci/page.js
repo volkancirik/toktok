@@ -44,7 +44,7 @@ async function visit(name, size, url, { allowed = null, agent = IPHONE, first = 
       for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 }, s);
     },
     async press(key) { for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, ...(key.length === 1 && type === 'keyDown' && { text: key }) }, s); },
-    async picture(what) { const { data } = await send('Page.captureScreenshot', {}, s); writeFileSync(path.join(pictures, `${[name, what].join(' ').trim().replaceAll(' ', '-')}.png`), Buffer.from(data, 'base64')); },
+    async picture(what) { assert.doesNotMatch(await js('document.body.innerText'), /^\s*(false|undefined|null|NaN)\s*$|\[object /m, `${name}: a value that is no text for people`); const { data } = await send('Page.captureScreenshot', {}, s); writeFileSync(path.join(pictures, `${[name, what].join(' ').trim().replaceAll(' ', '-')}.png`), Buffer.from(data, 'base64')); },
     async end() {
       await p.picture('');
       assert.ok(await js('document.scrollingElement.scrollWidth <= innerWidth'), `${name}: the page scrolls to the side`);
@@ -74,6 +74,9 @@ async function use(name, size, url) {
   const { result } = await send('Runtime.evaluate', { expression: "document.querySelector('.write input')" }, p.session); await send('DOM.setFileInputFiles', { files: [path.resolve('public/icon-180.png')], objectId: result.objectId }, p.session);
   await p.see('the picture above the input line', "document.querySelector('.photo img')?.naturalWidth === 180"); await p.picture('photo');
   await p.tap('a saved reply', button('Run the tests', "document.querySelector('.quick')")); await p.see('the picture in the chat', "[...document.querySelectorAll('.msg:not(.wait)')].some((m) => m.textContent.includes('Run the tests') && m.querySelector('.sent')?.naturalWidth === 180) && document.querySelector('.photo').hidden"); await p.press('Escape'); await p.see('Chat closes', "document.getElementById('sheet').hidden");
+  // All changes: a file, its lines, and a message about one line.
+  await p.press('d'); await p.tap('a changed file', "document.querySelector('.file')"); await p.tap('a changed line', "document.querySelector('.line.plus, .line.minus')"); await p.see('a message about this line', "/^In .+, (deleted )?line \\d+/.test(document.querySelector('.field textarea')?.value)"); await p.press('Escape');
+  await p.press('d'); await p.tap('a changed file', "document.querySelector('.file')"); await p.see('its lines', "document.querySelector('.line')"); await p.picture('changes'); await p.tap('a review', button('Ask an agent to review')); await p.tap('another agent', "document.querySelector('.sheet .row button')"); await p.see('the text of the review', "document.querySelector('.sheet textarea').value.startsWith('Review the changes in /demo/')"); await p.press('Escape');
   await p.press('ArrowDown'); await p.see('the next card', "document.getElementById('feed').scrollTop > 200");
   await p.press('t'); await p.see('the terminal', "!document.getElementById('term').hidden"); await p.press('Escape'); await p.see('the terminal closes', "document.getElementById('term').hidden");
   for (const page of ['Projects', 'Inbox', 'Settings']) { await p.tap(page, button(page, "document.getElementById('nav')")); await p.see(`the page ${page}`, `document.querySelector('#page h2')?.textContent.includes('${page}')`); }

@@ -10,6 +10,7 @@ import tmux from './terminals/tmux.js';
 import { KINDS, kindOf, makerOf } from './kinds.js';
 import { KEY, looksBusy, parseMenu } from './screen.js';
 import { photoOf, savePhoto } from './photos.js';
+import { change, changes } from './changes.js';
 import { commandsOf } from './commands.js';
 import { PANEL_KEYS, parsePanel, printed } from './panel.js';
 import { classify, endsWithQuestion, facts, isSnoozed, rank, why } from './feed.js';
@@ -42,6 +43,8 @@ export class Collector extends EventEmitter {
     return byTty;
   }
 
+  #shown(dir) { const { onlyFolders, hideFolders } = this.getConfig(); return Boolean(dir) && (!onlyFolders.length || inside(dir, onlyFolders)) && !inside(dir, hideFolders); }
+
   // Working folder and the log files that a process holds open.
   async #files(pids) {
     const out = pids.length ? await lsof( ['-a', '-p', pids.join(','), '-Ffn'], (e) => (this.errors.lsof = e)) : '', found = new Map();
@@ -60,8 +63,7 @@ export class Collector extends EventEmitter {
     const need = [...byTty.values()].filter((r) => { const k = this.procs.get(r.pid); return !k || (!k.files.length && ['codex', 'cursor', 'antigravity'].includes(r.kind) && now - k.at > 2500) || now - k.at > 20000; }).map((r) => r.pid);
     for (const [pid, f] of await this.#files(need)) this.procs.set(pid, { ...f, at: now });
     // TokTok never reads the screen of an agent that you hide.
-    const shown = (cwd) => Boolean(cwd) && (!cfg.onlyFolders.length || inside(cwd, cfg.onlyFolders)) && !inside(cwd, cfg.hideFolders);
-    const ttys = [...byTty].filter(([, r]) => shown(this.procs.get(r.pid)?.cwd)).map(([tty]) => tty);
+    const ttys = [...byTty].filter(([, r]) => this.#shown(this.procs.get(r.pid)?.cwd)).map(([tty]) => tty);
     const lists = await Promise.all(this.terminals.map((t) => t.list(ttys).then((l) => { this.errors[t.name] = null; return l.map((s) => ({ ...s, terminal: t })); }, (e) => { this.errors[t.name] = e.message; return null; })));
     this.errors.none = this.terminals.length ? null : 'TokTok needs iTerm2 or tmux, and it found neither.';
     if (lists.every((l) => l === null)) return this.publish();
@@ -269,6 +271,11 @@ export class Collector extends EventEmitter {
     });
   }
 
+  // All changes in the folder of an agent, or the lines of one file.
+  async changes(key, file) {
+    const { cwd } = this.get(key).proc, shown = (f) => this.#shown(f);
+    try { return await (file ? change(cwd, file, shown) : changes(cwd, shown)); } catch (e) { throw new Refused(e.message, e.code || 'git'); }
+  }
   commands(key) { const a = this.get(key); return { commands: commandsOf(a.kind, a.proc.cwd, a.log?.skills?.()) }; }
 
   // Ends the work of this moment. In an idle agent the same keys can close it, so TokTok looks again before it presses them.

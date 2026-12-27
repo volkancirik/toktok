@@ -61,6 +61,13 @@ export class Demo extends EventEmitter {
     return /^no\b/i.test(pick) ? this.#go(a, 'I did not delete anything. What should I do with the files?', []) : this.#go(a, a.key === 'demo-1' ? 'The old price tables are gone. All 24 tests pass.' : `The home page now shows the rain: ${pick.toLowerCase()}. All 24 tests pass.`, a.key === 'demo-1' ? ['rm -r src/old-prices', 'npm test'] : undefined);
   }
   say(key, words, photo) { const a = this.get(key), text = words || 'Look at this picture.'; if (photo && !photoOf(photo)) throw new Refused('This is not a picture that TokTok can send.', 'photo'); if (a.menu) throw new Refused('A menu is open. Answer it first, because typed text could pick a choice.', 'menu'); a.panel = null; if (/^\/[\w:-]+$/.test(text)) return this.#command(a, text); a.steps.push(user(text, { t: Date.now(), ...(photo && { image: { mime: 'image/jpeg', data: photo } }) })); return this.#go(a, 'This is a demo, so I only play a part. In real use, your message goes into the terminal of the agent.', ['npm test']); }
+  changes(key, file) {
+    const a = this.get(key), files = new Map(); for (const s of a.steps) if (s.kind === 'edit') files.set(s.file, s);
+    if (!files.size) files.set('src/app.js', edit('src/app.js', 'const title = "Home";', 'const title = "Welcome";\nconst theme = "dark";'));
+    if (!file) return { git: true, top: `/demo/${a.folder}`, branch: 'next', main: 'main', commits: 2, from: '1a2b3c4d5e6f', more: 0, files: [...files.values()].map((s) => ({ file: s.file, how: s.gone ? 'gone' : s.minus ? 'changed' : 'new', plus: s.plus, minus: s.minus })) };
+    const s = files.get(file); if (!s) throw new Refused('This file has no changes now.', 'file');
+    return { file, more: 0, parts: [{ old: 12, now: 12, about: '', lines: [...s.del.map((l) => `-${l}`), ...s.add.map((l) => `+${l}`)] }] };
+  }
   commands(key) { return { commands: [...ownCommands(this.get(key).kind), { name: '/release-check', text: 'Checks that the project is ready for a release', skill: true }] }; }
   #command(a, text) {
     const window = ['/usage', '/status'].includes(text); a.steps.push(screen(text, window ? USAGE[0] : 'This is a demo, so this command does nothing.', { t: Date.now() }));

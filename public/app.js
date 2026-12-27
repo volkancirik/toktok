@@ -1,6 +1,7 @@
 import { $, el, icon, svg, avatar, markdown, count, short, ago, pane, colored } from './ui.js';
 import { suggest } from './suggest.js';
 import { shrink } from './photo.js';
+import { about, fileRow, total } from './changes.js';
 import { pick, scene, approvalScene } from './clip.js';
 import { Link } from './link.js';
 import { detail, headline, needs } from './words.js';
@@ -153,7 +154,7 @@ class Card {
     this.root = el('section.card', { onclick: (e) => this.tap(e) },
       this.shot = el('div.shot'),
       el('div.col', {}, this.scene = el('div.scene'), this.ask = el('div.ask', { hidden: true, onclick: (e) => e.stopPropagation() }),
-        this.cap = el('div.cap', {}, this.full = el('button.full', { onclick: (e) => { e.stopPropagation(); openTerm(this.a); } }, icon('wide', 13), 'Full terminal'), this.halt = el('button.full', { hidden: true, onclick: (e) => { e.stopPropagation(); this.stopWork(); } }, 'Stop'), this.why = el('div.why'), this.name = el('h3'), this.text = el('p'), this.fact = el('p.fact'), this.snd = el('p.snd'))),
+        this.cap = el('div.cap', {}, this.full = el('button.full', { onclick: (e) => { e.stopPropagation(); openTerm(this.a); } }, icon('wide', 13), 'Full terminal'), this.diff = el('button.full', { hidden: true, onclick: (e) => { e.stopPropagation(); openChanges(this.a); } }, icon('diff', 13), 'Changes'), this.halt = el('button.full', { hidden: true, onclick: (e) => { e.stopPropagation(); this.stopWork(); } }, 'Stop'), this.why = el('div.why'), this.name = el('h3'), this.text = el('p'), this.fact = el('p.fact'), this.snd = el('p.snd'))),
       this.pauseMark = icon('play', 68),
       el('div.rail', {}, this.face = el('button.face', { onclick: (e) => { e.stopPropagation(); act('picture', this.a, this); } }), this.heart = b('heart', 'heart', 34), this.comment = b('comment', 'chat', 34), this.save = b('save', 'save', 31), this.share = b('share', 'share', 33), this.disc = el('div.disc')),
       this.scrub = el('div.scrub'), this.tip = el('div.scrubtip', { hidden: true }));
@@ -173,7 +174,7 @@ class Card {
     const face = `${a.logo}${a.pinned}${need}`;
     if (face !== this.faceWas) { this.faceWas = face; this.face.className = `face${need ? ' need' : ''}`; this.face.setAttribute('aria-label', `${a.label}, project ${a.folder}`); this.face.replaceChildren(avatar(a.logo, a.label), el(`span.pin${a.pinned ? '.on' : ''}`, { onclick: (e) => { e.stopPropagation(); attempt(api('pin', { key: a.key })).then((r) => r && toast(r.pinned ? 'Pinned to Following' : 'Not pinned')); } }, a.pinned ? '✓' : '+')); }
     if (old?.maker !== a.maker || !old) this.disc.replaceChildren(avatar(a.maker, a.model || a.label));
-    this.halt.hidden = a.group !== 'working' && a.state !== 'stuck'; if (this.halt.hidden) this.sure(false);
+    this.diff.hidden = !a.steps.some((s) => s.kind === 'edit'); this.halt.hidden = a.group !== 'working' && a.state !== 'stuck'; if (this.halt.hidden) this.sure(false);
     this.disc.classList.toggle('turn', a.group === 'working');
     for (const [slot, n] of [['heart', this.heart], ['comment', this.comment], ['save', this.save], ['share', this.share]]) this.#button(slot, n, a);
     this.#asks(a); this.#bars();
@@ -305,11 +306,11 @@ function openSheet(title, tall, ...kids) {
   const s = $('sheet'); s.className = `sheet${tall ? ' tall' : ''}`; s.hidden = false; $('shade').hidden = false;
   s.replaceChildren(el('header', {}, title, el('button.x', { onclick: closeSheet, 'aria-label': 'Close' }, icon('x', 20))), ...kids.flat().filter(Boolean)); return s;
 }
-function closeSheet() { S.chat = null; S.phoneSheet = null; $('sheet').hidden = true; $('shade').hidden = true; }
+function closeSheet() { if ($('sheet').contains(document.activeElement)) document.activeElement.blur(); S.chat = null; S.phoneSheet = null; $('sheet').hidden = true; $('shade').hidden = true; }
 $('shade').addEventListener('click', closeSheet);
 
 const grow = (t) => { t.style.height = '38px'; t.style.height = `${Math.min(120, t.scrollHeight)}px`; };
-function openChat(a) {
+function openChat(a, words = '') {
   const list = el('div.chat'), note = el('div.note', { hidden: true }), keys = el('div.wkeys', { hidden: true });
   const pic = el('div.photo', { hidden: true }); let photo = null;
   const box = el('textarea', { placeholder: 'Add a comment…', rows: 1, spellcheck: true, oninput: () => { grow(box); ready(); }, onpaste: (e) => { const f = [...e.clipboardData.files].find((x) => x.type.startsWith('image/')); if (f) { e.preventDefault(); take(f); } }, onkeydown: (e) => { e.stopPropagation(); if (help.key(e)) return; if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); post(); } if (e.key === 'Escape') closeSheet(); } });
@@ -331,7 +332,7 @@ function openChat(a) {
   };
   const head = el('span');
   openSheet(head, true, list, note, keys, help.menu, pic, chips, el('div.write', {}, file, add, slash, help.field, send));
-  S.chat = { key: a.key, list, note, keys, box, ready, head, was: '', sent: null }; drawChat(); list.scrollTop = 1e9; if (matchMedia('(hover: hover)').matches) box.focus();
+  S.chat = { key: a.key, list, note, keys, box, ready, head, was: '', sent: null }; drawChat(); list.scrollTop = 1e9; if (words) { box.value = words; grow(box); ready(); } if (words || matchMedia('(hover: hover)').matches) box.focus();
 }
 const line = (me, a, s, ...body) => el('div.msg', {}, me ? el('div.av', {}, 'Y') : avatar(a.logo, a.label), el('div', {}, el('h5', {}, `${me ? 'You' : a.label}${s.t ? `  ${ago(s.t)}` : ''}`), body));
 // A message that starts with a command has the command in color. A path such as /Users/me is not a command.
@@ -370,19 +371,38 @@ function openShare(a) {
   const others = S.agents.filter((o) => o.key !== a.key), last = a.steps.findLast((s) => s.kind === 'say')?.text || '';
   const ico = (name, label, fn) => el('button', { onclick: fn }, el('div.av.ico', {}, icon(name, 22)), label);
   openSheet('Share', false, others.length > 0 && el('div.note', {}, 'Send this result to another agent'),
-    others.length > 0 && el('div.row', {}, others.map((o) => el('button', { onclick: () => handOff(a, o, last) }, avatar(o.logo, o.label), o.label, el('span', {}, o.folder)))),
-    el('div.row', {}, ico('term', `Open in ${a.terminal}`, () => { attempt(api('focus', { key: a.key })); closeSheet(); }), ico('wide', 'Full terminal', () => { closeSheet(); openTerm(a); }),
+    others.length > 0 && el('div.row', {}, others.map((o) => el('button', { onclick: () => handOff(o, `Review this result from ${a.label} in ${a.cwd}:\n\n${last}`) }, avatar(o.logo, o.label), o.label, el('span', {}, o.folder)))),
+    el('div.row', {}, ico('term', `Open in ${a.terminal}`, () => { attempt(api('focus', { key: a.key })); closeSheet(); }), ico('wide', 'Full terminal', () => { closeSheet(); openTerm(a); }), ico('diff', 'All changes', () => openChanges(a)),
       ico('copy', 'Copy last answer', () => copy(last).then(() => { closeSheet(); toast('Copied'); }, () => toast('The browser did not allow the copy.'))), ico('pin', a.pinned ? 'Remove pin' : 'Pin', () => { attempt(api('pin', { key: a.key })); closeSheet(); })));
 }
-function handOff(a, o, last) {
-  const t = el('textarea', { onkeydown: (e) => e.stopPropagation(), style: { height: '190px' } }); t.value = `Review this result from ${a.label} in ${a.cwd}:\n\n${last}`;
+// All changes in the folder of an agent. A tap on a line starts a message about it.
+async function openChanges(a) {
+  const note = el('div.note', {}, 'Loading…'), list = el('div.files'), again = el('button', { onclick: () => load() }, 'Update'), ask = el('button.main', { onclick: () => openReview(a, now) }, 'Ask an agent to review'), foot = el('div.form', { hidden: true }, ask);
+  const pick = (file, n, text, gone) => { const t = text.trim(), quote = t && ` ("${t.length > 80 ? `${t.slice(0, 80)}…` : t}")`; openChat(a, `In ${file}, ${gone ? 'deleted line' : 'line'} ${n}${quote}: `); };
+  openSheet(`Changes in ${a.folder}`, true, note, list, foot); let now;
+  async function load() {
+    try { now = await api(`changes?key=${encodeURIComponent(a.key)}`); } catch (e) { note.replaceChildren(e.message, ' ', again); return; }
+    const files = now.files ?? []; foot.hidden = !files.length;
+    if (!now.git) return note.replaceChildren('This folder has no git, so TokTok cannot list its changes. The clips show the edits of the agent.');
+    note.replaceChildren(about(now, S.agents.filter((o) => o.cwd === now.top || o.cwd.startsWith(`${now.top}/`)).length), ' ', again);
+    list.replaceChildren(...(files.length ? [el('p.sum', {}, count(files.length + now.more, 'file'), total(files)), ...files.map((f) => fileRow(f, (file) => api(`changes?key=${encodeURIComponent(a.key)}&file=${encodeURIComponent(file)}`), pick)), now.more > 0 && el('p.dim', {}, `${count(now.more, 'more file')} in this folder.`)].filter(Boolean) : [el('p.dim', {}, 'Nothing changed.')]));
+  }
+  await load();
+}
+function openReview(a, r) {
+  const text = `Review the changes in ${r.top}${r.branch ? ` (branch ${r.branch})` : ''}. See them with "git diff ${r.from}", and look at the new files in "git status". Only read: do not change a file. List real problems, the worst first, each with its file and line. If you find none, say so.`;
+  const others = S.agents.filter((o) => o.key !== a.key);
+  openSheet('Who reviews?', false, el('div.row', {}, others.map((o) => el('button', { onclick: () => handOff(o, text) }, avatar(o.logo, o.label), o.label, el('span', {}, o.folder))), el('button', { onclick: () => openNew(r.top, text) }, el('div.av.ico.new', {}, '+'), 'New agent')));
+}
+function handOff(o, text) {
+  const t = el('textarea', { onkeydown: (e) => e.stopPropagation(), style: { height: '190px' } }); t.value = text;
   openSheet(`To ${o.label}`, false, el('div.form', {}, t, el('button.main', { onclick: async (e) => { e.target.disabled = true; if (await attempt(api('say', { key: o.key, text: t.value }))) { closeSheet(); toast(`Sent to ${o.label}`); } else e.target.disabled = false; } }, 'Send')));
 }
 
-function openNew(cwd) {
+function openNew(cwd, words = '') {
   let kind = S.kinds[0]?.kind; const stop = (e) => e.stopPropagation();
   const folders = [...new Set([cwd, ...S.agents.map((a) => a.cwd)].filter(Boolean))].slice(0, 5);
-  const dir = el('input', { value: folders[0] || '~', onkeydown: stop, spellcheck: false, 'aria-label': 'Folder' }), text = el('textarea', { placeholder: 'What should it do?', onkeydown: stop, 'aria-label': 'First message' });
+  const dir = el('input', { value: folders[0] || '~', onkeydown: stop, spellcheck: false, 'aria-label': 'Folder' }), text = el('textarea', { placeholder: 'What should it do?', onkeydown: stop, 'aria-label': 'First message' }); text.value = words;
   const row = el('div.row', { style: { padding: '6px 0 4px' } }, S.kinds.map((k) => { const b = el(`button${k.kind === kind ? '.pick' : ''}`, { onclick: () => { kind = k.kind; for (const x of row.children) x.classList.toggle('pick', x === b); } }, avatar(k.logo, k.label), k.label); return b; }));
   openSheet('New agent', false, el('div.form', {}, row, el('label', {}, 'Folder'), dir, folders.length > 1 && el('div.chips', {}, folders.map((f) => el('button', { onclick: () => (dir.value = f) }, f.split('/').pop()))), el('label', {}, 'First message'), text,
     el('button.main', { onclick: async (e) => { e.target.disabled = true; if (await attempt(api('start', { kind, cwd: dir.value, prompt: text.value.trim() }))) { closeSheet(); toast('Opens in a new terminal tab'); } else e.target.disabled = false; } }, 'Start')));
@@ -642,7 +662,7 @@ addEventListener('keydown', (e) => {
   if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); go(1); } else if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); go(-1); }
   else if (!a) return;
   else if (n >= 1 && n <= 9) cards.get(a.key).ask.querySelectorAll('.opt')[n - 1]?.click();
-  else if (e.key === 'c') { e.preventDefault(); openChat(a); } else if (e.key === 't') openTerm(a); else if (e.key === 'l') act('heart', a, cards.get(a.key)); else if (e.key === 's') act('save', a, cards.get(a.key)); else if (e.key === 'x') cards.get(a.key).stopWork(); else if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); cards.get(a.key).tap(e); }
+  else if (e.key === 'c') { e.preventDefault(); openChat(a); } else if (e.key === 't') openTerm(a); else if (e.key === 'd') openChanges(a); else if (e.key === 'l') act('heart', a, cards.get(a.key)); else if (e.key === 's') act('save', a, cards.get(a.key)); else if (e.key === 'x') cards.get(a.key).stopWork(); else if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); cards.get(a.key).tap(e); }
 });
 async function begin() {
   if (!who) return locked();

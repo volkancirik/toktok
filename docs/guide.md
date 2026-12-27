@@ -55,6 +55,7 @@ Suggestions work for Claude Code, Codex, Cursor CLI, OpenCode, Antigravity CLI a
 | `l` | heart |
 | `c` | comment |
 | `t` | terminal |
+| `d` | all changes |
 | `s` | snooze |
 | `x` | stop (press two times) |
 | `space` | pause |
@@ -72,6 +73,17 @@ Suggestions work for Claude Code, Codex, Cursor CLI, OpenCode, Antigravity CLI a
 | Grok Build | yes | yes |
 | Gemini CLI | made from its source code, not tested | not tested |
 | Copilot, Goose, Amp, Qwen Code, Aider, Droid, Crush | no, TokTok shows their screen | not tested |
+
+## All changes
+
+Tap **Changes** on a card, or **All changes** under Share. TokTok lists each file that is different in the folder of the agent:
+
+- all commits since the branch left the main branch. If the agent works on the main branch itself, all commits that are not pushed
+- all changes without a commit, and new files. TokTok does not show files that git ignores
+
+Tap a file to read its lines. Tap a line to write to the agent about it: the message starts with the file and the line number. **Ask an agent to review** sends the task to another open agent, or to a new one. You can change the text first.
+
+The list is for the folder, not for one agent. If two agents work in one folder, it has the changes of both, and your own. TokTok only reads: it never changes a file, a commit or the state of git. It cannot do this in a folder without git.
 
 ## Pictures
 
