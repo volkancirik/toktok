@@ -11,7 +11,7 @@ import { KINDS, kindOf, makerOf } from './kinds.js';
 import { KEY, looksBusy, parseMenu } from './screen.js';
 import { photoOf, savePhoto } from './photos.js';
 import { change, changes } from './changes.js';
-import { isLimit, readLimits, until } from './limits.js';
+import { isLimit, readLimits, until, waitsItself, when } from './limits.js';
 import { isService, sharedLogs } from './logs/codex.js';
 import { commandsOf } from './commands.js';
 import { PANEL_KEYS, parsePanel, printed } from './panel.js';
@@ -112,7 +112,8 @@ export class Collector extends EventEmitter {
     if (a.menu) a.busy = false;
     // Claude Code says "dialog open" also for a window that asks nothing, such as /usage.
     a.waiting = r.waiting && !a.menu && !(a.panel && r.waiting === 'dialog open') ? r.waiting : null;
-    a.error = r.error || null; this.#limits(a, r, now);
+    a.error = r.error || null; const own = a.menu ? null : waitsItself(tab.screen); if (own) { a.busy = false; a.waiting = null; a.error ??= 'The usage limit is reached.'; }
+    this.#limits(a, r, now, own);
     if (seen === false && !a.menu && !a.waiting) for (const s of a.steps) s.open = false;
     a.id = r.id; a.model = r.model; a.tokens = r.tokens;
     a.title = r.title || tab.name.replace(/^[^\w~/"'(]+/, '').replace(/ \([\w.-]+\)$/, '');
@@ -126,7 +127,7 @@ export class Collector extends EventEmitter {
   }
 
   // The numbers belong to your account, so all agents of one kind share them.
-  #limits(a, r, now) {
+  #limits(a, r, now, own) {
     const all = (this.state.limits ??= {}), old = all[a.kind];
     if (r.limits && !(old?.at >= r.limits.at)) { all[a.kind] = r.limits; this.save(); }
     if (a.panel && a.panel.text !== a.barsText) {
@@ -134,20 +135,31 @@ export class Collector extends EventEmitter {
       // A small terminal shows only a part of the window, so keep the bars that it showed a short time ago.
       if (list.length) { all[a.kind] = { at: now, list: [...list, ...(old && now - old.at < 300000 ? old.list.filter((x) => !list.some((y) => y.name === x.name)) : [])] }; this.save(); }
     } else if (!a.panel) a.barsText = null;
-    if (!a.error || a.busy || !isLimit(a.error)) a.limit = null;
-    else if (a.limit?.text !== a.error || !a.limit.until) { const base = r.since ?? a.steps.findLast((s) => s.t)?.t ?? now; a.limit = { text: a.error, until: until(a.error, base, all[a.kind]?.list) }; }
+    if (!a.error || a.busy || !(own || isLimit(a.error))) a.limit = null;
+    // The time of the error itself: "resets 3pm" in an old session that you open again is a time of that day.
+    else if (a.limit?.text !== a.error || a.limit.at !== r.errorAt || !a.limit.until) { const base = r.errorAt ?? r.since ?? a.steps.findLast((s) => s.t)?.t ?? now; a.limit = { text: a.error, at: r.errorAt, until: until(a.error, base, all[a.kind]?.list) ?? (own && when(`resets ${own[1]}`, now)) }; }
+    if (a.limit) a.limit.own = Boolean(own);
   }
-  #planned(a) { return Boolean(a.limit?.until) && (this.state.later?.[this.#name(a)]?.on ?? this.getConfig().continueAfterLimit) && !(this.state.later?.[this.#name(a)]?.last >= a.limit.until); }
+  // Your choice is for one limit. The next limit of the same agent asks again.
+  #choice(a) { const v = this.state.later?.[this.#name(a)]; return v && Math.abs(v.end - a.limit?.until) < 6e5 ? v : {}; }
+  #planned(a) { return Boolean(a.limit?.until) && !a.limit.own && (this.#choice(a).on ?? this.getConfig().continueAfterLimit) && !(this.state.later?.[this.#name(a)]?.last >= a.limit.until); }
   // true: an agent waits for its limit, and the time comes soon. Then this computer should not sleep.
-  get waits() { return [...this.agents.values()].some((a) => this.#planned(a) && a.limit.until - Date.now() < 12 * 36e5 && Date.now() - a.limit.until < 6e5); }
-  #later(a, v) { const all = { ...this.state.later }; delete all[this.#name(a)]; this.state.later = Object.fromEntries([...Object.entries(all), [this.#name(a), v]].slice(-60)); this.save(); }
-  later(key, on) { const a = this.get(key); if (!a.limit) throw new Refused('This agent does not wait for a limit now.', 'limit'); this.#later(a, { ...this.state.later?.[this.#name(a)], on: Boolean(on), note: undefined }); this.publish(); return { ok: true }; }
-  // Sends one message to each agent that you chose, one minute after its limit ends. Only while it still stands there, and never into a menu. After a day it is too late.
+  get waits() { return [...this.agents.values()].some((a) => (this.#planned(a) || a.limit?.own) && a.limit.until - Date.now() < 12 * 36e5 && Date.now() - a.limit.until < 6e5); }
+  #later(a, v) { v = { last: this.state.later?.[this.#name(a)]?.last, ...v, end: a.limit?.until ?? null }; const all = { ...this.state.later }; delete all[this.#name(a)]; this.state.later = Object.fromEntries([...Object.entries(all), [this.#name(a), v]].slice(-60)); this.save(); }
+  later(key, on, now) {
+    const a = this.get(key); if (!a.limit) throw new Refused('This agent does not wait for a limit now.', 'limit');
+    if (now) return this.#go(a); this.#later(a, { on: Boolean(on) }); this.publish(); return { ok: true };
+  }
+  // First the note, so that a new start of TokTok cannot send it again. The agent can go on in the last moment, so TokTok looks again before it types.
+  async #go(a) {
+    const { until: end } = a.limit; this.#later(a, { ...this.#choice(a), last: Date.now() });
+    return this.say(a.key, this.getConfig().limitText, null, () => a.state === 'limit' && !a.limit.own && a.limit.until === end && !(Date.now() - a.saidAt < 10000));
+  }
+  // Sends one message to each agent that you chose, one minute after its limit ends. Only while it still stands there, and never into a menu or a window. After a day it is too late.
   #resume(now) {
     for (const a of this.agents.values()) {
-      if (a.menu || a.resumes || !this.#planned(a) || now < a.limit.until + 60000 || now > a.limit.until + 864e5) continue;
-      a.resumes = true; this.#later(a, { last: now });                                    // first the note, so that a new start of TokTok cannot send it again
-      this.say(a.key, this.getConfig().limitText).catch((e) => { this.#later(a, { last: now, note: e.message }); this.publish(); }).finally(() => { a.resumes = false; });
+      if (a.state !== 'limit' || a.panel || a.resumes || !this.#planned(a) || now < a.limit.until + 60000 || now > a.limit.until + 864e5) continue;
+      a.resumes = true; this.#go(a).catch((e) => { if (e.code === 'late') return; if (a.limit) this.#later(a, { note: e.message }); this.publish(); }).finally(() => { a.resumes = false; });
     }
   }
   // Opens the usage window in an agent that does nothing now, reads the bars, and closes it.
@@ -155,10 +167,11 @@ export class Collector extends EventEmitter {
     const K = KINDS[kind]; if (!K?.bars) throw new Refused('TokTok cannot ask this agent for its limits.', 'limit');
     const rest = { idle: 0, done: 1, trouble: 2 }, a = [...this.agents.values()].filter((x) => x.kind === kind && x.group in rest && x.state !== 'stuck').sort((x, y) => rest[x.group] - rest[y.group])[0];
     if (!a) throw new Refused(`TokTok asks an open ${K.label} agent that does nothing now. There is none.`, 'agent');
-    const from = Date.now(), fresh = () => this.state.limits?.[kind]?.at >= from; await this.say(a.key, '/usage');
-    // The bars can come one after the other.
-    for (let i = 0, more = 0; i < 24 && more < 3; i++) { await wait(500); await this.#queue(a, () => this.#fresh(a)); this.#show(a); if (fresh()) more++; }
-    await this.#queue(a, () => this.#shut(a)); if (!fresh()) throw new Refused(`TokTok found no numbers in the window of ${K.label}. Open the terminal to check.`, 'limit');
+    const from = Date.now(), fresh = () => this.state.limits?.[kind]?.at >= from; await this.say(a.key, '/usage', null, () => a.group in rest && a.state !== 'stuck');
+    // The bars can come one after the other. The window must close, also if the terminal fails one time.
+    try { for (let i = 0, more = 0; i < 24 && more < 3; i++) { await wait(500); await this.#queue(a, () => this.#fresh(a)); this.#show(a); if (fresh()) more++; } }
+    finally { const shut = () => this.#queue(a, async () => { await this.#fresh(a); await this.#shut(a); }); await shut().catch(() => wait(700).then(shut)); }
+    if (!fresh()) throw new Refused(`TokTok found no numbers in the window of ${K.label}. Open the terminal to check.`, 'limit');
     return { ok: true };
   }
   #bars() {
@@ -201,7 +214,7 @@ export class Collector extends EventEmitter {
     return {
       key: a.key, id: a.id, kind: a.kind, label: KINDS[a.kind].label, logo: KINDS[a.kind].logo, maker: makerOf(a.model, a.kind), model: a.model, tokens: a.tokens,
       title: cut(a.title, 120), cwd: a.proc.cwd, folder: path.basename(a.proc.cwd), group: a.group, state: a.state, since: a.since, why: why(a, now), facts: facts(steps),
-      error: a.error, limit: a.limit && { until: a.limit.until, planned: this.#planned(a), note: this.state.later?.[name]?.note }, menu: a.menu && { kind: a.menu.kind, title: a.menu.title, command: a.menu.command, part: a.menu.part, context: a.menu.context, edit: a.menu.edit && { ...a.menu.edit, file: path.relative(a.proc.cwd, path.resolve(a.proc.cwd, a.menu.edit.file)) }, sig: a.menu.sig, options: a.menu.options.map(({ label, note, checked }) => ({ label, note, checked })), loss: this.#loss(a, now) },
+      error: a.error, limit: a.limit && { until: a.limit.until, planned: this.#planned(a), own: a.limit.own, note: this.#choice(a).note }, menu: a.menu && { kind: a.menu.kind, title: a.menu.title, command: a.menu.command, part: a.menu.part, context: a.menu.context, edit: a.menu.edit && { ...a.menu.edit, file: path.relative(a.proc.cwd, path.resolve(a.proc.cwd, a.menu.edit.file)) }, sig: a.menu.sig, options: a.menu.options.map(({ label, note, checked }) => ({ label, note, checked })), loss: this.#loss(a, now) },
       panel: a.panel && { title: a.panel.title, text: a.panel.text, keys: a.panel.keys },
       needsTerminal: Boolean(a.waiting), replies: a.replies || [], pinned: this.state.pins.includes(name), hearts: this.state.hearts[name] || 0,
       chats: a.steps.filter((s) => ['say', 'user', 'screen'].includes(s.kind)).length, turn: lastUser + 1,
@@ -247,14 +260,15 @@ export class Collector extends EventEmitter {
     });
   }
 
-  // photo: a JPEG as base64 text, or nothing.
-  say(key, text, photo) {
+  // photo: a JPEG as base64 text, or nothing. only: a message that TokTok sends by itself goes out only if this is still true.
+  say(key, text, photo, only) {
     const a = this.get(key), bytes = photo ? photoOf(photo) : null; if (photo && !bytes) throw new Refused('This is not a picture that TokTok can send.', 'photo');
     // Only text and line breaks. Control characters could press keys.
     const t = String(text ?? '').replace(/\r\n?/g, '\n').replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, ' ').trim().slice(0, 20000) || (bytes ? 'Look at this picture.' : '');
     if (!t) throw new Refused('The message is empty.', 'empty');
     return this.#queue(a, async () => {
       if (await this.#fresh(a, true)) throw new Refused('A menu is open. Answer it first, because typed text could pick a choice.', 'menu');
+      if (only) { this.#show(a); if (!only()) throw new Refused('The agent goes on already.', 'late'); }
       await this.#shut(a); if (attached(a.tab.screen)) throw new Refused('The input line of the agent already has a picture. Open the terminal to check.', 'draft');
       const before = a.tab.screen, file = bytes && await this.#attach(a, savePhoto(bytes)), command = !file && /^\/[\w:.-]+( [^\n]*)?$/.test(t);
       // As a paste, the text cannot press keys if a menu opens at this moment. Commands such as /compact work only as typed text.
@@ -268,10 +282,10 @@ export class Collector extends EventEmitter {
         await wait(500);
       }
       const draft = draftBefore(a.tab.screen, t);
-      if (file ? tight(draft).replace(tight(file), '').replace(ATTACHED, '') : draft) throw new Refused(`The input line already had the text "${cut(draft, 60)}". Your message is now behind it, and nothing is sent. Open the terminal to check.`, 'draft');
+      if (file ? tight(draft).replace(tight(file), '').replace(ATTACHED, '') : draft) throw new Refused(`The input line already had the text "${cut(draft, 60)}". ${!file && t.length < 13 && await this.#undo(a, t) ? 'So nothing is sent.' : 'Your message is now behind it, and nothing is sent.'} Open the terminal to check.`, 'draft');
       // An agent can get its real name only with this message, so the picture also stands under the key.
       if (file) { const all = (this.state.photos ??= {}); for (const n of new Set([this.#name(a), a.key])) all[n] = [...(all[n] ?? []), { text: t, file, t: Date.now() }].slice(-30); this.save(); }
-      await a.tab.terminal.write(a.tab.id, KEY.enter); a.sent = t;
+      await a.tab.terminal.write(a.tab.id, KEY.enter); a.sent = t; a.saidAt = Date.now();
       if (command && a.log) (a.asked = (a.asked ?? []).slice(-9)).push({ step: screenStep(t, '', { t: Date.now() }), id: a.id, at: (a.log.dropped || 0) + (a.last?.steps ?? a.steps).length, before });
       const unsent = KINDS[a.kind].unsent;
       for (let i = 0; unsent; i++) {
@@ -283,6 +297,12 @@ export class Collector extends EventEmitter {
       wait(400).then(() => this.#fresh(a)).then(() => this.#show(a)).catch(() => {});
       return { ok: true };
     });
+  }
+
+  // Takes back a short command, letter by letter, and only while the input line ends with it.
+  async #undo(a, t) {
+    for (let i = t.length; i > 0; i--) { if (!tight(inputText(a.tab.screen)).endsWith(tight(t.slice(0, i)))) return false; await a.tab.terminal.write(a.tab.id, '\x7f'); await wait(80); if (await this.#fresh(a)) return false; }
+    return true;
   }
 
   // Each agent turns the pasted path of a picture into an attached picture. One that cannot do this keeps the path as text, and can open it.

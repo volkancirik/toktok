@@ -98,9 +98,12 @@ The list is for the folder, not for one agent. If two agents work in one folder,
 
 **Check now** opens `/usage` in an agent that does nothing at that moment, reads the bars, and closes the window. TokTok never does this by itself.
 
-If an agent stops at a limit, its card says until when. Tap **Continue by itself then**, and TokTok sends one message to the agent one minute after the limit ends: `limitText`. To do this for all agents, turn on `continueAfterLimit`.
+If an agent stops at a limit, its card says until when. Tap **Continue by itself then**, and TokTok sends one message to the agent one minute after the limit ends: `limitText`. This is for one limit. To do it for all agents and all limits, turn on `continueAfterLimit`.
 
-- TokTok sends it only if the agent still stands at that limit. If a menu is open, it waits. If the input line holds a text, it sends nothing, and the card says why.
+- Claude Code can wait and continue by itself, if the limit ends in less than 24 hours. Then its card says so, and TokTok sends nothing. If it opens a menu, answer the menu on the card.
+- Cursor CLI writes no limit into its log, so its card cannot say it.
+
+- TokTok sends it only if the agent still stands at that limit. If a menu or a window is open, it waits. If the input line holds a text, it sends nothing, and the card says why. The message then stands behind your text.
 - It sends one message for each limit, also if you start TokTok again. After 24 hours it is too late, and TokTok sends nothing.
 - TokTok must run at that time. In the last 12 hours before it, TokTok keeps a Mac awake, if `awake` is on.
 

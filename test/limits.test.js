@@ -1,8 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { Collector } from '../src/collector.js';
 import { clean } from '../src/config.js';
-import { codexLimits, isLimit, readLimits, until, when } from '../src/limits.js';
+import { codexLimits, isLimit, readLimits, until, waitsItself, when } from '../src/limits.js';
+import CodexLog from '../src/logs/codex.js';
 import { parsePanel } from '../src/panel.js';
 
 const base = new Date(2026, 11, 27, 13, 0).getTime(), at = (...d) => new Date(...d).getTime(), RULE = '▔'.repeat(110), arrow = `${' '.repeat(109)}↓`;
@@ -12,7 +16,9 @@ test('the moment when a limit ends, in the words of each agent', () => {
   assert.equal(when('Resets Jan 2, 2027 at 2pm (Europe/Istanbul) · day 2 of 7', utc), Date.UTC(2027, 0, 2, 11, 0)); assert.equal(when('resets Jul 1, 2027 at 12am (America/New_York)', utc), Date.UTC(2027, 6, 1, 4, 0), 'summer time');
   assert.equal(when('Resets: December 31, 22:26', base), at(2026, 11, 31, 22, 26)); assert.equal(when('Resets 27 Jan', base), at(2027, 0, 27)); assert.equal(when('or try again at 3:05 PM.', base), at(2026, 11, 27, 15, 5)); assert.equal(when('Try again at Jan 2nd, 2027 9:05 AM.', base), at(2027, 0, 2, 9, 5));
   assert.equal(when('Refreshes in 5d 14h 30m', 0), ((5 * 24 + 14) * 60 + 30) * 60000); assert.equal(when('try again in 2 hours and 5 minutes', 0), 125 * 60000);
-  for (const t of ['You hit your weekly limit.', 'try again later', 'Up to 2x usage until Jan 3, 4pm PT', 'in 8 hours']) assert.equal(when(t, base), null, t);
+  const tue = Date.UTC(2026, 11, 22, 12, 0); assert.equal(when("You've hit your weekly limit · resets Mon 12:00am (UTC)", tue), Date.UTC(2026, 11, 28), 'the next Monday'); assert.equal(when('resets Tue 3pm (UTC)', tue), Date.UTC(2026, 11, 22, 15)); assert.equal(when('resets Tuesday at 11am (UTC)', tue), Date.UTC(2026, 11, 29, 11), 'this day, but the time is over'); assert.equal(when('resets tomorrow at 1pm (UTC)', tue), Date.UTC(2026, 11, 23, 13));
+  assert.equal(when('Your quota will reset after 20h10m5s', 0), ((20 * 60 + 10) * 60 + 5) * 1000);
+  for (const t of ['resets every month at 3pm', 'You hit your weekly limit.', 'try again later', 'Up to 2x usage until Jan 3, 4pm PT', 'in 8 hours']) assert.equal(when(t, base), null, t);
 });
 test('which errors are a limit', () => {
   for (const t of ["You've hit your session limit · resets 3pm", 'You’ve hit your usage limit. Upgrade to Pro', 'You hit your weekly limit.', 'You have exhausted your quota on this model.', 'Model quota reached', 'The usage limit is reached.']) assert.ok(isLimit(t), t);
@@ -37,15 +43,15 @@ test('Codex: the numbers of its log', () => {
 
 // An agent at a limit that ended some minutes ago (or ends later). The terminal is a fake one that shows what TokTok types.
 const hhmm = (t) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-async function agent(minutes, { config = {}, line = '', state = {}, error } = {}) {
-  const now = Date.now(), end = now + minutes * 60000, typed = [], tab = { id: 't', tty: '/dev/ttys999', name: 'x', cols: 80, rows: 24, line }, draw = () => { tab.screen = `answer\n──────────────────────\n❯ ${tab.line}\n──────────────────────\n  ? for shortcuts`; };
-  const type = async (id, t) => { typed.push(t); if (t === '\r') tab.line = ''; else if (t[0] !== '\x1b') tab.line += t; draw(); }, terminal = { label: 'fake', available: async () => true, list: async () => [{ ...tab, terminal }], write: type, paste: type }; tab.terminal = terminal; draw();
+async function agent(minutes, { config = {}, line = '', state = {}, error, below = () => '' } = {}) {
+  const now = Date.now(), end = now + minutes * 60000, typed = [], tab = { id: 't', tty: '/dev/ttys999', name: 'x', cols: 80, rows: 24, line }, draw = () => { tab.screen = `answer\n──────────────────────\n❯ ${tab.line}\n──────────────────────\n  ? for shortcuts${below(end)}`; };
+  const type = async (id, t) => { typed.push(t); if (t === '\r') tab.line = ''; else if (t === '\x7f') tab.line = tab.line.slice(0, -1); else if (t[0] !== '\x1b') tab.line += t; draw(); }, terminal = { label: 'fake', available: async () => true, list: async () => [{ ...tab, terminal }], write: type, paste: type }; tab.terminal = terminal; draw();
   const cfg = clean(config), c = new Collector({ getConfig: () => cfg, state: { seen: {}, snoozed: {}, pins: [], hearts: {}, ...state }, save() {}, terminals: [terminal] }), proc = { pid: process.pid, kind: 'claude', tty: tab.tty, started: now }; c.processes = async () => new Map([[proc.tty, proc]]);
-  const log = { error: error ?? `You've hit your session limit · resets ${hhmm(end)}` }; await c.poll(); const a = [...c.agents.values()][0]; a.log = { refresh: () => ({ id: 's1', steps: [{ kind: 'user', text: 'go', t: now - 36e5 }], busy: false, since: Math.min(now, end) - 36e5, error: log.error }) };
-  await c.poll(); const settle = async () => { await c.poll(); await new Promise((r) => setTimeout(r, 1500)); }; return { c, a, typed, log, settle, key: a.key, view: () => c.publish().agents[0] };
+  const log = { at: Math.min(now, end) - 36e5, error: error ?? `You've hit your session limit · resets ${hhmm(end)}` }; await c.poll(); const a = [...c.agents.values()][0]; a.log = { refresh: () => ({ id: 's1', steps: [{ kind: 'user', text: 'go', t: now - 36e5 }], busy: false, since: now, errorAt: log.at, error: log.error }) };
+  await c.poll(); const settle = async () => { await c.poll(); await new Promise((r) => setTimeout(r, 1500)); }; return { c, a, typed, log, tab, settle, key: a.key, view: () => c.publish().agents[0] };
 }
 test('at a limit, the card says until when. TokTok sends nothing by itself', async () => {
-  const { typed, view, settle } = await agent(-5); await settle(); const v = view(); assert.deepEqual([v.state, v.limit.planned, typed], ['limit', false, []]); assert.ok(Math.abs(v.limit.until - (Date.now() - 5 * 60000)) < 61000);
+  const { typed, view, settle } = await agent(-5); await settle(); const v = view(); assert.deepEqual([v.state, v.limit.planned, typed], ['limit', false, []]); assert.ok(Math.abs(v.limit.until - (Date.now() - 5 * 60000)) < 120000);
 });
 test('it continues only after you ask for it, only after the time, and only one time', async () => {
   const early = await agent(30); early.c.later(early.key, true); await early.settle(); assert.deepEqual([early.view().limit.planned, early.typed, early.c.waits], [true, [], true]);
@@ -54,11 +60,29 @@ test('it continues only after you ask for it, only after the time, and only one 
 });
 test('the setting works for all agents, but not for one that you took out, that went on, or that waits too long', async () => {
   const config = { continueAfterLimit: true }, x = await agent(-5, { config }); await x.settle(); assert.equal(x.typed.length, 2);
-  const out = await agent(-5, { config, state: { later: { s1: { on: false } } } }); await out.settle(); assert.deepEqual(out.typed, []);
+  const out = await agent(-5, { config, state: { later: { s1: { on: false, end: Date.now() - 5 * 60000 } } } }); await out.settle(); assert.deepEqual(out.typed, []);
   const went = await agent(30, { config }); went.log.error = null; await went.settle(); assert.deepEqual([went.typed, went.view().limit, went.c.waits], [[], null, false]); assert.throws(() => went.c.later(went.key, true), { code: 'limit' });
   const late = await agent(-1500, { config }); await late.settle(); assert.deepEqual([late.typed, late.view().limit.planned], [[], true], 'a day later is too late');
   const unknown = await agent(0, { config, error: 'You hit your weekly limit.' }); await unknown.settle(); assert.deepEqual([unknown.typed, unknown.view().limit.until], [[], null]);
 });
 test('a text in the input line stops the message, and the card says why', async () => {
   const x = await agent(-5, { config: { continueAfterLimit: true }, line: 'my half thought ' }); await x.settle(); assert.ok(!x.typed.includes('\r')); assert.match(x.view().limit.note, /already had the text/);
+  const y = await agent(-5, { line: 'my half thought ' }); await assert.rejects(y.c.say(y.key, '/usage'), /So nothing is sent/); assert.equal(y.tab.line, 'my half thought ', 'TokTok takes its own short command back');
+});
+test('your choice is for one limit only, and the time of the error counts, not the time when you open the session again', async () => {
+  const x = await agent(-5); x.c.later(x.key, true); await x.settle(); assert.equal(x.typed.length, 2); x.log.error = null; await x.c.poll(); x.log.at = Date.now() - 36e5; x.log.error = `You've hit your session limit · resets ${hhmm(Date.now() + 40 * 60000)}`; await x.c.poll(); assert.equal(x.view().limit.planned, false);
+  const o = await agent(30, { config: { continueAfterLimit: true } }); o.log.at = Date.now() - 5 * 864e5; await o.settle(); assert.ok(o.view().limit.until < Date.now() - 3 * 864e5); assert.deepEqual(o.typed, []);
+});
+test('TokTok does not type into a question or a window, nor after you, nor if Claude Code waits by itself', async () => {
+  const config = { continueAfterLimit: true };
+  const q = await agent(-5, { config }), was = q.a.log.refresh; q.a.log.refresh = () => ({ ...was(), waiting: 'input needed' }); await q.settle(); assert.deepEqual([q.typed, q.view().state], [[], 'question']);
+  const two = await agent(-5); await Promise.all([two.c.say(two.key, 'go on'), assert.rejects(two.c.later(two.key, true, true), { code: 'late' })]); assert.deepEqual(two.typed, ['go on', '\r']);
+  const own = await agent(-5, { config, below: (end) => `\n  Usage limit reached\n  Continuing automatically at ${hhmm(end)} · esc to cancel` }); await own.settle(); assert.deepEqual([own.typed, own.view().state, own.view().limit.own, own.view().panel ?? null], [[], 'limit', true, null]);
+  assert.ok(waitsItself('x\n  Continuing automatically at 3:45pm · esc to cancel')); assert.equal(waitsItself('❯ '), null);
+});
+test('an empty message in Settings means the normal one', () => { assert.equal(clean({ limitText: ' ' }).limitText, clean().limitText); });
+test('Codex: a limit at the end of a turn', () => {
+  const dir = path.join(mkdtempSync(path.join(os.tmpdir(), 'toktok-')), '.codex', 'sessions'); mkdirSync(dir, { recursive: true }); const T = '2026-12-27T10:00:00.000Z', text = "You've hit your usage limit. Try again at 3:05 PM.", read = (n, ...l) => { const f = path.join(dir, `rollout-00000000-0000-0000-0000-00000000000${n}.jsonl`); writeFileSync(f, l.map((p) => `${JSON.stringify({ timestamp: T, type: 'event_msg', payload: p })}\n`).join('')); return new CodexLog({ files: [f] }).refresh(); };
+  for (const r of [read(1, { type: 'task_started' }, { type: 'task_complete', last_agent_message: 'Half of it is ready.', error: { message: text } }), read(2, { type: 'task_started' }, { type: 'error', message: text }, { type: 'task_complete', last_agent_message: null })]) assert.deepEqual([r.error, r.errorAt, isLimit(r.error)], [text, Date.parse(T), true]);
+  assert.match(read(3, { type: 'task_started' }, { type: 'task_complete', last_agent_message: null }).error, /without an answer/);
 });

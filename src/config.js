@@ -53,7 +53,7 @@ export function clean(input = {}) {
     if (okay[k]) { if (okay[k](v)) out[k] = k === 'buttons' ? { ...d, ...Object.fromEntries(Object.entries(v).filter(([n]) => n in d)) } : v; }
     else if (Array.isArray(d)) { if (list(v)) out[k] = v.map((x) => x.trim().slice(0, k === 'savedReplies' ? 500 : 4096)).filter(Boolean); }
     else if (typeof d === 'number') { if (Number.isFinite(v) && v > 0) out[k] = Math.round(v); }
-    else if (typeof v === typeof d) out[k] = typeof v === 'string' ? v.slice(0, 500) : v;
+    else if (typeof v === typeof d) out[k] = typeof v !== 'string' ? v : v.trim() ? v.slice(0, 500) : d;
   }
   return out;
 }
