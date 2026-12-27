@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.TOKTOK_HOME = mkdtempSync(path.join(os.tmpdir(), 'toktok-'));
-const { Collector } = await import('../src/collector.js'), { clean } = await import('../src/config.js'), { photoOf, savePhoto } = await import('../src/photos.js');
+const { Collector } = await import('../src/collector.js'), { clean } = await import('../src/config.js'), { clearNotes, photoOf, savePhoto } = await import('../src/photos.js'), { KINDS } = await import('../src/kinds.js');
 const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 7)]), data = jpeg.toString('base64');
 
 // A fake agent. show: how its input line shows the path of a picture.
@@ -33,10 +33,24 @@ test('agents show a picture in different ways', async () => {
 test('a picture never goes out with a text that you did not send', async () => {
   const a = agent(mark, { line: 'half a thought ' }); await assert.rejects(a.c.say('k', 'Look', data), { code: 'draft' }); assert.ok(!a.typed.includes('\r'));
   const b = agent(mark, { line: '[Image #1] ' }); await assert.rejects(b.c.say('k', 'Look', data), { code: 'draft' }); assert.deepEqual(b.typed, []);
+  const g = agent(mark, { kind: 'grok' }); g.tab.screen += '\n  ▸ 📎 1 media attached (file, 54 KB, image/png)'; await assert.rejects(g.c.say('k', 'only words'), { code: 'draft' }); assert.deepEqual(g.typed, [], 'a picture that waits does not go out with other words');
+});
+test('each picture belongs to one message, also with the same words', () => {
+  const { c } = agent(mark), a = c.agents.get('k'), T = Date.now(), user = (text, t) => ({ kind: 'user', text, t }), see = (...steps) => { a.log.refresh = () => ({ id: 'i', steps, busy: false, since: 2 }); a.steps = steps; return c.publish().agents[0].steps.map((s) => [s.text, a.steps[steps.indexOf(steps.find((x) => x.t === s.t && x.text === s.text))]?.picFile ?? null]); };
+  const note = (file, t, text = 'Continue') => ({ file, text, t }); c.state.photos = { i: [note('/p/1.jpg', T)], k: [note('/p/1.jpg', T)] };
+  assert.deepEqual(see(user('Continue', T - 4000), user('[Image #1] Continue', T + 50), user('Continue', T + 9000), user('Continue with the login page', T + 9900)), [['Continue', null], ['Continue', '/p/1.jpg'], ['Continue', null], ['Continue with the login page', null]]);
+  assert.deepEqual(see(user('Continue', T + 9000)), [['Continue', null]], 'also after the message with the picture is out of the log');
+  c.state.photos = { i: [note('/p/1.jpg', T, 'Look at this picture.'), note('/p/2.jpg', T + 10, 'Look at this picture.')] }; const same = [user('/p/1.jpg Look at this picture.', T + 99), user('/p/2.jpg Look at this picture.', T + 99)]; c.publish(); a.steps = same; a.log.refresh = () => ({ id: 'i', steps: same, busy: false, since: 2 }); c.publish(); assert.deepEqual(same.map((s) => [s.picFile, s.text]), [['/p/1.jpg', 'Look at this picture.'], ['/p/2.jpg', 'Look at this picture.']], 'a log without a time for each message');
+});
+test('Cursor: a message with a picture that still stands in the input line', () => {
+  const { unsent } = KINDS.cursor, f = '/Users/me/.toktok/photos/photo-1-abcdef01.jpg'; for (const l of ['Look at this', '[Image #1] Look at this', '[Image 1]', `${f} Look at this`, f.slice(0, 40)]) assert.equal(unsent(`x\n → ${l}`, 'Look at this', f), true, l);
+  for (const l of ['Add a follow-up', 'other words']) assert.equal(unsent(`x\n → ${l}`, 'Look at this', f), false, l); assert.equal(unsent('x\n → [Image #1]', 'Look at this'), false);
 });
 test('TokTok takes only a JPEG of a normal size, and keeps it for a week', async () => {
   assert.ok(photoOf(data)); for (const bad of ['', 'aGVsbG8=', Buffer.from('<svg onload=alert(1)>'.repeat(20)).toString('base64'), Buffer.concat([jpeg, Buffer.alloc(4e6)]).toString('base64'), {}, 5]) assert.equal(photoOf(bad), null);
   const { c, typed } = agent(mark); assert.throws(() => c.say('k', 'Look', 'aGVsbG8='), { code: 'photo' }); assert.deepEqual(typed, []);
   const dir = mkdtempSync(path.join(os.tmpdir(), 'toktok-')), DAY = 86400000, now = Date.now(); writeFileSync(path.join(dir, 'mine.jpg'), 'x');
   const old = savePhoto(jpeg, dir, now - 8 * DAY), young = savePhoto(jpeg, dir, now - 6 * DAY); savePhoto(jpeg, dir, now); assert.deepEqual([existsSync(old), existsSync(young), readdirSync(dir).length], [false, true, 3], 'other files stay');
+  const notes = { a: [{ t: now - 8 * DAY }], b: [{ t: now - 8 * DAY }, { t: now }] }; assert.equal(clearNotes(notes, now), true); assert.deepEqual(notes, { b: [{ t: now }] }); assert.equal(clearNotes(notes, now), false);
+  assert.deepEqual([clean({ savedReplies: ['ok', 'x'.repeat(900)] }).savedReplies.map((x) => x.length), clean({ hideFolders: [`/${'x'.repeat(900)}`] }).hideFolders[0].length], [[2, 500], 901], 'one long line does not delete the others');
 });

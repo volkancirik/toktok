@@ -154,7 +154,7 @@ export class Collector extends EventEmitter {
       panel: a.panel && { title: a.panel.title, text: a.panel.text, keys: a.panel.keys },
       needsTerminal: Boolean(a.waiting), replies: a.replies || [], pinned: this.state.pins.includes(name), hearts: this.state.hearts[name] || 0,
       chats: a.steps.filter((s) => ['say', 'user', 'screen'].includes(s.kind)).length, turn: lastUser + 1,
-      steps: steps.map((s, i) => ({ ...s, n: (a.log?.dropped || 0) + a.steps.length - steps.length + i, file: s.file && (path.relative(a.proc.cwd, s.file).startsWith('..') ? path.basename(s.file) : path.relative(a.proc.cwd, path.resolve(a.proc.cwd, s.file))), image: s.image ? true : undefined, photo: s.kind === 'user' && s.picFile ? true : undefined, pic: s.kind === 'run' && s.picFile ? path.relative(a.proc.cwd, s.picFile) : undefined, picFile: undefined, full: undefined })),
+      steps: steps.map((s, i) => ({ ...s, was: undefined, n: (a.log?.dropped || 0) + a.steps.length - steps.length + i, file: s.file && (path.relative(a.proc.cwd, s.file).startsWith('..') ? path.basename(s.file) : path.relative(a.proc.cwd, path.resolve(a.proc.cwd, s.file))), image: s.image ? true : undefined, photo: s.kind === 'user' && s.picFile ? true : undefined, pic: s.kind === 'run' && s.picFile ? path.relative(a.proc.cwd, s.picFile) : undefined, picFile: undefined, full: undefined })),
       cols: a.tab.cols, rows: a.tab.rows, terminal: a.tab.terminal.label, logError: a.logError,
     };
   }
@@ -204,7 +204,8 @@ export class Collector extends EventEmitter {
     if (!t) throw new Refused('The message is empty.', 'empty');
     return this.#queue(a, async () => {
       if (await this.#fresh(a, true)) throw new Refused('A menu is open. Answer it first, because typed text could pick a choice.', 'menu');
-      await this.#shut(a); const before = a.tab.screen, file = bytes && await this.#attach(a, savePhoto(bytes)), command = !file && /^\/[\w:.-]+( [^\n]*)?$/.test(t);
+      await this.#shut(a); if (attached(a.tab.screen)) throw new Refused('The input line of the agent already has a picture. Open the terminal to check.', 'draft');
+      const before = a.tab.screen, file = bytes && await this.#attach(a, savePhoto(bytes)), command = !file && /^\/[\w:.-]+( [^\n]*)?$/.test(t);
       // As a paste, the text cannot press keys if a menu opens at this moment. Commands such as /compact work only as typed text.
       if (!file && /^[/!]\S*[^\n]*$/.test(t)) await a.tab.terminal.write(a.tab.id, t); else await a.tab.terminal.paste(a.tab.id, file ? ` ${t}` : t);
       await wait(Math.min(1200, 250 + t.length / 4));
@@ -217,13 +218,14 @@ export class Collector extends EventEmitter {
       }
       const draft = draftBefore(a.tab.screen, t);
       if (file ? tight(draft).replace(tight(file), '').replace(ATTACHED, '') : draft) throw new Refused(`The input line already had the text "${cut(draft, 60)}". Your message is now behind it, and nothing is sent. Open the terminal to check.`, 'draft');
-      if (file) { const all = (this.state.photos ??= {}), n = this.#name(a); all[n] = [...(all[n] ?? []), { text: t, file, t: Date.now() }].slice(-30); this.save(); }
+      // An agent can get its real name only with this message, so the picture also stands under the key.
+      if (file) { const all = (this.state.photos ??= {}); for (const n of new Set([this.#name(a), a.key])) all[n] = [...(all[n] ?? []), { text: t, file, t: Date.now() }].slice(-30); this.save(); }
       await a.tab.terminal.write(a.tab.id, KEY.enter); a.sent = t;
       if (command && a.log) (a.asked = (a.asked ?? []).slice(-9)).push({ step: screenStep(t, '', { t: Date.now() }), id: a.id, at: (a.log.dropped || 0) + (a.last?.steps ?? a.steps).length, before });
       const unsent = KINDS[a.kind].unsent;
       for (let i = 0; unsent; i++) {
         await wait(700);
-        if (await this.#fresh(a) || !unsent(a.tab.screen, t)) break;
+        if (await this.#fresh(a) || !unsent(a.tab.screen, t, file)) break;
         if (i === 6) throw new Refused('The message is typed, but the agent did not take it. Open the terminal and press Enter.', 'stuck');
         await a.tab.terminal.write(a.tab.id, KEY.enter);
       }
@@ -234,21 +236,22 @@ export class Collector extends EventEmitter {
 
   // Each agent turns the pasted path of a picture into an attached picture. One that cannot do this keeps the path as text, and can open it.
   async #attach(a, file) {
-    const seen = () => { const line = inputText(a.tab.screen); return line.search(ATTACHED) >= 0 || /\d media attached/.test(a.tab.screen); };
-    if (seen()) throw new Refused('The input line of the agent already has a picture. Open the terminal to check.', 'draft');
     await a.tab.terminal.paste(a.tab.id, file);
     for (let i = 0; i < 16; i++) {
       await wait(400); if (await this.#fresh(a)) throw new Refused('A menu opened while TokTok sent the picture. The message was not sent. Open the terminal to check.', 'menu');
-      if (seen() || (i > 3 && tight(inputText(a.tab.screen)).includes(tight(path.basename(file))))) return file;
+      if (attached(a.tab.screen) || (i > 3 && tight(inputText(a.tab.screen)).includes(tight(path.basename(file))))) return file;
     }
     throw new Refused('The agent did not take the picture, so nothing is sent. It may still be starting. Try again, or open the terminal to check.', 'stuck');
   }
-  // Shows the pictures that you sent next to your messages. The log of an agent has only a mark for them.
+  // Shows the pictures that you sent next to your messages. The log of an agent has only a mark for them, or the path.
+  // Each picture belongs to one message: the first one after it with the same words. TokTok notes the time of that message.
   #photos(a, steps) {
     const all = [a.id, a.key].flatMap((n) => this.state.photos?.[n] ?? []); if (!all.length) return;
-    for (const s of steps) if (s.kind === 'user' && s.picFile === undefined) {
-      const text = s.text.replace(/^(\s*\[Image #?\d+\])+/i, '').trim(), p = all.findLast((x) => s.t >= x.t - 5000 && (text.startsWith(x.text.slice(0, 2000)) || text.includes(x.file)));
-      s.picFile = p?.file ?? null; if (p) s.text = p.text;
+    const said = steps.filter((s) => s.kind === 'user'), used = new Set(said.map((s) => s.picFile)), flat = said.length > 1 && new Set(said.map((s) => s.t)).size === 1; // some logs have no time for each message
+    for (const s of said) if (s.picFile === undefined) {
+      const words = (x) => tight(s.text.replaceAll(x.file, '').replace(ATTACHED, '')), same = (x) => { const w = words(x), t = tight(x.text); return w === t || (w.length > 1000 && t.startsWith(w.replace(/…$/, ''))); };
+      const p = all.find((x) => !used.has(x.file) && (x.at && !flat ? x.at === s.t : s.t >= x.t - 1000) && same(x)); s.picFile = p?.file ?? null;
+      if (p) { used.add(p.file); s.was = s.text; s.text = p.text; if (!p.at) { for (const x of all) if (x.file === p.file) x.at = s.t; this.save(); } }
     }
   }
 
@@ -297,7 +300,7 @@ export class Collector extends EventEmitter {
   // Some agents put your last message back into the input line when they stop. There it would mix with your next one.
   // So TokTok deletes it, but only if it is exactly that message. Ctrl+U deletes one line.
   async #takeBack(a) {
-    const mine = [a.sent, a.steps.findLast((s) => s.kind === 'user')?.text].filter(Boolean).map(tight); await wait(300);
+    const mine = [a.sent, ...(({ was, text } = {}) => [was, text])(a.steps.findLast((s) => s.kind === 'user'))].filter(Boolean).map(tight); await wait(300);
     if (await this.#fresh(a)) return; let was = tight(inputText(a.tab.screen)); if (!was || !mine.includes(was)) return;
     for (let i = 0; i < 40; i++) {
       await a.tab.terminal.write(a.tab.id, KEY.ctrlU); await wait(120); if (await this.#fresh(a)) return;
@@ -377,6 +380,8 @@ export function complete(menu, steps) {
 
 // The text in the input line of the agent, also if it goes over many lines.
 const tight = (t) => t.replace(/\s+/g, ''), ATTACHED = /\[Image ?#?\d+\]/gi;
+// A picture waits in the input line. Grok shows it in a line of its own near the end of the screen.
+const attached = (screen) => inputText(screen).search(ATTACHED) >= 0 || /\d media attached/.test(screen.trimEnd().split('\n').slice(-12).join('\n'));
 export function inputText(screen) {
   const l = screen.split('\n').map((x) => x.trimEnd()), end = l.findLastIndex((x) => /^\s*╹▀/.test(x)), out = [];
   if (end > 0) { for (let i = end - 2; i >= 0 && /^\s*┃/.test(l[i]) && !/┃.*\S.*┃$/.test(l[i]); i--) out.unshift(l[i].replace(/^\s*┃/, '').trim()); return out.join(' ').trim(); }      // OpenCode: a box without a sign, and its last line names the model. Its list of commands above has a line on both sides
