@@ -9,6 +9,7 @@ import iterm from './terminals/iterm.js';
 import tmux from './terminals/tmux.js';
 import { KINDS, kindOf, makerOf } from './kinds.js';
 import { KEY, looksBusy, parseMenu } from './screen.js';
+import { photoOf, savePhoto } from './photos.js';
 import { commandsOf } from './commands.js';
 import { PANEL_KEYS, parsePanel, printed } from './panel.js';
 import { classify, endsWithQuestion, facts, isSnoozed, rank, why } from './feed.js';
@@ -142,6 +143,7 @@ export class Collector extends EventEmitter {
 
   #view(a, now) {
     const steps = a.steps.slice(-80), lastUser = steps.findLastIndex((s) => s.kind === 'user'), name = this.#name(a);
+    this.#photos(a, steps);
     for (const s of steps) if (s.kind === 'run' && !s.open && s.picFile === undefined) s.picFile = picture(s, a.proc.cwd);
     return {
       key: a.key, id: a.id, kind: a.kind, label: KINDS[a.kind].label, logo: KINDS[a.kind].logo, maker: makerOf(a.model, a.kind), model: a.model, tokens: a.tokens,
@@ -150,7 +152,7 @@ export class Collector extends EventEmitter {
       panel: a.panel && { title: a.panel.title, text: a.panel.text, keys: a.panel.keys },
       needsTerminal: Boolean(a.waiting), replies: a.replies || [], pinned: this.state.pins.includes(name), hearts: this.state.hearts[name] || 0,
       chats: a.steps.filter((s) => ['say', 'user', 'screen'].includes(s.kind)).length, turn: lastUser + 1,
-      steps: steps.map((s, i) => ({ ...s, n: (a.log?.dropped || 0) + a.steps.length - steps.length + i, file: s.file && (path.relative(a.proc.cwd, s.file).startsWith('..') ? path.basename(s.file) : path.relative(a.proc.cwd, path.resolve(a.proc.cwd, s.file))), image: s.image ? true : undefined, pic: s.picFile ? path.relative(a.proc.cwd, s.picFile) : undefined, picFile: undefined, full: undefined })),
+      steps: steps.map((s, i) => ({ ...s, n: (a.log?.dropped || 0) + a.steps.length - steps.length + i, file: s.file && (path.relative(a.proc.cwd, s.file).startsWith('..') ? path.basename(s.file) : path.relative(a.proc.cwd, path.resolve(a.proc.cwd, s.file))), image: s.image ? true : undefined, photo: s.kind === 'user' && s.picFile ? true : undefined, pic: s.kind === 'run' && s.picFile ? path.relative(a.proc.cwd, s.picFile) : undefined, picFile: undefined, full: undefined })),
       cols: a.tab.cols, rows: a.tab.rows, terminal: a.tab.terminal.label, logError: a.logError,
     };
   }
@@ -192,16 +194,17 @@ export class Collector extends EventEmitter {
     });
   }
 
-  say(key, text) {
-    const a = this.get(key);
+  // photo: a JPEG as base64 text, or nothing.
+  say(key, text, photo) {
+    const a = this.get(key), bytes = photo ? photoOf(photo) : null; if (photo && !bytes) throw new Refused('This is not a picture that TokTok can send.', 'photo');
     // Only text and line breaks. Control characters could press keys.
-    const t = String(text).replace(/\r\n?/g, '\n').replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, ' ').trim().slice(0, 20000);
+    const t = String(text ?? '').replace(/\r\n?/g, '\n').replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, ' ').trim().slice(0, 20000) || (bytes ? 'Look at this picture.' : '');
     if (!t) throw new Refused('The message is empty.', 'empty');
     return this.#queue(a, async () => {
       if (await this.#fresh(a, true)) throw new Refused('A menu is open. Answer it first, because typed text could pick a choice.', 'menu');
-      await this.#shut(a); const before = a.tab.screen, command = /^\/[\w:.-]+( [^\n]*)?$/.test(t);
+      await this.#shut(a); const before = a.tab.screen, file = bytes && await this.#attach(a, savePhoto(bytes)), command = !file && /^\/[\w:.-]+( [^\n]*)?$/.test(t);
       // As a paste, the text cannot press keys if a menu opens at this moment. Commands such as /compact work only as typed text.
-      if (/^[/!]\S*[^\n]*$/.test(t)) await a.tab.terminal.write(a.tab.id, t); else await a.tab.terminal.paste(a.tab.id, t);
+      if (!file && /^[/!]\S*[^\n]*$/.test(t)) await a.tab.terminal.write(a.tab.id, t); else await a.tab.terminal.paste(a.tab.id, file ? ` ${t}` : t);
       await wait(Math.min(1200, 250 + t.length / 4));
       // An agent that still starts can lose the text. So wait until its screen shows it.
       for (let i = 0; ; i++) {
@@ -211,7 +214,8 @@ export class Collector extends EventEmitter {
         await wait(500);
       }
       const draft = draftBefore(a.tab.screen, t);
-      if (draft) throw new Refused(`The input line already had the text "${cut(draft, 60)}". Your message is now behind it, and nothing is sent. Open the terminal to check.`, 'draft');
+      if (file ? tight(draft).replace(tight(file), '').replace(ATTACHED, '') : draft) throw new Refused(`The input line already had the text "${cut(draft, 60)}". Your message is now behind it, and nothing is sent. Open the terminal to check.`, 'draft');
+      if (file) { const all = (this.state.photos ??= {}), n = this.#name(a); all[n] = [...(all[n] ?? []), { text: t, file, t: Date.now() }].slice(-30); this.save(); }
       await a.tab.terminal.write(a.tab.id, KEY.enter); a.sent = t;
       if (command && a.log) (a.asked = (a.asked ?? []).slice(-9)).push({ step: screenStep(t, '', { t: Date.now() }), id: a.id, at: (a.log.dropped || 0) + (a.last?.steps ?? a.steps).length, before });
       const unsent = KINDS[a.kind].unsent;
@@ -224,6 +228,26 @@ export class Collector extends EventEmitter {
       wait(400).then(() => this.#fresh(a)).then(() => this.#show(a)).catch(() => {});
       return { ok: true };
     });
+  }
+
+  // Each agent turns the pasted path of a picture into an attached picture. One that cannot do this keeps the path as text, and can open it.
+  async #attach(a, file) {
+    const seen = () => { const line = inputText(a.tab.screen); return line.search(ATTACHED) >= 0 || /\d media attached/.test(a.tab.screen); };
+    if (seen()) throw new Refused('The input line of the agent already has a picture. Open the terminal to check.', 'draft');
+    await a.tab.terminal.paste(a.tab.id, file);
+    for (let i = 0; i < 16; i++) {
+      await wait(400); if (await this.#fresh(a)) throw new Refused('A menu opened while TokTok sent the picture. The message was not sent. Open the terminal to check.', 'menu');
+      if (seen() || (i > 3 && tight(inputText(a.tab.screen)).includes(tight(path.basename(file))))) return file;
+    }
+    throw new Refused('The agent did not take the picture, so nothing is sent. It may still be starting. Try again, or open the terminal to check.', 'stuck');
+  }
+  // Shows the pictures that you sent next to your messages. The log of an agent has only a mark for them.
+  #photos(a, steps) {
+    const all = [a.id, a.key].flatMap((n) => this.state.photos?.[n] ?? []); if (!all.length) return;
+    for (const s of steps) if (s.kind === 'user' && s.picFile === undefined) {
+      const text = s.text.replace(/^(\s*\[Image #?\d+\])+/i, '').trim(), p = all.findLast((x) => s.t >= x.t - 5000 && (text.startsWith(x.text.slice(0, 2000)) || text.includes(x.file)));
+      s.picFile = p?.file ?? null; if (p) s.text = p.text;
+    }
   }
 
   // An open window takes the keys, so a message would get lost in it. Esc closes a window. It could also refuse a question, so TokTok presses it only if the window asks nothing or if you opened it here.
@@ -345,7 +369,7 @@ export function complete(menu, steps) {
 }
 
 // The text in the input line of the agent, also if it goes over many lines.
-const tight = (t) => t.replace(/\s+/g, '');
+const tight = (t) => t.replace(/\s+/g, ''), ATTACHED = /\[Image ?#?\d+\]/gi;
 export function inputText(screen) {
   const l = screen.split('\n').map((x) => x.trimEnd()), end = l.findLastIndex((x) => /^\s*╹▀/.test(x)), out = [];
   if (end > 0) { for (let i = end - 2; i >= 0 && /^\s*┃/.test(l[i]) && !/┃.*\S.*┃$/.test(l[i]); i--) out.unshift(l[i].replace(/^\s*┃/, '').trim()); return out.join(' ').trim(); }      // OpenCode: a box without a sign, and its last line names the model. Its list of commands above has a line on both sides

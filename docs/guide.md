@@ -73,6 +73,14 @@ Suggestions work for Claude Code, Codex, Cursor CLI, OpenCode, Antigravity CLI a
 | Gemini CLI | made from its source code, not tested | not tested |
 | Copilot, Goose, Amp, Qwen Code, Aider, Droid, Crush | no, TokTok shows their screen | not tested |
 
+## Pictures
+
+In Chat, tap **+** to send a picture or to use the camera. On a computer, you can also paste one.
+
+- Works with Claude Code, Codex, Cursor CLI, OpenCode, Antigravity CLI and Grok Build. The model must be able to see pictures.
+- The page makes the picture smaller before it sends it. This also removes the place and the time that a camera writes into a photo.
+- TokTok keeps the picture in `~/.toktok/photos` for a week, and gives the agent its path. The agent sends it to its model, as it does with your text.
+
 ## Notifications
 
 A notification tells you when an agent needs you. A tap on it opens the card of that agent. They are off until you turn them on.
@@ -144,6 +152,7 @@ The Settings page changes most of them. The file is `~/.toktok/config.json`. Cha
 | --- | --- | --- |
 | `buttons` | see Settings | what heart, double tap, comment, bookmark, share and picture do |
 | `thumbsText`, `continueText` | `👍 (just a like, not an approval)`, `Looks good, continue.` | what those buttons send |
+| `savedReplies` | `Continue`, `Run the tests`, `Explain it shorter` | short messages in Chat. One tap sends one |
 | `order`, `waitingFirst` | as above, `oldest` | the order of the cards |
 | `stuckMinutes`, `snoozeMinutes` | 10, 30 | times |
 | `snoozeWakes` | on | a snoozed agent comes back when it needs you |

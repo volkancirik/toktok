@@ -36,7 +36,7 @@ export default class GrokLog {
     this.tokens = meta.totalTokens ?? this.tokens;
     const kind = u.sessionUpdate, text = u.content?.text || '';
     if (kind !== 'agent_message_chunk') this.said = null;
-    if (kind === 'user_message_chunk') { this.steps.push(F.user(text, { t })); this.model = u._meta?.modelId || this.model; Object.assign(this, { busy: true, since: t, error: null }); }
+    if (kind === 'user_message_chunk') { if (text.trim()) this.steps.push(F.user(text, { t })); this.model = u._meta?.modelId || this.model; Object.assign(this, { busy: true, since: t, error: null }); }
     else if (kind === 'agent_message_chunk') { // A message comes in pieces.
       this.said = (this.said ?? '') + text;
       if (this.said.trim()) { if (this.said !== text && this.steps.at(-1)?.kind === 'say') this.steps.pop(); this.steps.push(F.say(this.said, { t })); }

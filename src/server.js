@@ -35,7 +35,7 @@ export function createServer({ collector, auth, getConfig, setConfig, port, phon
     'GET /api/commands': (b, q) => collector.commands(q.get('key')),
     'POST /api/panel': (b) => collector.panel(b.key, b.name),
     'POST /api/answer': (b) => collector.answer(b.key, b.sig, b.index),
-    'POST /api/say': (b) => collector.say(b.key, b.text),
+    'POST /api/say': (b) => collector.say(b.key, b.text, b.photo),
     'POST /api/heart': (b) => { const c = getConfig(), what = b.double ? c.buttons.doubleTap : c.buttons.heart; return collector.heart(b.key, what === 'continue' ? c.continueText : what === 'thumbs' ? c.thumbsText : '', what === 'continue'); },
     'POST /api/continue': (b) => collector.say(b.key, getConfig().continueText),
     'POST /api/key': (b) => collector.key(b.key, b.name),
@@ -86,7 +86,8 @@ export function createServer({ collector, auth, getConfig, setConfig, port, phon
     if (req.headers.origin && req.headers.origin !== origin) return send(403, { error: 'Wrong origin.' });
     if (url.pathname === '/api/hello') return send(req.method === 'POST' ? 200 : 404, { session: auth.hello(), build });
 
-    const parts = []; let size = 0; for await (const c of req) { parts.push(c); if ((size += c.length) > 200000) return send(413, { error: 'Too large.' }); }
+    const most = url.pathname === '/api/say' ? 6e6 : 200000;       // a message can carry a picture
+    const parts = []; let size = 0; for await (const c of req) { parts.push(c); if ((size += c.length) > most) return send(413, { error: 'Too large.' }); }
     const text = Buffer.concat(parts).toString('utf8'), who = auth.check(req.headers['x-toktok'], req.method, req.url, text, req.headers['user-agent']);
     if (who.error) return send(who.error === 'session' ? 401 : 403, { error: who.error === 'session' ? 'Say hello again.' : 'This key does not work any more.', code: who.error });
     const mine = home && who.id === 'mac';

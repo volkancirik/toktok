@@ -12,6 +12,7 @@ export const DEFAULTS = {
   buttons: { heart: 'thumbs', doubleTap: 'thumbs', comment: 'chat', save: 'snooze', share: 'share', picture: 'project' },
   thumbsText: '👍 (just a like, not an approval)',
   continueText: 'Looks good, continue.',
+  savedReplies: ['Continue', 'Run the tests', 'Explain it shorter'],   // one tap in Chat sends one
   order: GROUPS,
   waitingFirst: 'oldest',      // oldest | newest
   stuckMinutes: 10,
@@ -66,7 +67,7 @@ function write(n, data) {
 
 export const loadConfig = () => clean(read('config.json'));
 export const saveConfig = (c) => { const x = clean(c); write('config.json', x); return x; };
-export const loadState = () => ({ seen: {}, snoozed: {}, pins: [], hearts: {}, ...read('state.json') });
+export const loadState = () => ({ seen: {}, snoozed: {}, pins: [], hearts: {}, photos: {}, ...read('state.json') });
 export const saveState = (s) => write('state.json', s);
 
 export const loadDevices = () => { const l = read('devices.json'); return Array.isArray(l) ? l : []; };

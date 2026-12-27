@@ -17,6 +17,7 @@ function openMessage(body, { e, auth }) {
   d.setAuthTag(text.subarray(-16)); const all = Buffer.concat([d.update(text.subarray(0, -16)), d.final()]); assert.equal(all.at(-1), 2); return all.subarray(0, -1).toString();
 }
 
+// These keys are no secret: they are the example in the text of RFC 8291, https://www.rfc-editor.org/rfc/rfc8291.txt
 test('the encryption gives the same bytes as the example of RFC 8291', () => {
   const body = seal('When I grow up, I want to be a watermelon', { p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', auth: 'BTBZMqHH6r4Tts7J_aSIgg' }, { salt: b64('DGv6ra1nlYgDCS1FRnbzlw'), secret: b64('yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw') });   // gitleaks:allow (the example is public)
   assert.equal(body.toString('base64url'), 'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN');

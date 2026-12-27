@@ -5,6 +5,7 @@ import { ownCommands } from './commands.js';
 import { edit, finishRun, run, say, screen, user } from './facts.js';
 import { classify, facts, rank, why } from './feed.js';
 import { KINDS, makerOf } from './kinds.js';
+import { photoOf } from './photos.js';
 import { quickReplies } from './screen.js';
 
 const MIN = 60000, tests = (pass, fail) => (s) => finishRun(s, `# pass ${pass}\n# fail ${fail}`, fail ? 1 : 0);
@@ -48,7 +49,7 @@ export class Demo extends EventEmitter {
     const agents = rank([...this.agents.values()], cfg).map((a) => ({
       key: a.key, id: a.key, kind: a.kind, label: KINDS[a.kind].label, logo: KINDS[a.kind].logo, maker: makerOf(a.model, a.kind), model: a.model, tokens: a.tokens, title: a.title, cwd: `/demo/${a.folder}`, folder: a.folder,
       group: a.group, state: a.state, since: a.since, why: why(a, now), facts: facts(a.steps), error: a.error || null, menu: a.menu || null, panel: a.panel || null, needsTerminal: false, replies: a.state === 'asks' ? quickReplies(a.steps.at(-1).text) : [], pinned: this.pins.has(a.key), snoozed: this.sleep.has(a.key),
-      hearts: this.hearts[a.key] || 0, chats: a.steps.filter((s) => ['say', 'user', 'screen'].includes(s.kind)).length, turn: a.steps.findLastIndex((s) => s.kind === 'user') + 1, steps: a.steps.map((s, n) => ({ ...s, n })), cols: 80, rows: 24, terminal: 'the demo', logError: null,
+      hearts: this.hearts[a.key] || 0, chats: a.steps.filter((s) => ['say', 'user', 'screen'].includes(s.kind)).length, turn: a.steps.findLastIndex((s) => s.kind === 'user') + 1, steps: a.steps.map((s, n) => ({ ...s, n, ...(s.image && { image: true, photo: s.kind === 'user' }) })), cols: 80, rows: 24, terminal: 'the demo', logError: null,
     }));
     this.snapshot = { agents, errors: [] }; this.emit('change', this.snapshot); return this.snapshot;
   }
@@ -59,7 +60,7 @@ export class Demo extends EventEmitter {
     const pick = a.menu.options[i].label;
     return /^no\b/i.test(pick) ? this.#go(a, 'I did not delete anything. What should I do with the files?', []) : this.#go(a, a.key === 'demo-1' ? 'The old price tables are gone. All 24 tests pass.' : `The home page now shows the rain: ${pick.toLowerCase()}. All 24 tests pass.`, a.key === 'demo-1' ? ['rm -r src/old-prices', 'npm test'] : undefined);
   }
-  say(key, text) { const a = this.get(key); if (a.menu) throw new Refused('A menu is open. Answer it first, because typed text could pick a choice.', 'menu'); a.panel = null; if (/^\/[\w:-]+$/.test(text)) return this.#command(a, text); a.steps.push(user(text, { t: Date.now() })); return this.#go(a, 'This is a demo, so I only play a part. In real use, your message goes into the terminal of the agent.', ['npm test']); }
+  say(key, words, photo) { const a = this.get(key), text = words || 'Look at this picture.'; if (photo && !photoOf(photo)) throw new Refused('This is not a picture that TokTok can send.', 'photo'); if (a.menu) throw new Refused('A menu is open. Answer it first, because typed text could pick a choice.', 'menu'); a.panel = null; if (/^\/[\w:-]+$/.test(text)) return this.#command(a, text); a.steps.push(user(text, { t: Date.now(), ...(photo && { image: { mime: 'image/jpeg', data: photo } }) })); return this.#go(a, 'This is a demo, so I only play a part. In real use, your message goes into the terminal of the agent.', ['npm test']); }
   commands(key) { return { commands: [...ownCommands(this.get(key).kind), { name: '/release-check', text: 'Checks that the project is ready for a release', skill: true }] }; }
   #command(a, text) {
     const window = ['/usage', '/status'].includes(text); a.steps.push(screen(text, window ? USAGE[0] : 'This is a demo, so this command does nothing.', { t: Date.now() }));

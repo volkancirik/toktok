@@ -1,5 +1,6 @@
 import { $, el, icon, svg, avatar, markdown, count, short, ago, pane, colored } from './ui.js';
 import { suggest } from './suggest.js';
+import { shrink } from './photo.js';
 import { pick, scene, approvalScene } from './clip.js';
 import { Link } from './link.js';
 import { detail, headline, needs } from './words.js';
@@ -18,7 +19,7 @@ S.want = hash.get('a');                                      // a tap on a notif
 if (HOME || who) history.replaceState(null, '', HOME ? '/' : `/#k=${who}`);
 addEventListener('hashchange', () => location.reload());
 S.link = new Link(who);
-const api = (path, body) => S.link.json(path, body);
+const api = (path, body, ms) => S.link.json(path, body, ms);
 const pictures = new Map();
 function picture(path) {
   if (!pictures.has(path)) pictures.set(path, S.link.call(path.replace('/api/', '')).then(async (r) => { if (!r.ok) throw new Error(); return URL.createObjectURL(await r.blob()); }));
@@ -310,24 +311,35 @@ $('shade').addEventListener('click', closeSheet);
 const grow = (t) => { t.style.height = '38px'; t.style.height = `${Math.min(120, t.scrollHeight)}px`; };
 function openChat(a) {
   const list = el('div.chat'), note = el('div.note', { hidden: true }), keys = el('div.wkeys', { hidden: true });
-  const box = el('textarea', { placeholder: 'Add a comment…', rows: 1, spellcheck: true, oninput: () => { grow(box); send.disabled = !box.value.trim(); }, onkeydown: (e) => { e.stopPropagation(); if (help.key(e)) return; if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); post(); } if (e.key === 'Escape') closeSheet(); } });
+  const pic = el('div.photo', { hidden: true }); let photo = null;
+  const box = el('textarea', { placeholder: 'Add a comment…', rows: 1, spellcheck: true, oninput: () => { grow(box); ready(); }, onpaste: (e) => { const f = [...e.clipboardData.files].find((x) => x.type.startsWith('image/')); if (f) { e.preventDefault(); take(f); } }, onkeydown: (e) => { e.stopPropagation(); if (help.key(e)) return; if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); post(); } if (e.key === 'Escape') closeSheet(); } });
   const help = suggest(box, () => api(`commands?key=${encodeURIComponent(a.key)}`).then((r) => r.commands));
   const slash = el('button.go.slash', { 'aria-label': 'Commands and skills', onclick: () => { if (!/^[/$]/.test(box.value)) box.value = `/${box.value}`; box.focus(); box.dispatchEvent(new Event('input')); } }, '/');
   const send = el('button.go', { disabled: true, 'aria-label': 'Send', onclick: () => post() }, icon('up', 20));
-  const post = async () => {
-    const text = box.value.trim(); if (!text || send.disabled) return;
-    send.disabled = true; const m = bubble({ kind: 'user', text, t: Date.now() }, S.byKey.get(a.key) || a); m.classList.add('wait'); list.append(m); list.scrollTop = 1e9; box.value = ''; grow(box); help.draw();
-    try { await api('say', { key: a.key, text }); S.chat && (S.chat.sent = { text, m }); } catch (e) { m.remove(); box.value = text; grow(box); help.draw(); send.disabled = false; toast(e.message); }
+  const ready = () => { send.disabled = !(box.value.trim() || photo); chips.hidden = Boolean(box.value || box.disabled); pic.hidden = !photo; };
+  const hold = (p) => { photo = p; pic.replaceChildren(...(p ? [el('img', { src: p.url, alt: 'Your picture' }), el('button', { 'aria-label': 'Remove the picture', onclick: () => hold(null) }, icon('x', 16))] : [])); ready(); };
+  const take = async (f) => { if (f) try { hold(await shrink(f)); } catch { toast('The browser cannot read this file as a picture.'); } };
+  const file = el('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { take(file.files[0]); file.value = ''; } }), add = el('button.go.slash', { 'aria-label': 'Add a picture', onclick: () => file.click() }, '+');
+  const chips = el('div.quick', {}, (S.config.savedReplies ?? []).map((t) => el('button', { onclick: () => post(t) }, t)), el('button.dim', { onclick: () => { openPage('me'); $('savedReplies').scrollIntoView({ block: 'center' }); } }, 'Change'));
+  let busy = false;
+  const post = async (words = box.value.trim()) => {
+    if (busy || box.disabled || !(words || photo)) return;
+    const p = photo, text = words || 'Look at this picture.', typed = box.value; busy = true;
+    const m = bubble({ kind: 'user', text, t: Date.now(), url: p?.url }, S.byKey.get(a.key) || a); m.classList.add('wait'); list.append(m); list.scrollTop = 1e9; box.value = ''; hold(null); grow(box); help.draw();
+    try { await api('say', { key: a.key, text, photo: p?.data }, p ? 90000 : 30000); S.chat && (S.chat.sent = { text, m }); } catch (e) { m.remove(); if (!box.value) box.value = typed; if (p && !photo) hold(p); grow(box); help.draw(); toast(e.message); }
+    busy = false; ready();
   };
   const head = el('span');
-  openSheet(head, true, list, note, keys, help.menu, el('div.write', {}, slash, help.field, send));
-  S.chat = { key: a.key, list, note, keys, box, head, was: '', sent: null }; drawChat(); list.scrollTop = 1e9; if (matchMedia('(hover: hover)').matches) box.focus();
+  openSheet(head, true, list, note, keys, help.menu, pic, chips, el('div.write', {}, file, add, slash, help.field, send));
+  S.chat = { key: a.key, list, note, keys, box, ready, head, was: '', sent: null }; drawChat(); list.scrollTop = 1e9; if (matchMedia('(hover: hover)').matches) box.focus();
 }
 const line = (me, a, s, ...body) => el('div.msg', {}, me ? el('div.av', {}, 'Y') : avatar(a.logo, a.label), el('div', {}, el('h5', {}, `${me ? 'You' : a.label}${s.t ? `  ${ago(s.t)}` : ''}`), body));
 // A message that starts with a command has the command in color. A path such as /Users/me is not a command.
 const mine = (text) => { const c = colored(text, () => true); return c.length > 1 ? el('p', {}, c) : markdown(text); };
+// A picture that you sent: from this page, or from your computer after you open the chat again.
+function sent(s, a) { if (!s.photo && !s.url) return null; const img = el('img.sent', { alt: 'Your picture' }); if (s.url) img.src = s.url; else picture(`/api/image?key=${encodeURIComponent(a.key)}&n=${s.n}`).then((u) => { img.src = u; }, () => img.remove()); return img; }
 function bubble(s, a) {
-  if (s.kind !== 'screen') return line(s.kind === 'user', a, s, s.raw ? el('pre', {}, s.text) : s.kind === 'user' ? mine(s.text) : markdown(s.text));
+  if (s.kind !== 'screen') return line(s.kind === 'user', a, s, s.raw ? el('pre', {}, s.text) : s.kind === 'user' ? mine(s.text) : markdown(s.text), sent(s, a));
   return el('div', {}, line(true, a, s, mine(s.cmd)), s.text && line(false, a, s, pane(s.text)));
 }
 // The keys of the window that is open in the agent now. They stay above the input line, because a window can be long.
@@ -350,7 +362,7 @@ function drawChat() {
     if (fresh) c.list.scrollTop = live.offsetTop - c.list.offsetTop - 50; else c.list.scrollTop = low && !live ? 1e9 : from;
   }
   const k = a.panel?.keys.join() ?? ''; c.keys.hidden = !k; if (k !== c.keysWas) { c.keysWas = k; c.keys.replaceChildren(...(k ? windowKeys(a) : [])); }
-  c.note.hidden = !a.menu && a.group !== 'working'; c.box.disabled = Boolean(a.menu);
+  c.note.hidden = !a.menu && a.group !== 'working'; if (c.box.disabled !== Boolean(a.menu)) { c.box.disabled = Boolean(a.menu); c.ready(); }
   const n = a.menu ? 'menu' : 'work'; if (c.note.stamp !== n) { c.note.stamp = n; c.note.replaceChildren(...(a.menu ? ['A menu is open. ', el('button', { onclick: closeSheet }, 'Pick an answer first')] : [`${a.label} works now. It reads your comment when it can.`])); }
 }
 
@@ -417,7 +429,7 @@ function mePage() {
   const sel = (value, options, fn) => el('select', { onchange: (e) => fn(e.target.value), onkeydown: stop }, options.map(([v, t]) => el('option', { value: v, selected: v === value }, t)));
   const num = (k) => el('input', { type: 'number', min: 1, value: c[k], onkeydown: stop, onchange: (e) => save({ [k]: +e.target.value }) });
   const txt = (k) => el('input', { type: 'text', value: c[k], onkeydown: stop, onchange: (e) => save({ [k]: e.target.value }) });
-  const lines = (k, label, small) => el('div.set.col2', {}, label, el('small', {}, small), el('textarea', { value: c[k].join('\n'), spellcheck: false, onkeydown: stop, onchange: (e) => save({ [k]: e.target.value.split('\n') }) }));
+  const lines = (k, label, small) => el('div.set.col2', { id: k }, label, el('small', {}, small), el('textarea', { value: c[k].join('\n'), spellcheck: false, onkeydown: stop, onchange: (e) => save({ [k]: e.target.value.split('\n') }) }));
   const every = Object.entries(ACTIONS).map(([v, [, t]]) => [v, t]);
   const order = el('div'); const drawOrder = () => order.replaceChildren(...S.config.order.map((g, i, l) => { const move = (d) => { const o = [...l]; [o[i], o[i + d]] = [o[i + d], o[i]]; save({ order: o }).then(drawOrder); }; return el('div.set.ord', {}, `${i + 1}. ${GROUP_NAMES[g]}`, el('span', {}, el('button', { disabled: !i, onclick: () => move(-1), 'aria-label': 'Move up' }, '↑'), el('button', { disabled: i === l.length - 1, onclick: () => move(1), 'aria-label': 'Move down' }, '↓'))); })); drawOrder();
   let sure = 0; const renew = el('button.do', { onclick: async () => { if (Date.now() - sure > 4000) { sure = Date.now(); renew.textContent = 'Tap again'; setTimeout(() => (renew.textContent = 'New key'), 4000); return; } const r = await attempt(api('renew', {})); if (r) { localStorage.setItem('toktok-key', `mac.${r.key}`); location.reload(); } } }, 'New key');
@@ -427,7 +439,7 @@ function mePage() {
     ...(S.own ? [el('h4', {}, 'Your phone'), row('Use TokTok on my phone', S.phoneState === 'away' ? 'Closed, because this computer is in another network' : S.phones ? `${count(S.phones, 'phone')} with access` : 'In the same Wi-Fi, or over Tailscale', el('button.do', { onclick: openPhone }, S.phones ? 'Change' : 'Set up')), ...(S.awake ? [sw('awake', 'Keep this Mac awake', 'While a phone has access. Keep the lid open. Without the power cable, it stops at 20% battery')] : []), ...(S.demo ? [] : [row('Key', 'A new key ends the access of all phones and all other open pages', renew)])] : []),
     ...(canNotify ? [el('h4', {}, 'Notifications'), ...(perm === 'granted' ? [sw('notify', 'Mac notifications', 'When an agent needs you and you do not look at this page. Keep it open in a tab'), sw('notifyDone', 'Also when an agent finishes')] : [row('Mac notifications', perm === 'denied' ? 'Your browser blocks them. Change this in its settings for 127.0.0.1' : 'When an agent needs you and you do not look at this page', perm === 'default' ? el('button.do', { onclick: allowNotify }, 'Turn on') : '')])] : HOME ? [] : [el('h4', {}, 'This phone'), ...pushRows(row, toggle)]),
     el('h4', {}, 'Buttons'), ...[['heart', 'Heart'], ['doubleTap', 'Double tap'], ['comment', 'Comment'], ['save', 'Bookmark'], ['share', 'Share'], ['picture', 'Profile picture']].map(([k, t]) => row(t, '', sel(c.buttons[k], every, (v) => save({ buttons: { ...S.config.buttons, [k]: v } })))),
-    row('Thumbs up sends', '', txt('thumbsText')), row('Continue sends', '', txt('continueText')),
+    row('Thumbs up sends', '', txt('thumbsText')), row('Continue sends', '', txt('continueText')), lines('savedReplies', 'Saved replies', 'One on each line. In Chat, one tap sends one'),
     el('h4', {}, 'Order of the feed'), order, row('Agents that wait', 'Which one comes first', sel(c.waitingFirst, [['oldest', 'Longest wait'], ['newest', 'Newest']], (v) => save({ waitingFirst: v }))),
     el('h4', {}, 'Rules'), sw('questionsInText', 'Questions in plain text', 'A last message with a question counts as waiting'), sw('banner', 'Banner', 'Tells you when another agent needs you'), sw('sound', 'Sound', 'One short sound when an agent waits, fails or is stuck'), sw('why', 'Reason on each card'), sw('caughtUp', 'Stop at the end', 'Off: the feed starts again'),
     row('Stuck after', 'Minutes without progress', num('stuckMinutes')), row('Snooze for', 'Minutes', num('snoozeMinutes')), sw('snoozeWakes', 'End the snooze early', 'When the agent needs you'),
