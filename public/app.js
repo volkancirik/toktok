@@ -324,15 +324,17 @@ function openChat(a, words = '') {
   const send = el('button.go', { disabled: true, 'aria-label': 'Send', onclick: () => post() }, icon('up', 20));
   const ready = () => { send.disabled = !(box.value.trim() || photo); chips.hidden = Boolean(box.value || box.disabled); pic.hidden = !photo; };
   const hold = (p) => { photo = p; pic.replaceChildren(...(p ? [el('img', { src: p.url, alt: 'Your picture' }), el('button', { 'aria-label': 'Remove the picture', onclick: () => hold(null) }, icon('x', 16))] : [])); ready(); };
-  const take = (f) => { if (f) making = shrink(f).then(hold, () => toast('The browser cannot read this file as a picture.')); };
+  const take = (f) => { if (f) making = shrink(f).then(hold, () => { toast('The browser cannot read this file as a picture.'); return 'bad'; }); };
   const file = el('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { take(file.files[0]); file.value = ''; } }), add = el('button.go.slash', { 'aria-label': 'Add a picture', onclick: () => file.click() }, '+');
   const chips = el('div.quick', {}, (S.config.savedReplies ?? []).map((t) => el('button', { onclick: () => post(t) }, t)), el('button.dim', { onclick: () => { openPage('me'); $('savedReplies').scrollIntoView({ block: 'center' }); } }, 'Change'));
   let busy = false;
-  const post = async (words = box.value.trim()) => {
-    if (busy || box.disabled || !(words || photo)) return;
-    busy = true; await making; if (box.disabled) { busy = false; return; } // the words never go out without the picture that you just chose
-    const p = photo, text = words || 'Look at this picture.', typed = box.value, here = () => S.chat?.list === list;
-    const m = bubble({ kind: 'user', text, t: Date.now(), url: p?.url }, S.byKey.get(a.key) || a); m.classList.add('wait'); list.append(m); list.scrollTop = 1e9; box.value = ''; hold(null); grow(box); help.draw();
+  const post = async (saved) => {
+    if (busy || box.disabled || !(saved || box.value.trim() || photo)) return;
+    // The words never go out without the picture that you just chose. You can still type while the browser makes it.
+    busy = true; let bad = false; while (making) { const m = making; bad = await m; if (making === m) making = null; }
+    const words = saved || box.value.trim(); if (bad || box.disabled || !(words || photo)) { busy = false; return ready(); }
+    const p = photo, text = words || 'Look at this picture.', typed = saved ? '' : box.value, here = () => S.chat?.list === list;
+    const m = bubble({ kind: 'user', text, t: Date.now(), url: p?.url }, S.byKey.get(a.key) || a); m.classList.add('wait'); list.append(m); list.scrollTop = 1e9; if (!saved) box.value = ''; hold(null); grow(box); help.draw();
     try { await api('say', { key: a.key, text, photo: p?.data }, p ? 90000 : 30000); if (here()) S.chat.sent = { text, m }; } catch (e) { m.remove(); toast(e.message); if (!here()) S.drafts.set(a.key, { text: typed, photo: p }); else { box.value = [typed, box.value].filter(Boolean).join('\n'); if (p && !photo) hold(p); grow(box); help.draw(); } }
     busy = false; ready();
   };
@@ -548,9 +550,9 @@ function onData(snap) {
   if (S.push?.on && S.badge !== waits.size) { S.badge = waits.size; navigator.setAppBadge?.(waits.size).catch(() => {}); }
   const err = (snap.errors || []).join(); if (err !== S.err) { S.err = err; if (err && S.agents.length) toast(snap.errors[0]); }
 }
-// Another part of TokTok sets the number on the icon while this page sleeps. And the computer must know that this phone still has a line.
+// Another part of TokTok sets the number on the icon while this page sleeps. And the computer must know that this phone, or another computer, still has a line.
 addEventListener('visibilitychange', () => { S.badge = null; });
-if (PHONE) setInterval(() => { if (!document.hidden && S.build && !S.gone) api('here', {}).catch(() => {}); }, 25000);
+if (!HOME) setInterval(() => { if (!document.hidden && S.build && !S.gone) api('here', {}).catch(() => {}); }, 25000);
 async function connect() {
   for (;;) {
     // In the pocket, a phone needs no live data. Then your computer also knows that it must send a message.

@@ -14,7 +14,7 @@ const term = (o) => ({ name: 't', label: 't', available: async () => true, list:
 test('the page learns why TokTok sees no terminal', async () => {
   const c = make([term({ list: async () => { throw new Error('macOS does not let TokTok read iTerm.'); } })]), seen = [];
   c.on('change', (s) => seen.push(s)); await c.poll();
-  assert.deepEqual(seen.at(-1), { agents: [], limits: [], errors: ['macOS does not let TokTok read iTerm.'] });
+  assert.deepEqual(seen.at(-1), { agents: [], blind: true, limits: [], errors: ['macOS does not let TokTok read iTerm.'] });
 });
 test('no iTerm2 and no tmux: TokTok says what it needs', async () => {
   const s = await make([term({ available: async () => false })]).poll();
