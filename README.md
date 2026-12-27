@@ -51,6 +51,14 @@ Your computer can stay at home while you are in a different city. The connection
 
 Keep the computer on and its lid open. TokTok keeps a Mac awake while a phone has access.
 
+### Get a message when an agent needs you
+
+1. Run `toktok phone --notify`. It tells you what leaves your computer, and asks you if this is okay.
+2. Scan the code. On an iPhone, tap Share, then "Add to Home Screen", and open TokTok from there.
+3. Tap **Turn on**.
+
+This needs Tailscale. Read [how notifications work](docs/guide.md#notifications).
+
 ### In the same Wi-Fi, without Tailscale
 
 1. Connect your phone to the same Wi-Fi as your computer.
@@ -68,6 +76,13 @@ Each card is one agent. Scroll to see the next agent.
 | --- | --- |
 | Answer an agent | Tap a choice |
 | Send a message | Tap the comment button |
+| Give one task to more than one agent | Tap **+**, then **More than one agent**. Later, tap **Compare** |
+| See all changed files | Tap **Changes** on the card. Tap a line to write about it |
+| See the pull request and its checks | Turn it on in Settings, then tap the branch on the card |
+| See your limits | Settings, then **Limits** |
+| Go on after a limit | Tap **Continue by itself then** on the card |
+| Send a picture | Tap the comment button, then **+** |
+| Send a saved reply | Tap the comment button, then the reply. You can change them |
 | Use a command or a skill, such as `/usage` | Tap the comment button, then `/`. The answer shows in the chat |
 | Stop an agent | Tap **Stop** two times |
 | See the real terminal | Tap **Full terminal** |
@@ -84,6 +99,7 @@ When no agent needs you, the feed ends and says "You are all caught up".
 | --- | --- |
 | `toktok` | Starts TokTok and opens the page. You can then close the terminal |
 | `toktok phone` | Connects your phone |
+| `toktok phone --notify` | Also sends a message to your phone when an agent needs you |
 | `toktok phone off` | Closes phone access |
 | `toktok status` | Tells you if TokTok runs, and which phones have access |
 | `toktok stop` | Stops TokTok |
@@ -99,7 +115,7 @@ TokTok can type into your terminals. For this reason, it has strict rules:
 - Only your computer can open it, until you connect a phone.
 - Each phone has its own key. You can remove a phone at any time.
 - It reads the screen of the agent again before it types. If the menu changed, it types nothing.
-- It sends nothing to the internet, and it has no AI of its own.
+- It sends nothing to the internet, and it has no AI of its own. There are two exceptions, and both are off until you turn them on: notifications on your phone, which are encrypted, and questions to GitHub about your pull requests.
 - It does not change the settings of your agents.
 
 Read [all safety rules](docs/guide.md#safety). To report a safety problem, see [SECURITY.md](SECURITY.md).

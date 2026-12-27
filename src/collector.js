@@ -2,44 +2,55 @@
 import { execFile } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DIR } from './config.js';
 import iterm from './terminals/iterm.js';
 import tmux from './terminals/tmux.js';
 import { KINDS, kindOf, makerOf } from './kinds.js';
 import { KEY, looksBusy, parseMenu } from './screen.js';
+import { photoOf, savePhoto } from './photos.js';
+import { change, changes } from './changes.js';
+import { isLimit, readLimits, until, waitsItself, when } from './limits.js';
+import { Pulls, gitAt } from './pulls.js';
+import { Copies, left } from './copies.js';
+import { isService, sharedLogs } from './logs/codex.js';
 import { commandsOf } from './commands.js';
 import { PANEL_KEYS, parsePanel, printed } from './panel.js';
 import { classify, endsWithQuestion, facts, isSnoozed, rank, why } from './feed.js';
 import { cut, loss, picture, screen as screenStep, unfold } from './facts.js';
 
 const sh = (cmd, args, timeout = 6000) => new Promise((res) => execFile(cmd, args, { timeout, maxBuffer: 32e6, env: { ...process.env, LC_ALL: 'en_US.UTF-8' } }, (e, out) => res(out || '')));
-const lsof = (args, note) => new Promise((res) => execFile('lsof', args, { timeout: 6000, maxBuffer: 32e6 }, (e, out) => { note(e?.code === 'ENOENT' ? 'TokTok needs the program "lsof", and this machine does not have it.' : null); res(out || ''); }));
+const lsof = (args, note) => new Promise((res) => execFile('lsof', args, { timeout: 6000, maxBuffer: 32e6, env: { ...process.env, LC_ALL: 'en_US.UTF-8' } }, (e, out) => { note(e?.code === 'ENOENT' ? 'TokTok needs the program "lsof", and this machine does not have it.' : null); res(out || ''); }));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // A terminal that collects whole lines belongs to a shell command, not to an agent with a screen of its own.
 const cooked = async (tty) => /(^|\s)icanon\b/.test(await sh('stty', [process.platform === 'darwin' ? '-f' : '-F', tty, '-a'], 1000));
 const inside = (dir, list) => list.some((d) => { const x = d.replace(/^~(?=\/|$)/, process.env.HOME).replace(/\/+$/, ''); return dir === x || dir.startsWith(x + '/'); });
+const failing = (p) => p.checks.filter((c) => c.is === 'fail').map((c) => c.name).sort();
 export class Refused extends Error { constructor(message, code) { super(message); this.code = code; } }
 
 export class Collector extends EventEmitter {
-  constructor({ getConfig, state, save, terminals = [iterm, tmux] }) {
+  constructor({ getConfig, state, save, terminals = [iterm, tmux], pulls = new Pulls(), watched = () => true }) {
     super();
-    Object.assign(this, { getConfig, state, save, all: terminals, terminals: null, agents: new Map(), procs: new Map(), errors: {} });
+    Object.assign(this, { getConfig, state, save, pulls, watched, copies: new Copies({ state, save }), all: terminals, terminals: null, agents: new Map(), procs: new Map(), errors: {} });
   }
 
   async processes() {
-    const out = await sh('/bin/ps', ['-axo', 'pid=,ppid=,tty=,stat=,lstart=,command=']), rows = [];
+    const out = await sh('/bin/ps', ['-axo', 'pid=,ppid=,tty=,stat=,lstart=,command=']), rows = [], services = [];
     for (const l of out.split('\n')) {
       const m = l.match(/^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4}|\w{3}\s+\d+\s+\w{3}\s+[\d:]+\s+\d{4})\s+(.*)$/);
+      if (m && isService(m[6]) && m[3].startsWith('?')) services.push(+m[1]);
       if (!m || m[3].startsWith('?')) continue;
       const kind = kindOf(m[6]);
-      if (kind) rows.push({ pid: +m[1], ppid: +m[2], tty: m[3].startsWith('/dev/') ? m[3] : `/dev/${m[3]}`, started: Date.parse(m[5]), front: m[4].includes('+') && !m[4].startsWith('T'), kind });
+      if (kind) rows.push({ pid: +m[1], ppid: +m[2], tty: m[3].startsWith('/dev/') ? m[3] : `/dev/${m[3]}`, started: Date.parse(m[5]), front: m[4].includes('+') && !m[4].startsWith('T'), kind, resume: m[6].match(/ resume ([\da-f-]{36})\b/)?.[1], dir: m[6].match(/ (?:-C|--cd)[ =](\S+)/)?.[1] });
     }
     const pids = new Set(rows.map((r) => r.pid)), byTty = new Map();
     for (const r of rows) if (!pids.has(r.ppid) && !byTty.has(r.tty)) byTty.set(r.tty, r);
-    return byTty;
+    this.services = services; return byTty;
   }
+
+  // A copy follows the rules of the folder that it comes from.
+  #shown(p) { const dir = this.copies.origin(p), { onlyFolders, hideFolders } = this.getConfig(); return Boolean(dir) && (!onlyFolders.length || inside(dir, onlyFolders)) && !inside(dir, hideFolders); }
 
   // Working folder and the log files that a process holds open.
   async #files(pids) {
@@ -57,13 +68,19 @@ export class Collector extends EventEmitter {
     if (!this.terminals) { this.terminals = []; for (const t of this.all) if (await t.available()) this.terminals.push(t); }
     const now = Date.now(), cfg = this.getConfig(), byTty = await this.processes();
     const need = [...byTty.values()].filter((r) => { const k = this.procs.get(r.pid); return !k || (!k.files.length && ['codex', 'cursor', 'antigravity'].includes(r.kind) && now - k.at > 2500) || now - k.at > 20000; }).map((r) => r.pid);
-    for (const [pid, f] of await this.#files(need)) this.procs.set(pid, { ...f, at: now });
+    const codex = [...byTty.values()].filter((r) => r.kind === 'codex'), ask = codex.some((r) => need.includes(r.pid)) ? this.services : [], files = await this.#files([...need, ...ask]);
+    for (const pid of need) if (files.has(pid)) this.procs.set(pid, { ...files.get(pid), at: now });
+    // The service of Codex can hold the logs of all its windows.
+    const shared = ask.flatMap((pid) => files.get(pid)?.files ?? []);
+    if (shared.length) {
+      const lost = codex.map((r) => ({ ...r, k: this.procs.get(r.pid) })).filter(({ k }) => k && (!k.files.length || k.shared)).map(({ k, ...r }) => ({ ...r, cwd: k.cwd, dir: r.dir && path.resolve(k.cwd ?? '/', r.dir) }));
+      for (const [pid, file] of sharedLogs(lost, shared, (this.owners ??= new Map()))) Object.assign(this.procs.get(pid), { files: [file], shared: true });
+    }
     // TokTok never reads the screen of an agent that you hide.
-    const shown = (cwd) => Boolean(cwd) && (!cfg.onlyFolders.length || inside(cwd, cfg.onlyFolders)) && !inside(cwd, cfg.hideFolders);
-    const ttys = [...byTty].filter(([, r]) => shown(this.procs.get(r.pid)?.cwd)).map(([tty]) => tty);
+    const ttys = [...byTty].filter(([, r]) => this.#shown(this.procs.get(r.pid)?.cwd)).map(([tty]) => tty);
     const lists = await Promise.all(this.terminals.map((t) => t.list(ttys).then((l) => { this.errors[t.name] = null; return l.map((s) => ({ ...s, terminal: t })); }, (e) => { this.errors[t.name] = e.message; return null; })));
     this.errors.none = this.terminals.length ? null : 'TokTok needs iTerm2 or tmux, and it found neither.';
-    if (lists.every((l) => l === null)) return this.publish();
+    if ((this.blind = lists.every((l) => l === null))) return this.publish();
     const alive = new Set();
     for (const tab of lists.flat().filter(Boolean)) {
       const p = byTty.get(tab.tty), more = p && this.procs.get(p.pid);
@@ -81,8 +98,25 @@ export class Collector extends EventEmitter {
     const silent = this.terminals.filter((t, i) => lists[i] === null);
     for (const [k, a] of this.agents) if (!alive.has(k) && !(silent.includes(a.tab?.terminal) && byTty.get(a.proc.tty)?.pid === a.proc.pid)) this.agents.delete(k);
     for (const pid of this.procs.keys()) if (![...byTty.values()].some((r) => r.pid === pid)) this.procs.delete(pid);
-    return this.publish();
+    this.#resume(now); this.#github(cfg, now); return this.publish();
   }
+
+  // Asks GitHub only if you want it, and only while somebody looks at TokTok.
+  #github(cfg, now) {
+    if (!cfg.pullRequests) this.pulls.clear(); else if (this.watched()) this.pulls.look([...this.agents.values()].map((a) => a.git), now);
+    this.errors.gh = cfg.pullRequests ? this.pulls.error : null;
+  }
+  // If more than one agent works in a branch, its failed checks belong to the one that worked last.
+  #failed(a, now) {
+    const p = a.pull; if (!p?.fail || !['open', 'draft'].includes(p.state)) return null;
+    const id = `${a.git.top} ${a.git.branch}`, names = failing(p), calm = this.state.calm?.[id]; if (calm?.head === p.head && names.every((n) => calm.names.includes(n))) return null;
+    // The other checks can fail too, so TokTok waits for them. But a check can also wait for hours, for example for a machine.
+    const end = p.failedAt ?? now, mark = `${p.head} ${names} ${p.badAt}`, fails = (this.fails ??= new Map()), old = fails.get(id); if (p.run && now - (p.badAt ?? now) < 900000) return null;
+    if (old?.mark !== mark) fails.set(id, { mark, at: end });                              // the same failure keeps its time
+    const last = (x) => x.changedAt ?? 0; return [...this.agents.values()].some((x) => x !== a && x.git?.top === a.git.top && x.git.branch === a.git.branch && (last(x) - last(a) || (x.key > a.key ? 1 : -1)) > 0) ? null : fails.get(id).at;
+  }
+  // "Not now" for the failed checks of this commit. The next commit counts again, and so does another check.
+  calm(key) { const a = this.get(key); if (a.pull) { this.state.calm = Object.fromEntries([...Object.entries(this.state.calm ?? {}), [`${a.git.top} ${a.git.branch}`, { head: a.pull.head, names: failing(a.pull) }]].slice(-100)); this.save(); this.#show(a); } return { ok: true }; }
 
   #read(a, tab, cfg, now) {
     let r = {};
@@ -99,7 +133,8 @@ export class Collector extends EventEmitter {
     if (a.menu) a.busy = false;
     // Claude Code says "dialog open" also for a window that asks nothing, such as /usage.
     a.waiting = r.waiting && !a.menu && !(a.panel && r.waiting === 'dialog open') ? r.waiting : null;
-    a.error = r.error || null;
+    a.error = r.error || null; const own = a.menu || a.kind !== 'claude' ? null : waitsItself(tab.screen); if (own) { a.busy = false; a.waiting = null; a.error ??= 'The usage limit is reached.'; }
+    this.#limits(a, r, now, own);
     if (seen === false && !a.menu && !a.waiting) for (const s of a.steps) s.open = false;
     a.id = r.id; a.model = r.model; a.tokens = r.tokens;
     a.title = r.title || tab.name.replace(/^[^\w~/"'(]+/, '').replace(/ \([\w.-]+\)$/, '');
@@ -109,7 +144,61 @@ export class Collector extends EventEmitter {
     a.since0 = a.menu && a.sigSeen === a.menu.sig ? a.menuSince : a.menu ? (a.menuSince = r.since && r.waiting ? r.since : a.changedAt) : seen === null ? r.since : a.changedAt;
     a.sigSeen = a.menu?.sig;
     a.seenAt = this.state.seen[this.#name(a)];
+    a.git = gitAt(a.proc.cwd); a.pull = this.pulls.get(a.git); a.failed = this.#failed(a, now);
     Object.assign(a, { replies: [] }, classify({ ...a, since: a.since0 ?? a.changedAt }, cfg, now));
+  }
+
+  // The numbers belong to your account, so all agents of one kind share them.
+  #limits(a, r, now, own) {
+    const all = (this.state.limits ??= {}), old = all[a.kind];
+    if (r.limits && !(old?.at >= r.limits.at)) { all[a.kind] = r.limits; this.save(); }
+    if (a.panel && a.panel.text !== a.barsText) {
+      const list = readLimits(a.panel.text, now); a.barsText = a.panel.text;
+      // A small terminal shows only a part of the window, so keep the bars that it showed a short time ago.
+      if (list.length) { all[a.kind] = { at: now, list: [...list, ...(old && now - old.at < 300000 ? old.list.filter((x) => !list.some((y) => y.name === x.name)) : [])] }; this.save(); }
+    } else if (!a.panel) a.barsText = null;
+    if (!a.error || a.busy || !(own || isLimit(a.error))) a.limit = null;
+    // The time of the error itself: "resets 3pm" in an old session that you open again is a time of that day.
+    else if (a.limit?.text !== a.error || a.limit.at !== r.errorAt || !a.limit.until) { const base = r.errorAt ?? r.since ?? a.steps.findLast((s) => s.t)?.t ?? now; a.limit = { text: a.error, at: r.errorAt, until: until(a.error, base, all[a.kind]?.list) ?? (own && when(`resets ${own[1]}`, now)) }; }
+    if (a.limit) a.limit.own = Boolean(own);
+  }
+  // Your choice is for one limit. The next limit of the same agent asks again. The setting for all agents leaves out an old session that you open after its limit ended.
+  #choice(a) { const v = this.state.later?.[this.#name(a)]; return v && Math.abs(v.end - a.limit?.until) < 6e5 ? v : {}; }
+  #planned(a) { return Boolean(a.limit?.until) && !a.limit.own && (this.#choice(a).on ?? (this.getConfig().continueAfterLimit && !(a.proc.started > a.limit.until))) && !(this.state.later?.[this.#name(a)]?.last >= a.limit.until); }
+  // true: an agent waits for its limit, and the time comes soon. Then this computer should not sleep.
+  get waits() { return [...this.agents.values()].some((a) => (this.#planned(a) || a.limit?.own) && a.limit.until - Date.now() < 12 * 36e5 && Date.now() - a.limit.until < 6e5); }
+  #later(a, v) { v = { last: this.state.later?.[this.#name(a)]?.last, ...v, end: a.limit?.until ?? null }; const all = { ...this.state.later }; delete all[this.#name(a)]; this.state.later = Object.fromEntries([...Object.entries(all), [this.#name(a), v]].slice(-60)); this.save(); }
+  later(key, on, now) {
+    const a = this.get(key); if (!a.limit) throw new Refused('This agent does not wait for a limit now.', 'limit');
+    if (now) return this.#go(a); this.#later(a, { on: Boolean(on) }); this.publish(); return { ok: true };
+  }
+  // First the note, so that a new start of TokTok cannot send it again. The agent can go on in the last moment, so TokTok looks again before it types.
+  async #go(a) {
+    const { until: end } = a.limit, was = this.state.later?.[this.#name(a)]?.last; this.#later(a, { ...this.#choice(a), last: Date.now() });
+    return this.say(a.key, this.getConfig().limitText, null, () => a.state === 'limit' && !a.panel && !a.limit.own && a.limit.until === end && !(Date.now() - a.saidAt < 10000)).catch((e) => { if (e.code === 'late') this.#later(a, { ...this.#choice(a), last: was }); throw e; });
+  }
+  // Sends one message to each agent that you chose, one minute after its limit ends. Only while it still stands there, and never into a menu or a window. After a day it is too late.
+  #resume(now) {
+    for (const a of this.agents.values()) {
+      if (a.state !== 'limit' || a.panel || a.resumes || now - a.saidAt < 10000 || !this.#planned(a) || now < a.limit.until + 60000 || now > a.limit.until + 864e5) continue;
+      a.resumes = true; this.#go(a).catch((e) => { if (e.code === 'late') return; if (a.limit) this.#later(a, { note: e.message }); this.publish(); }).finally(() => { a.resumes = false; });
+    }
+  }
+  // Opens the usage window in an agent that does nothing now, reads the bars, and closes it.
+  async checkLimits(kind) {
+    const K = KINDS[kind]; if (!K?.bars) throw new Refused('TokTok cannot ask this agent for its limits.', 'limit');
+    const rest = { idle: 0, done: 1, trouble: 2 }, a = [...this.agents.values()].filter((x) => x.kind === kind && x.group in rest && x.state !== 'stuck' && !x.limit?.own).sort((x, y) => rest[x.group] - rest[y.group])[0];
+    if (!a) throw new Refused(`TokTok asks an open ${K.label} agent that does nothing now. There is none.`, 'agent');
+    const from = Date.now(), fresh = () => this.state.limits?.[kind]?.at >= from; await this.say(a.key, '/usage', null, () => a.group in rest && a.state !== 'stuck' && !a.limit?.own);
+    // The bars can come one after the other. The window must close, also if the terminal fails one time.
+    try { for (let i = 0, more = 0; i < 24 && more < 3; i++) { await wait(500); await this.#queue(a, () => this.#fresh(a)); this.#show(a); if (fresh()) more++; } }
+    finally { const shut = () => this.#queue(a, async () => { await this.#fresh(a); await this.#shut(a); }); await shut().catch(() => wait(700).then(shut)); }
+    if (!fresh()) throw new Refused(`TokTok found no numbers in the window of ${K.label}. Open the terminal to check.`, 'limit');
+    return { ok: true };
+  }
+  #bars() {
+    const open = new Set([...this.agents.values()].map((a) => a.kind));
+    return Object.entries(KINDS).filter(([k, K]) => K.Log && (open.has(k) || this.state.limits?.[k])).map(([kind, K]) => ({ kind, label: K.label, logo: K.logo, ask: Boolean(K.bars), ...(this.state.limits?.[kind] ?? { at: null, list: [] }) }));
   }
 
   // Puts the commands that you sent from TokTok, and what the screen showed for them, between the steps of the log.
@@ -134,23 +223,25 @@ export class Collector extends EventEmitter {
     const now = Date.now(), cfg = this.getConfig();
     const shown = rank([...this.agents.values()], cfg);
     const agents = shown.map((a) => ({ ...this.#view(a, now), snoozed: isSnoozed(a, this.state.snoozed[this.#name(a)], cfg, now) }));
-    this.snapshot = { agents, errors: Object.entries(this.errors).filter(([, v]) => v).map(([, v]) => v) };
+    const copies = Object.entries(this.copies.all).map(([dir, { from, branch, kind, task, title, at }]) => ({ path: dir, from, branch, kind, label: KINDS[kind]?.label ?? kind, logo: KINDS[kind]?.logo ?? null, task, title, at })).filter((c) => this.#shown(this.copies.work(c.path)));
+    this.snapshot = { agents, blind: this.blind, copies, limits: this.#bars(), errors: Object.entries(this.errors).filter(([, v]) => v).map(([, v]) => v) };
     const stamp = JSON.stringify(this.snapshot, (k, v) => (k === 'why' ? undefined : v)) + agents.map((a) => a.why).join();
     if (stamp !== this.stamp) { this.stamp = stamp; this.emit('change', this.snapshot); }
     return this.snapshot;
   }
 
   #view(a, now) {
-    const steps = a.steps.slice(-80), lastUser = steps.findLastIndex((s) => s.kind === 'user'), name = this.#name(a);
+    const copy = this.copies.at(a.proc.cwd), home = this.copies.origin(a.proc.cwd), steps = a.steps.slice(-80), lastUser = steps.findLastIndex((s) => s.kind === 'user'), name = this.#name(a);
+    this.#photos(a, steps);
     for (const s of steps) if (s.kind === 'run' && !s.open && s.picFile === undefined) s.picFile = picture(s, a.proc.cwd);
     return {
       key: a.key, id: a.id, kind: a.kind, label: KINDS[a.kind].label, logo: KINDS[a.kind].logo, maker: makerOf(a.model, a.kind), model: a.model, tokens: a.tokens,
-      title: cut(a.title, 120), cwd: a.proc.cwd, folder: path.basename(a.proc.cwd), group: a.group, state: a.state, since: a.since, why: why(a, now), facts: facts(steps),
-      error: a.error, menu: a.menu && { kind: a.menu.kind, title: a.menu.title, command: a.menu.command, part: a.menu.part, context: a.menu.context, edit: a.menu.edit && { ...a.menu.edit, file: path.relative(a.proc.cwd, path.resolve(a.proc.cwd, a.menu.edit.file)) }, sig: a.menu.sig, options: a.menu.options.map(({ label, note, checked }) => ({ label, note, checked })), loss: this.#loss(a, now) },
+      title: cut(a.title, 120), cwd: a.proc.cwd, home, folder: path.basename(home), copy: copy && { path: copy.path, task: copy.task }, group: a.group, state: a.state, since: a.since, why: why(a, now), facts: facts(steps),
+      branch: a.git?.branch ?? null, pull: a.pull, error: a.error, limit: a.limit && { until: a.limit.until, planned: this.#planned(a), own: a.limit.own, note: this.#choice(a).note }, menu: a.menu && { kind: a.menu.kind, title: a.menu.title, command: a.menu.command, part: a.menu.part, context: a.menu.context, edit: a.menu.edit && { ...a.menu.edit, file: path.relative(a.proc.cwd, path.resolve(a.proc.cwd, a.menu.edit.file)) }, sig: a.menu.sig, options: a.menu.options.map(({ label, note, checked }) => ({ label, note, checked })), loss: this.#loss(a, now) },
       panel: a.panel && { title: a.panel.title, text: a.panel.text, keys: a.panel.keys },
       needsTerminal: Boolean(a.waiting), replies: a.replies || [], pinned: this.state.pins.includes(name), hearts: this.state.hearts[name] || 0,
       chats: a.steps.filter((s) => ['say', 'user', 'screen'].includes(s.kind)).length, turn: lastUser + 1,
-      steps: steps.map((s, i) => ({ ...s, n: (a.log?.dropped || 0) + a.steps.length - steps.length + i, file: s.file && (path.relative(a.proc.cwd, s.file).startsWith('..') ? path.basename(s.file) : path.relative(a.proc.cwd, path.resolve(a.proc.cwd, s.file))), image: s.image ? true : undefined, pic: s.picFile ? path.relative(a.proc.cwd, s.picFile) : undefined, picFile: undefined, full: undefined })),
+      steps: steps.map((s, i) => ({ ...s, was: undefined, n: (a.log?.dropped || 0) + a.steps.length - steps.length + i, file: s.file && (path.relative(a.proc.cwd, s.file).startsWith('..') ? path.basename(s.file) : path.relative(a.proc.cwd, path.resolve(a.proc.cwd, s.file))), image: s.image ? true : undefined, photo: s.kind === 'user' && s.picFile ? true : undefined, pic: s.kind === 'run' && s.picFile ? path.relative(a.proc.cwd, s.picFile) : undefined, picFile: undefined, full: undefined })),
       cols: a.tab.cols, rows: a.tab.rows, terminal: a.tab.terminal.label, logError: a.logError,
     };
   }
@@ -192,16 +283,19 @@ export class Collector extends EventEmitter {
     });
   }
 
-  say(key, text) {
-    const a = this.get(key);
+  // photo: a JPEG as base64 text, or nothing. only: a message that TokTok sends by itself goes out only if this is still true.
+  say(key, text, photo, only) {
+    const a = this.get(key), bytes = photo ? photoOf(photo) : null; if (photo && !bytes) throw new Refused('This is not a picture that TokTok can send.', 'photo');
     // Only text and line breaks. Control characters could press keys.
-    const t = String(text).replace(/\r\n?/g, '\n').replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, ' ').trim().slice(0, 20000);
+    const t = String(text ?? '').replace(/\r\n?/g, '\n').replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, ' ').trim().slice(0, 20000) || (bytes ? 'Look at this picture.' : '');
     if (!t) throw new Refused('The message is empty.', 'empty');
     return this.#queue(a, async () => {
       if (await this.#fresh(a, true)) throw new Refused('A menu is open. Answer it first, because typed text could pick a choice.', 'menu');
-      await this.#shut(a); const before = a.tab.screen, command = /^\/[\w:.-]+( [^\n]*)?$/.test(t);
+      if (only) { this.#show(a); if (!only()) throw new Refused('The agent goes on already.', 'late'); }
+      await this.#shut(a); if (attached(a.tab.screen)) throw new Refused('The input line of the agent already has a picture. Open the terminal to check.', 'draft');
+      const before = a.tab.screen, file = bytes && await this.#attach(a, savePhoto(bytes)), command = !file && /^\/[\w:.-]+( [^\n]*)?$/.test(t);
       // As a paste, the text cannot press keys if a menu opens at this moment. Commands such as /compact work only as typed text.
-      if (/^[/!]\S*[^\n]*$/.test(t)) await a.tab.terminal.write(a.tab.id, t); else await a.tab.terminal.paste(a.tab.id, t);
+      if (!file && /^[/!]\S*[^\n]*$/.test(t)) await a.tab.terminal.write(a.tab.id, t); else await a.tab.terminal.paste(a.tab.id, file ? ` ${t}` : t);
       await wait(Math.min(1200, 250 + t.length / 4));
       // An agent that still starts can lose the text. So wait until its screen shows it.
       for (let i = 0; ; i++) {
@@ -210,20 +304,50 @@ export class Collector extends EventEmitter {
         if (i === 6) throw new Refused('The agent does not show your text, so nothing is sent. It may still be starting. Try again, or open the terminal to check.', 'stuck');
         await wait(500);
       }
-      const draft = draftBefore(a.tab.screen, t);
-      if (draft) throw new Refused(`The input line already had the text "${cut(draft, 60)}". Your message is now behind it, and nothing is sent. Open the terminal to check.`, 'draft');
-      await a.tab.terminal.write(a.tab.id, KEY.enter); a.sent = t;
+      // For a message that TokTok sends by itself, the input line must hold this message and nothing else.
+      const now = inputText(a.tab.screen), draft = draftBefore(a.tab.screen, t) || (only && !command && tight(now) !== tight(t) && !/^\[Pasted[^\]]*\]$/i.test(now) ? now || '?' : '');
+      if (file ? tight(draft).replace(tight(file), '').replace(ATTACHED, '') : draft) throw new Refused(`The input line already had the text "${cut(draft, 60)}". ${!file && t.length < 13 && await this.#undo(a, t) ? 'So nothing is sent.' : 'Your message is now behind it, and nothing is sent.'} Open the terminal to check.`, 'draft');
+      // An agent can get its real name only with this message, so the picture also stands under the key.
+      if (file) { const all = (this.state.photos ??= {}); for (const n of new Set([this.#name(a), a.key])) all[n] = [...(all[n] ?? []), { text: t, file, t: Date.now() }].slice(-30); this.save(); }
+      await a.tab.terminal.write(a.tab.id, KEY.enter); a.sent = t; a.saidAt = Date.now();
       if (command && a.log) (a.asked = (a.asked ?? []).slice(-9)).push({ step: screenStep(t, '', { t: Date.now() }), id: a.id, at: (a.log.dropped || 0) + (a.last?.steps ?? a.steps).length, before });
       const unsent = KINDS[a.kind].unsent;
       for (let i = 0; unsent; i++) {
         await wait(700);
-        if (await this.#fresh(a) || !unsent(a.tab.screen, t)) break;
+        if (await this.#fresh(a) || !unsent(a.tab.screen, t, file)) break;
         if (i === 6) throw new Refused('The message is typed, but the agent did not take it. Open the terminal and press Enter.', 'stuck');
         await a.tab.terminal.write(a.tab.id, KEY.enter);
       }
       wait(400).then(() => this.#fresh(a)).then(() => this.#show(a)).catch(() => {});
       return { ok: true };
     });
+  }
+
+  // Takes back a short command, letter by letter, and only while the input line ends with it.
+  async #undo(a, t) {
+    for (let i = t.length; i > 0; i--) { if (!tight(inputText(a.tab.screen)).endsWith(tight(t.slice(0, i)))) return false; await a.tab.terminal.write(a.tab.id, '\x7f'); await wait(80); if (await this.#fresh(a)) return false; }
+    return true;
+  }
+
+  // Each agent turns the pasted path of a picture into an attached picture. One that cannot do this keeps the path as text, and can open it.
+  async #attach(a, file) {
+    await a.tab.terminal.paste(a.tab.id, file);
+    for (let i = 0; i < 16; i++) {
+      await wait(400); if (await this.#fresh(a)) throw new Refused('A menu opened while TokTok sent the picture. The message was not sent. Open the terminal to check.', 'menu');
+      if (attached(a.tab.screen) || (i > 3 && tight(inputText(a.tab.screen)).includes(tight(path.basename(file))))) return file;
+    }
+    throw new Refused('The agent did not take the picture, so nothing is sent. It may still be starting. Try again, or open the terminal to check.', 'stuck');
+  }
+  // Shows the pictures that you sent next to your messages. The log of an agent has only a mark for them, or the path.
+  // Each picture belongs to one message: the first one after it with the same words. TokTok notes the time of that message.
+  #photos(a, steps) {
+    const all = [a.id, a.key].flatMap((n) => this.state.photos?.[n] ?? []); if (!all.length) return;
+    const said = steps.filter((s) => s.kind === 'user'), used = new Set(said.map((s) => s.picFile)), flat = a.kind === 'cursor' || (said.length > 1 && new Set(said.map((s) => s.t)).size === 1); // some logs have no time for each message
+    for (const s of said) if (s.picFile === undefined) {
+      const words = (x) => tight(s.text.replaceAll(x.file, '').replace(ATTACHED, '')), same = (x) => { const w = words(x), t = tight(x.text); return w === t || (w.length > 1000 && t.startsWith(w.replace(/…$/, ''))); };
+      const p = all.find((x) => !used.has(x.file) && (x.at && !flat ? x.at === s.t : s.t >= x.t - 1000) && same(x)); s.picFile = p?.file ?? null;
+      if (p) { used.add(p.file); s.was = s.text; s.text = p.text; if (!p.at) { for (const x of all) if (x.file === p.file) x.at = s.t; this.save(); } }
+    }
   }
 
   // An open window takes the keys, so a message would get lost in it. Esc closes a window. It could also refuse a question, so TokTok presses it only if the window asks nothing or if you opened it here.
@@ -245,6 +369,11 @@ export class Collector extends EventEmitter {
     });
   }
 
+  // All changes in the folder of an agent, or the lines of one file.
+  async changes(key, file) {
+    const { cwd } = this.get(key).proc, shown = (f) => this.#shown(f), base = this.copies.at(cwd)?.base;
+    try { return await (file ? change(cwd, file, shown, base) : changes(cwd, shown, base)); } catch (e) { throw new Refused(e.message, e.code || 'git'); }
+  }
   commands(key) { const a = this.get(key); return { commands: commandsOf(a.kind, a.proc.cwd, a.log?.skills?.()) }; }
 
   // Ends the work of this moment. In an idle agent the same keys can close it, so TokTok looks again before it presses them.
@@ -266,7 +395,7 @@ export class Collector extends EventEmitter {
   // Some agents put your last message back into the input line when they stop. There it would mix with your next one.
   // So TokTok deletes it, but only if it is exactly that message. Ctrl+U deletes one line.
   async #takeBack(a) {
-    const mine = [a.sent, a.steps.findLast((s) => s.kind === 'user')?.text].filter(Boolean).map(tight); await wait(300);
+    const mine = [a.sent, ...(({ was, text } = {}) => [was, text])(a.steps.findLast((s) => s.kind === 'user'))].filter(Boolean).map(tight); await wait(300);
     if (await this.#fresh(a)) return; let was = tight(inputText(a.tab.screen)); if (!was || !mine.includes(was)) return;
     for (let i = 0; i < 40; i++) {
       await a.tab.terminal.write(a.tab.id, KEY.ctrlU); await wait(120); if (await this.#fresh(a)) return;
@@ -302,8 +431,36 @@ export class Collector extends EventEmitter {
   }
 
   // Starts a new agent, or opens a closed session again, in a new terminal tab.
+  // One task for one or more agents. copy: each one works in its own copy of the folder.
+  async startAll({ kinds, cwd, prompt, copy }) {
+    const all = [...new Set(kinds)].filter((k) => Object.hasOwn(KINDS, k)).slice(0, 8); if (!all.length) throw new Refused('Choose an agent.', 'kind');
+    if (!prompt?.trim() && (copy || all.length > 1)) throw new Refused('Write what the agents should do.', 'text');
+    let dirs = all.map(() => cwd); if (copy) this.#mine(cwd); if (copy) try { dirs = await this.copies.make(cwd, all, prompt.trim().split('\n')[0], randomBytes(5).toString('hex')); } catch (e) { throw new Refused(e.message, e.code || 'copy'); }
+    const folders = [], failed = [];
+    for (const [i, kind] of all.entries()) try { await this.start({ kind, cwd: dirs[i], prompt }); folders.push(dirs[i]); } catch (e) { failed.push([`${KINDS[kind].label}: ${e.message}`, e]); if (copy) await this.removeCopy(this.copies.at(dirs[i]).path).catch(() => {}); }
+    if (!folders.length) throw failed[0][1];
+    return { ok: true, folders, failed: failed.map(([text]) => text) };
+  }
+  // A folder that you hide stays hidden here too, also if its name comes through a link.
+  #mine(cwd) { let dir; try { dir = realpathSync.native(cwd); } catch { throw new Refused('This folder does not exist.', 'folder'); } if (!this.#shown(dir)) throw new Refused('Your settings hide this folder.', 'hidden'); return dir; }
+  async about(cwd) { return this.copies.about(this.#mine(cwd)); }
+  // The results of one task, side by side.
+  async compare(task) {
+    const mine = Object.entries(this.copies.all).filter(([dir, c]) => c.task === task && this.#shown(this.copies.work(dir))); if (!mine.length) throw new Refused('There are no copies of this task.', 'copy');
+    return { title: mine[0][1].title, from: mine[0][1].from, copies: await Promise.all(mine.map(async ([dir, c]) => {
+      const a = [...this.agents.values()].find((x) => this.copies.at(x.proc.cwd)?.path === dir), there = existsSync(dir), r = await changes(dir, (f) => this.#shown(f), c.base).then((x) => (x.git ? x : { error: 'This folder has no git any more.' }), (e) => ({ error: e.message })), files = r.files ?? [], sum = (k) => files.reduce((n, f) => n + (f[k] || 0), 0);
+      return { path: dir, branch: c.branch, ...(there && !r.error && await this.copies.tip(dir).catch(() => null)), key: a?.key ?? null, label: KINDS[c.kind]?.label ?? c.kind, logo: KINDS[c.kind]?.logo ?? null, there, error: there ? r.error ?? null : null, files: files.length + (r.more ?? 0), plus: sum('plus'), minus: sum('minus'), commits: r.commits ?? 0, open: r.error ? 0 : await left(dir, false).then((l) => l.open, () => 0), facts: a ? facts(a.steps) : '', said: a ? cut(a.steps.findLast((s) => s.kind === 'say')?.text ?? '', 600) : '' };
+    })) };
+  }
+  async removeCopy(dir, yes) {
+    if (!this.#shown(this.copies.work(dir))) throw new Refused('TokTok did not make this copy.', 'copy');
+    // An agent can run here without a card, for example in a terminal that TokTok does not know.
+    const pids = [...(await this.processes()).values()].map((r) => r.pid), runs = [...(await this.#files(pids)).values(), ...[...this.agents.values()].map((a) => a.proc)];
+    if (runs.some((p) => p.cwd && this.copies.at(p.cwd)?.path === dir)) throw new Refused('An agent is still open in this copy. Close it in its terminal first.', 'open');
+    try { const r = await this.copies.remove(dir, yes); this.publish(); const { files, ...more } = r; return { ...more, names: files?.filter((f) => [f.name, f.was ?? f.name].every((n) => this.#shown(path.join(dir, n)))).slice(0, 4).map((f) => f.name) }; } catch (e) { throw new Refused(e.message, e.code || 'copy'); }
+  }
   async start({ kind, cwd, prompt, resume }) {
-    const K = KINDS[kind];
+    const K = Object.hasOwn(KINDS, kind) && KINDS[kind];
     if (!K) throw new Refused('Unknown agent.', 'kind');
     const words = resume ? K.Log?.resume(resume) : K.Log ? K.Log.start(prompt) : [K.bin];
     if (!words) throw new Refused('This agent cannot open old sessions.', 'kind');
@@ -345,12 +502,15 @@ export function complete(menu, steps) {
 }
 
 // The text in the input line of the agent, also if it goes over many lines.
-const tight = (t) => t.replace(/\s+/g, '');
+const tight = (t) => t.replace(/\s+/g, ''), ATTACHED = /\[Image ?#?\d+\]/gi;
+// A picture waits in the input line. Grok shows it in a line of its own near the end of the screen.
+const attached = (screen) => inputText(screen).search(ATTACHED) >= 0 || /\d media attached/.test(screen.trimEnd().split('\n').slice(-12).join('\n'));
 export function inputText(screen) {
   const l = screen.split('\n').map((x) => x.trimEnd()), end = l.findLastIndex((x) => /^\s*╹▀/.test(x)), out = [];
   if (end > 0) { for (let i = end - 2; i >= 0 && /^\s*┃/.test(l[i]) && !/┃.*\S.*┃$/.test(l[i]); i--) out.unshift(l[i].replace(/^\s*┃/, '').trim()); return out.join(' ').trim(); }      // OpenCode: a box without a sign, and its last line names the model. Its list of commands above has a line on both sides
-  const at = l.findLastIndex((x) => /^\s*[│┃▌]?\s*[❯›>→](\s|$)/.test(x)); if (at < 0) return '';
-  for (let i = at; i < l.length; i++) { const x = l[i].replace(/^\s*[│┃▌]/, '').replace(/[│┃]$/, '').trim(); if (i > at && (!x || /^[─━═╭╮╰╯▀▄╹]/.test(x))) break; out.push(i > at ? x : x.replace(/^[❯›>→]\s*/, '')); }
+  const at = l.findLastIndex((x) => /^\s*[│┃▌]?\s*[❯›>→](\s|$)/.test(x)), rule = (x) => /^\s*[─━═]{10,}/.test(x ?? ''); if (at < 0) return '';
+  const whole = rule(l[at - 1]) && l.slice(at + 1).some(rule);                              // between two rules, an empty line belongs to the text
+  for (let i = at; i < l.length; i++) { const x = l[i].replace(/^\s*[│┃▌]/, '').replace(/[│┃]$/, '').trim(); if (i > at && ((!x && !whole) || /^[─━═╭╮╰╯▀▄╹]/.test(x))) break; out.push(i > at ? x : x.replace(/^[❯›>→]\s*/, '')); }
   return out.join(' ').trim();
 }
 
@@ -364,6 +524,8 @@ export function shows(screen, text) {
 export function draftBefore(screen, text) {
   const line = inputText(screen), places = [...line.matchAll(/\S/g)].map((m) => m.index), all = tight(line), paste = line.search(/\[Pasted (text|content)/i);
   let at = all.lastIndexOf(tight(text)); if (at < 0) at = paste >= 0 ? places.indexOf(paste) : all.indexOf(tight(text.split('\n')[0].slice(0, 24)));
+  // The line shows another text, and nothing of the new one: a draft with an empty line in it, for example. A long text can also show only its end.
+  if (at < 0) return tight(text).includes(all) ? '' : line;
   return at > 0 ? line.slice(0, places[at]).trim() : '';
 }
 

@@ -23,3 +23,6 @@ regexes = ['''@(?:users\.)?noreply\.github\.com$''', '''@(?:[A-Za-z0-9-]+\.)*exa
 id = "tailscale-name"
 description = "The name of a machine in a Tailscale network."
 regex = '''[A-Za-z0-9-]+\.[A-Za-z0-9-]+\.ts\.net'''
+[[rules.allowlists]]
+regexTarget = "match"
+regexes = ['''\.example\.ts\.net$''']

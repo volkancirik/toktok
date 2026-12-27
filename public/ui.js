@@ -13,6 +13,8 @@ export function el(tag, props = {}, ...kids) {
   return e;
 }
 const P = {
+  branch: ['M7 4v16M7 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM7 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17 10c0 4-10 2-10 6'],
+  diff: ['M12 4v10M7 9h10M7 19.500h10'],
   heart: ['M12 20.5S3.500 15.600 3.500 9.400A4.700 4.700 0 0 1 12 6.700a4.700 4.700 0 0 1 8.500 2.700c0 6.200-8.500 11.100-8.500 11.100z', 1],
   chat: ['M12 3.500c-5 0-9 3.300-9 7.500 0 2.500 1.500 4.700 3.700 6l-.5 3.600 4-2.200c.6.1 1.200.1 1.800.1 5 0 9-3.300 9-7.500s-4-7.500-9-7.500z', 1],
   save: ['M6 3.500h12v17l-6-4.400-6 4.400z', 1], share: ['M13.500 5l7.500 6.800-7.500 6.800v-4C8 14.600 5 16 3 19c.4-6 4-9.600 10.500-10z', 1],
@@ -69,4 +71,10 @@ export function pane(text) {
 export const colored = (text, known) => { const w = text.match(/^[/$][A-Za-z][\w:.-]*(?=\s|$)/)?.[0]; return w && known(w) ? [el('b.cmdword', {}, w), text.slice(w.length)] : [text]; };
 export const count = (n, w) => `${n.toLocaleString('en-US')} ${w}${n === 1 ? '' : 's'}`;
 export const short = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
+// A moment ahead, in the time of this phone or computer: "at 15:00", "tomorrow at 15:00", "on Sat, Jan 2 at 14:00".
+export function dayTime(t) {
+  const d = new Date(t), days = Math.round((new Date(t).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86400000), at = `at ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  return days === 0 ? at : days === 1 ? `tomorrow ${at}` : `on ${d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} ${at}`;
+}
+export const wait = (t) => { const m = Math.max(1, Math.round((t - Date.now()) / 60000)); return m < 60 ? `${m}\u00a0min` : m < 2880 ? `${Math.floor(m / 60)}\u00a0h${m < 600 && m % 60 ? `\u00a0${m % 60}\u00a0min` : ''}` : `${Math.round(m / 1440)}\u00a0days`; };
 export const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'now' : m < 60 ? `${m} min` : m < 2880 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} days`; };

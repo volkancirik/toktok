@@ -51,8 +51,8 @@ export class Link {
     }
   }
 
-  async json(path, body) {
-    const r = await this.call(path, body, { signal: AbortSignal.timeout(30000) }).catch(() => { throw new Error('TokTok does not answer.'); }), j = await r.json().catch(() => ({ error: 'No answer from TokTok.' }));
+  async json(path, body, ms = 30000) {
+    const r = await this.call(path, body, { signal: AbortSignal.timeout(ms) }).catch(() => { throw new Error('TokTok does not answer.'); }), j = await r.json().catch(() => ({ error: 'No answer from TokTok.' }));
     if (!r.ok) throw Object.assign(new Error(j.error), { code: j.code });
     return j;
   }

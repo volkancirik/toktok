@@ -10,7 +10,8 @@ import GrokLog from './logs/grok.js';
 import AntigravityLog from './logs/antigravity.js';
 
 // Cursor can lose the Enter key of the first message after its start. Then the text is still in the input line.
-const cursorUnsent = (screen, text) => { const l = screen.split('\n').findLast((x) => /^\s*→ /.test(x))?.replace(/^\s*→ /, '').trim(); return Boolean(l) && l !== 'Add a follow-up' && text.split('\n')[0].startsWith(l.slice(0, 30)); };
+// A picture stands before the text: as a mark, or as its path.
+const cursorUnsent = (screen, text, file) => { const l = screen.split('\n').findLast((x) => /^\s*→ /.test(x))?.replace(/^\s*→ /, '').trim(); if (!l || l === 'Add a follow-up') return false; const rest = l.replace(/^(\s*\[Image ?#?\d+\])+/i, '').replace(file ?? '', '').trim(); return file && (!rest || file.startsWith(rest.slice(0, 30))) ? true : Boolean(rest) && text.split('\n')[0].startsWith(rest.slice(0, 30)); };
 // Antigravity writes its log late, but its last line on the screen always tells if it works.
 // Grok writes no end into its log if you stop it before its first word. Its last lines show how to stop it, but only while it works.
 const grokBusy = (screen) => { const l = screen.split('\n').filter((x) => x.trim()).slice(-14).join('\n'); return /Ctrl\+c:\s*cancel|\[stop\]\s*$/m.test(l) ? true : /Shift\+Tab:\s*mode/.test(l) ? false : null; };
@@ -31,14 +32,14 @@ function oneShot(command, jobs, flags = ['-p', '--print']) {
 }
 
 export const KINDS = {
-  // stop: the keys that end the work of this moment. The agent itself stays open.
-  claude: { label: 'claude-code', logo: 'claude-color', bin: 'claude', Log: ClaudeLog, match: (b, c) => (b === 'claude' || /@anthropic-ai\/claude-code|\/claude\/versions\//.test(c)) && !oneShot(c, ['mcp', 'update', 'upgrade', 'install', 'doctor', 'config', 'plugin', 'auth', 'login', 'logout', 'setup-token', 'migrate-installer', 'remote-control', 'daemon', 'server']) },
+  // stop: the keys that end the work of this moment. The agent itself stays open. bars: its window /usage shows the limits.
+  claude: { label: 'claude-code', logo: 'claude-color', bars: true, bin: 'claude', Log: ClaudeLog, match: (b, c) => (b === 'claude' || /@anthropic-ai\/claude-code|\/claude\/versions\//.test(c)) && !oneShot(c, ['mcp', 'update', 'upgrade', 'install', 'doctor', 'config', 'plugin', 'auth', 'login', 'logout', 'setup-token', 'migrate-installer', 'remote-control', 'daemon', 'server']) },
   codex: { label: 'codex', logo: 'codex-color', bin: 'codex', Log: CodexLog, match: (b, c) => b === 'codex' && !oneShot(c, ['app-server', 'exec', 'e', 'mcp', 'mcp-server', 'login', 'logout', 'exec-server', 'review', 'update', 'cloud', 'apply', 'sandbox'], []) },
-  cursor: { label: 'cursor', logo: 'cursor', bin: 'cursor-agent', stop: [KEY.ctrlC], Log: CursorLog, unsent: cursorUnsent, match: (b, c) => (b === 'cursor-agent' || /\/cursor-agent\/versions\//.test(c)) && !oneShot(c, ['login', 'logout', 'update', 'mcp', 'status', 'ls', 'models', 'worker', 'acp']) },
+  cursor: { label: 'cursor', logo: 'cursor', bars: true, bin: 'cursor-agent', stop: [KEY.ctrlC], Log: CursorLog, unsent: cursorUnsent, match: (b, c) => (b === 'cursor-agent' || /\/cursor-agent\/versions\//.test(c)) && !oneShot(c, ['login', 'logout', 'update', 'mcp', 'status', 'ls', 'models', 'worker', 'acp']) },
   opencode: { label: 'opencode', logo: 'opencode', bin: 'opencode', stop: [KEY.esc, KEY.esc], Log: OpenCodeLog, match: (b, c) => /^\.?opencode$/.test(b) && !oneShot(c, ['serve', 'web', 'run', 'acp', 'auth', 'mcp', 'upgrade', 'models', 'stats', 'export', 'import', 'github'], []) },
   gemini: { label: 'gemini', logo: 'gemini-color', bin: 'gemini', Log: GeminiLog, match: (b, c) => (b === 'gemini' || /\/(bin\/gemini|gemini-cli\/)/.test(c)) && !oneShot(c, ['mcp', 'extensions', 'skills', 'hooks'], ['-p', '--prompt']) },
-  grok: { label: 'grok', logo: 'grok', bin: 'grok', stop: [KEY.ctrlC], Log: GrokLog, busy: grokBusy, match: (b, c) => (b === 'grok' || b === 'agent-host' || /\/\.grok\/bin\//.test(c)) && !oneShot(c, ['login', 'logout', 'update', 'mcp', 'agent', 'models', 'version'], ['-p', '--single', '--prompt-file', '--prompt-json']) },
-  antigravity: { label: 'antigravity', logo: 'antigravity-color', bin: 'agy', Log: AntigravityLog, busy: antigravityBusy, match: (b, c) => (b === 'agy' || b === 'antigravity') && !oneShot(c, ['acp', 'server', 'mcp', 'mic-serve', 'remote-control', 'update', 'login'], ['-p', '--print', '--prompt', '--hub', 'mic-serve']) },
+  grok: { label: 'grok', logo: 'grok', bars: true, bin: 'grok', stop: [KEY.ctrlC], Log: GrokLog, busy: grokBusy, match: (b, c) => (b === 'grok' || b === 'agent-host' || /\/\.grok\/bin\//.test(c)) && !oneShot(c, ['login', 'logout', 'update', 'mcp', 'agent', 'models', 'version'], ['-p', '--single', '--prompt-file', '--prompt-json']) },
+  antigravity: { label: 'antigravity', logo: 'antigravity-color', bars: true, bin: 'agy', Log: AntigravityLog, busy: antigravityBusy, match: (b, c) => (b === 'agy' || b === 'antigravity') && !oneShot(c, ['acp', 'server', 'mcp', 'mic-serve', 'remote-control', 'update', 'login'], ['-p', '--print', '--prompt', '--hub', 'mic-serve']) },
   // These have no log reader yet. TokTok reads their screen, so answers, comments and the terminal view work.
   copilot: { label: 'copilot', logo: 'githubcopilot', bin: 'copilot', match: (b) => b === 'copilot' },
   goose: { label: 'goose', logo: 'goose', bin: 'goose', match: (b) => b === 'goose' },
