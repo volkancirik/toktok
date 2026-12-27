@@ -8,7 +8,7 @@ const MOST_FILES = 400, MOST_LINES = 2500, LONGEST = 600, MOST_BYTES = 2e7;
 // No lock file that could stop an agent, no hooks, and no other programs that the repository names.
 const SAFE = ['--no-optional-locks', '--no-pager', '--literal-pathspecs', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.quotePath=false'];
 const DIFF = ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '--no-relative', '--submodule=short', '--ignore-submodules=dirty', '-M'];
-const env = () => ({ ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))), LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GIT_NO_LAZY_FETCH: '1' });
+const env = () => ({ ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))), LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none' }); // an old git knows only the last one: no way to a server
 const fail = (message, code) => Object.assign(new Error(message), { code });
 
 export const git = (cwd, args, ok = [0], { timeout = 10000, more } = {}) => new Promise((res, rej) => execFile('git', [...SAFE, ...args], { cwd, timeout, maxBuffer: 32e6, env: { ...env(), ...more } }, (e, out, err) => {
@@ -16,8 +16,10 @@ export const git = (cwd, args, ok = [0], { timeout = 10000, more } = {}) => new 
   rej(e.code === 'ENOENT' ? (existsSync(cwd) ? fail('git is not installed.', 'git') : fail('The folder of this agent is gone.', 'gone')) : /could not fetch|promisor|lazy fetch/i.test(err) ? fail('The old text of this file is only at the server, and TokTok does not load it.', 'far') : e.killed ? fail('git needs too much time in this folder.', 'git') : e.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? fail('This change is too big to show.', 'big') : fail(String(err).trim().split('\n')[0].slice(0, 200) || 'git does not answer.', 'git'));
 }));
 // The settings of a repository can name programs that change each file ("filters", such as Git LFS). TokTok runs none of them.
+let old;
 export async function noFilters(cwd) {
   const all = await git(cwd, ['config', '-z', '--name-only', '--get-regexp', '^filter\\.'], [0, 1]).catch(() => ''), names = [...new Set(all.split('\0').filter(Boolean).map((k) => k.slice(0, k.lastIndexOf('.'))))];
+  if (names.length && (old ??= git(cwd, ['version']).then((v) => { const [, a, b] = v.match(/(\d+)\.(\d+)/) ?? []; return +a < 2 || (+a === 2 && +b < 31); })) && await old) throw fail('For this repository, TokTok needs git 2.31 or newer, because it has filters.', 'git');
   const set = names.flatMap((n) => [[`${n}.clean`, ''], [`${n}.process`, ''], [`${n}.required`, 'false']]); return { GIT_CONFIG_COUNT: String(set.length), ...Object.fromEntries(set.flatMap(([k, v], i) => [[`GIT_CONFIG_KEY_${i}`, k], [`GIT_CONFIG_VALUE_${i}`, v]])) };
 }
 const line = (cwd, args) => git(cwd, args).then((t) => t.trim(), () => '');

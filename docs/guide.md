@@ -84,7 +84,7 @@ Tap **Changes** on a card, or **All changes** under Share. TokTok lists each fil
 
 Tap a file to read its lines. Tap a line to write to the agent about it: the message starts with the file and the line number. **Ask an agent to review** sends the task to another open agent, or to a new one. You can change the text first.
 
-The list is for the folder, not for one agent. If two agents work in one folder, it has the changes of both, and your own. TokTok only reads: it never changes a file, a commit or the state of git, and it loads nothing from the server. It also starts no program that the repository names, so a file of Git LFS can show as changed if only its time changed. It cannot do this in a folder without git.
+The list is for the folder, not for one agent. If two agents work in one folder, it has the changes of both, and your own. TokTok only reads: it never changes a file, a commit or the state of git, and it loads nothing from the server. It also starts no program that the repository names, so a file of Git LFS can show as changed if only its time changed, or if git wrote it a moment ago. It cannot do this in a folder without git.
 
 ## Limits
 
