@@ -40,12 +40,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0, persist-credentials: false }
-      - name: Look for keys and private text in all commits
+      # Only the commits of this branch: another branch has its own rules and its own check.
+      - name: Look for keys and private text in all commits of this branch
         run: |
           curl -fsSL -o /tmp/g.tgz "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS/gitleaks_${GITLEAKS}_linux_x64.tar.gz"
           echo "$GITLEAKS_SHA  /tmp/g.tgz" | sha256sum -c -
           tar xzf /tmp/g.tgz -C /tmp gitleaks
-          /tmp/gitleaks git . --redact --no-banner -v
+          /tmp/gitleaks git . --log-opts=HEAD --redact --no-banner -v
 
   test:
     strategy:
