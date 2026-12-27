@@ -223,7 +223,7 @@ export class Collector extends EventEmitter {
     const now = Date.now(), cfg = this.getConfig();
     const shown = rank([...this.agents.values()], cfg);
     const agents = shown.map((a) => ({ ...this.#view(a, now), snoozed: isSnoozed(a, this.state.snoozed[this.#name(a)], cfg, now) }));
-    const copies = Object.entries(this.copies.all).map(([dir, { from, branch, kind, task, title, at }]) => ({ path: dir, from, branch, kind, label: KINDS[kind]?.label ?? kind, logo: KINDS[kind]?.logo ?? null, task, title, at })).filter((c) => this.#shown(c.path));
+    const copies = Object.entries(this.copies.all).map(([dir, { from, branch, kind, task, title, at }]) => ({ path: dir, from, branch, kind, label: KINDS[kind]?.label ?? kind, logo: KINDS[kind]?.logo ?? null, task, title, at })).filter((c) => this.#shown(this.copies.work(c.path)));
     this.snapshot = { agents, copies, limits: this.#bars(), errors: Object.entries(this.errors).filter(([, v]) => v).map(([, v]) => v) };
     const stamp = JSON.stringify(this.snapshot, (k, v) => (k === 'why' ? undefined : v)) + agents.map((a) => a.why).join();
     if (stamp !== this.stamp) { this.stamp = stamp; this.emit('change', this.snapshot); }
@@ -445,18 +445,18 @@ export class Collector extends EventEmitter {
   async about(cwd) { return this.copies.about(this.#mine(cwd)); }
   // The results of one task, side by side.
   async compare(task) {
-    const mine = Object.entries(this.copies.all).filter(([dir, c]) => c.task === task && this.#shown(dir)); if (!mine.length) throw new Refused('There are no copies of this task.', 'copy');
+    const mine = Object.entries(this.copies.all).filter(([dir, c]) => c.task === task && this.#shown(this.copies.work(dir))); if (!mine.length) throw new Refused('There are no copies of this task.', 'copy');
     return { title: mine[0][1].title, from: mine[0][1].from, copies: await Promise.all(mine.map(async ([dir, c]) => {
       const a = [...this.agents.values()].find((x) => this.copies.at(x.proc.cwd)?.path === dir), there = existsSync(dir), r = await changes(dir, (f) => this.#shown(f), c.base).then((x) => (x.git ? x : { error: 'This folder has no git any more.' }), (e) => ({ error: e.message })), files = r.files ?? [], sum = (k) => files.reduce((n, f) => n + (f[k] || 0), 0);
       return { path: dir, branch: c.branch, ...(there && !r.error && await this.copies.tip(dir).catch(() => null)), key: a?.key ?? null, label: KINDS[c.kind]?.label ?? c.kind, logo: KINDS[c.kind]?.logo ?? null, there, error: there ? r.error ?? null : null, files: files.length + (r.more ?? 0), plus: sum('plus'), minus: sum('minus'), commits: r.commits ?? 0, open: r.error ? 0 : await left(dir, false).then((l) => l.open, () => 0), facts: a ? facts(a.steps) : '', said: a ? cut(a.steps.findLast((s) => s.kind === 'say')?.text ?? '', 600) : '' };
     })) };
   }
   async removeCopy(dir, yes) {
-    if (!this.#shown(dir)) throw new Refused('TokTok did not make this copy.', 'copy');
+    if (!this.#shown(this.copies.work(dir))) throw new Refused('TokTok did not make this copy.', 'copy');
     // An agent can run here without a card, for example in a terminal that TokTok does not know.
     const pids = [...(await this.processes()).values()].map((r) => r.pid), runs = [...(await this.#files(pids)).values(), ...[...this.agents.values()].map((a) => a.proc)];
     if (runs.some((p) => p.cwd && this.copies.at(p.cwd)?.path === dir)) throw new Refused('An agent is still open in this copy. Close it in its terminal first.', 'open');
-    try { const r = await this.copies.remove(dir, yes); this.publish(); return { ...r, names: r.names?.filter((n) => this.#shown(path.join(dir, n))).slice(0, 4) }; } catch (e) { throw new Refused(e.message, e.code || 'copy'); }
+    try { const r = await this.copies.remove(dir, yes); this.publish(); const { files, ...more } = r; return { ...more, names: files?.filter((f) => [f.name, f.was ?? f.name].every((n) => this.#shown(path.join(dir, n)))).slice(0, 4).map((f) => f.name) }; } catch (e) { throw new Refused(e.message, e.code || 'copy'); }
   }
   async start({ kind, cwd, prompt, resume }) {
     const K = Object.hasOwn(KINDS, kind) && KINDS[kind];

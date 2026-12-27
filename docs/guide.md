@@ -98,7 +98,7 @@ Tap **+**, turn on **More than one agent**, and choose the agents. All get the s
 
 **Compare** on the card shows the results side by side: changed files, tests, and the last answer. **Use this one** shows the command for the merge. TokTok never merges by itself. If you have changes without a commit in the same files, git refuses the merge. Commit them first.
 
-**Remove copy** is there after you close the agent. If the copy has files without a commit, or files that git ignores, TokTok names them, and you must tap again. Commits never get lost: a branch with commits stays, and commits without a branch get one. TokTok does not remove a copy while an agent runs in it, or if it has another git copy or a submodule with files inside. You find copies without an agent under **Projects**.
+**Remove copy** is there after you close the agent. If the copy has files without a commit, or files that git ignores, TokTok names them, and you must tap again. Commits never get lost: a branch with commits stays, and commits without a branch get one. TokTok does not remove a copy while an agent runs in it, if another git repository or a submodule with files is inside, or if a rebase or a merge waits in it with saved changes. You find copies without an agent under **Projects**.
 
 You can also give one agent its own copy: turn on **Own copy of the folder**.
 
