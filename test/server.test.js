@@ -79,6 +79,11 @@ test('after a restart of TokTok an open page goes on by itself', async () => {
 test('letters that need many bytes arrive whole', async () => {
   const text = 'Lütfen şu dosyayı düzelt 👍'.repeat(3000), r = await me().call('answer', { key: text, sig: 's', index: 0 }); assert.equal(r.status, 200); assert.equal(calls.at(-1)[0], text);
 });
+test('one device cannot send many large bodies at the same time, and the others still can', async () => {
+  const slow = [1, 2, 3].map(() => { const r = http.request({ host: '127.0.0.1', port, path: '/api/say', method: 'POST', headers: { 'content-length': 900000 } }); r.on('error', () => {}); r.write('x'.repeat(300000)); return r; }), big = 'x'.repeat(300000), send = () => ask('/api/say', { method: 'POST', body: big });
+  const until = async (status) => { for (let i = 0; i < 100; i++) { const r = await send(); if (r.status === status) return true; await new Promise((ok) => setTimeout(ok, 20)); } return false; };
+  assert.ok(await until(503)); assert.equal((await post(await signed())).status, 200, 'small ones go on'); for (const r of slow) r.destroy(); assert.ok(await until(403), 'free again: now only the key is missing');
+});
 test('no file outside the public folder', async () => {
   for (const p of ['/../package.json', '/..%2fpackage.json', '/%2e%2e/src/server.js', '/.DS_Store']) assert.notEqual((await ask(p)).status, 200, p);
 });
