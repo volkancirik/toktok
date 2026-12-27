@@ -2,6 +2,7 @@ import { $, el, icon, svg, avatar, markdown, count, short, ago, pane, colored } 
 import { suggest } from './suggest.js';
 import { pick, scene, approvalScene } from './clip.js';
 import { Link } from './link.js';
+import { detail, headline, needs } from './words.js';
 
 const S = { agents: [], byKey: new Map(), tab: 'foryou', trail: [], at: 0, visited: new Map(), config: null, kinds: [], known: null, ends: 0, page: null };
 const feed = $('feed'), cards = new Map();
@@ -9,8 +10,10 @@ const isEnd = (k) => k.startsWith('end-');
 const mark = (a) => `${a.group === 'idle' ? 'done' : a.group}|${a.since}|${a.menu?.sig || ''}`;
 
 // The address brings the key once, after the "#", which a browser never sends. Then this browser keeps it for this page only.
-const HOME = ['127.0.0.1', 'localhost'].includes(location.hostname), FAR = /^100\./.test(location.hostname), given = location.hash.match(/^#k=(\w+\.[0-9a-f]+)$/)?.[1], who = given || localStorage.getItem('toktok-key') || '';
+const HOME = ['127.0.0.1', 'localhost'].includes(location.hostname), FAR = /^100\./.test(location.hostname), hash = new URLSearchParams(location.hash.slice(1)), given = hash.get('k')?.match(/^\w+\.[0-9a-f]+$/)?.[0], who = given || localStorage.getItem('toktok-key') || '';
+const PHONE = !HOME && matchMedia('(pointer: coarse)').matches, ICON = Boolean(navigator.standalone) || matchMedia('(display-mode: standalone)').matches, APPLE = /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 if (given) localStorage.setItem('toktok-key', given);
+S.want = hash.get('a');                                      // a tap on a notification opens the page with the name of an agent
 // On a phone the key stays in the address, because a home screen icon keeps only the address.
 if (HOME || who) history.replaceState(null, '', HOME ? '/' : `/#k=${who}`);
 addEventListener('hashchange', () => location.reload());
@@ -26,7 +29,7 @@ const attempt = (p) => p.catch((e) => { toast(e.message || 'TokTok does not answ
 
 let toastTimer;
 function toast(text, stay) { const t = $('toast'); t.textContent = text; t.hidden = false; clearTimeout(toastTimer); if (!stay) toastTimer = setTimeout(() => (t.hidden = true), Math.max(2600, text.length * 55)); }
-// A page on a phone has no clipboard of its own, because it comes over plain http.
+// A page that comes over plain http has no clipboard of its own.
 async function copy(text) {
   if (navigator.clipboard) return navigator.clipboard.writeText(text);
   const t = el('textarea', { readOnly: true, style: { position: 'fixed', top: 0, opacity: 0, fontSize: '16px' } }); t.value = text; document.body.append(t); t.focus(); t.setSelectionRange(0, text.length);
@@ -378,7 +381,6 @@ const PAGES = { inbox: inboxPage, projects: projectsPage, me: mePage };
 function openPage(name, arg) { closeSheet(); $('screen').classList.add('paged'); S.page = { name, arg, was: '' }; $('page').hidden = false; $('page').scrollTop = 0; drawPage(true); drawNav(); activate(); }
 function closePage() { if (!S.page) return; S.page = null; $('screen').classList.remove('paged'); $('page').hidden = true; $('page').replaceChildren(); drawNav(); activate(); }
 function drawPage(force) { if (S.page && (force || S.page.name !== 'me')) PAGES[S.page.name](S.page.arg, force); }
-const needs = (a) => a.group === 'waiting' || a.group === 'trouble';
 
 function inboxPage(focus) {
   const p = $('page'), q = (S.page.q || '').toLowerCase(), hit = (a) => !q || [a.title, a.folder, a.label, ...a.steps.map((s) => s.text || s.cmd || s.file || '')].join(' ').toLowerCase().includes(q);
@@ -410,7 +412,8 @@ function mePage() {
   const c = S.config, stop = (e) => e.stopPropagation();
   const save = async (part) => { const r = await attempt(api('config', { ...S.config, ...part })); if (r) { S.config = r.config; for (const x of cards.values()) x.a && x.update(x.a); render(); } };
   const row = (label, small, control) => el('label.set', {}, el('span', {}, label, small && el('small', {}, small)), control);
-  const sw = (k, label, small) => { const b = el('button.sw', { role: 'switch', 'aria-checked': String(c[k]), 'aria-label': label, onclick: () => { const v = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', String(v)); save({ [k]: v }); } }); return el('div.set', {}, el('span', {}, label, small && el('small', {}, small)), b); };
+  const toggle = (on, label, small, fn) => { const b = el('button.sw', { role: 'switch', 'aria-checked': String(on), 'aria-label': label, onclick: () => { const v = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', String(v)); fn(v); } }); return el('div.set', {}, el('span', {}, label, small && el('small', {}, small)), b); };
+  const sw = (k, label, small) => toggle(c[k], label, small, (v) => save({ [k]: v }));
   const sel = (value, options, fn) => el('select', { onchange: (e) => fn(e.target.value), onkeydown: stop }, options.map(([v, t]) => el('option', { value: v, selected: v === value }, t)));
   const num = (k) => el('input', { type: 'number', min: 1, value: c[k], onkeydown: stop, onchange: (e) => save({ [k]: +e.target.value }) });
   const txt = (k) => el('input', { type: 'text', value: c[k], onkeydown: stop, onchange: (e) => save({ [k]: e.target.value }) });
@@ -422,7 +425,7 @@ function mePage() {
   if (S.own) api('phone').then((r) => { const now = `${r.devices.length} ${r.state}`; if (now === S.phoneNow) return; S.phoneNow = now; S.phones = r.devices.length; S.phoneState = r.state; if (S.page?.name === 'me') drawPage(true); }).catch(() => {});
   $('page').replaceChildren(el('h2', {}, 'Settings'),
     ...(S.own ? [el('h4', {}, 'Your phone'), row('Use TokTok on my phone', S.phoneState === 'away' ? 'Closed, because this computer is in another network' : S.phones ? `${count(S.phones, 'phone')} with access` : 'In the same Wi-Fi, or over Tailscale', el('button.do', { onclick: openPhone }, S.phones ? 'Change' : 'Set up')), ...(S.awake ? [sw('awake', 'Keep this Mac awake', 'While a phone has access. Keep the lid open. Without the power cable, it stops at 20% battery')] : []), ...(S.demo ? [] : [row('Key', 'A new key ends the access of all phones and all other open pages', renew)])] : []),
-    ...(canNotify ? [el('h4', {}, 'Notifications'), ...(perm === 'granted' ? [sw('notify', 'Mac notifications', 'When an agent needs you and you do not look at this page. Keep it open in a tab'), sw('notifyDone', 'Also when an agent finishes')] : [row('Mac notifications', perm === 'denied' ? 'Your browser blocks them. Change this in its settings for 127.0.0.1' : 'When an agent needs you and you do not look at this page', perm === 'default' ? el('button.do', { onclick: allowNotify }, 'Turn on') : '')])] : []),
+    ...(canNotify ? [el('h4', {}, 'Notifications'), ...(perm === 'granted' ? [sw('notify', 'Mac notifications', 'When an agent needs you and you do not look at this page. Keep it open in a tab'), sw('notifyDone', 'Also when an agent finishes')] : [row('Mac notifications', perm === 'denied' ? 'Your browser blocks them. Change this in its settings for 127.0.0.1' : 'When an agent needs you and you do not look at this page', perm === 'default' ? el('button.do', { onclick: allowNotify }, 'Turn on') : '')])] : HOME ? [] : [el('h4', {}, 'This phone'), ...pushRows(row, toggle)]),
     el('h4', {}, 'Buttons'), ...[['heart', 'Heart'], ['doubleTap', 'Double tap'], ['comment', 'Comment'], ['save', 'Bookmark'], ['share', 'Share'], ['picture', 'Profile picture']].map(([k, t]) => row(t, '', sel(c.buttons[k], every, (v) => save({ buttons: { ...S.config.buttons, [k]: v } })))),
     row('Thumbs up sends', '', txt('thumbsText')), row('Continue sends', '', txt('continueText')),
     el('h4', {}, 'Order of the feed'), order, row('Agents that wait', 'Which one comes first', sel(c.waitingFirst, [['oldest', 'Longest wait'], ['newest', 'Newest']], (v) => save({ waitingFirst: v }))),
@@ -465,7 +468,7 @@ function ding() {
 }
 let bannerTimer;
 function banner(a) {
-  const b = $('banner'); b.replaceChildren(avatar(a.logo, a.label), el('div', {}, el('b', {}, a.group === 'trouble' ? `${a.label}: ${a.why}` : `${a.label} needs you`), el('span', {}, a.menu?.command ? `Wants to run: ${a.menu.command}` : a.menu?.title || a.title)));
+  const b = $('banner'); b.replaceChildren(avatar(a.logo, a.label), el('div', {}, el('b', {}, headline(a)), el('span', {}, a.menu?.command ? `Wants to run: ${a.menu.command}` : detail(a))));
   b.onclick = () => jump(a.key); b.hidden = true; void b.offsetWidth; b.hidden = false; clearTimeout(bannerTimer); bannerTimer = setTimeout(() => (b.hidden = true), 7000);
 }
 function drawNav() {
@@ -474,7 +477,7 @@ function drawNav() {
   $('nav').replaceChildren(b('home', 'home', 'Home', closePage), b('projects', 'grid', 'Projects', () => openPage('projects')), el('button.plus', { onclick: () => openNew(S.byKey.get(currentKey())?.cwd), 'aria-label': 'New agent' }, '+'), b('inbox', 'box', 'Inbox', () => openPage('inbox'), n > 0 && el('span.badge', {}, String(n))), b('me', 'me', 'Settings', () => openPage('me')));
 }
 document.title = 'TokTok';
-document.addEventListener('visibilitychange', () => { if (document.hidden) return; cards.get(currentKey())?.see?.(); if (Date.now() - S.link.heard > 22000) S.link.cut?.(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (PHONE) S.link.cut?.(); return; } clearNotes(); cards.get(currentKey())?.see?.(); if (Date.now() - S.link.heard > 22000) S.link.cut?.(); });
 
 /* ---------- live data ---------- */
 function onData(snap) {
@@ -490,15 +493,20 @@ function onData(snap) {
   const b = $('banner'); if (!b.hidden && !waits.size) b.hidden = true;
   document.title = waits.size ? `(${waits.size}) TokTok` : 'TokTok';
   render(); drawNav(); drawChat(); drawPage();
+  if (S.want && !snap.loading) { const k = S.want; S.want = null; jump(k); }
+  if (S.push?.on && S.badge !== waits.size) { S.badge = waits.size; navigator.setAppBadge?.(waits.size).catch(() => {}); }
   const err = (snap.errors || []).join(); if (err !== S.err) { S.err = err; if (err && S.agents.length) toast(snap.errors[0]); }
 }
 async function connect() {
   for (;;) {
+    // In the pocket, a phone needs no live data. Then your computer also knows that it must send a message.
+    if (PHONE && document.hidden) await new Promise((ok) => document.addEventListener('visibilitychange', ok, { once: true }));
     const end = await S.link.stream(() => {
       if (S.build && S.build !== S.link.build && !S.chat && !S.term) return location.reload();      // TokTok started again with new files
       S.build = S.link.build; clearTimeout(S.lost); S.lost = 0; if (S.gone) { S.gone = false; $('toast').hidden = true; }
     }, onData);
     if (end === 403) return locked();
+    if (PHONE && document.hidden) continue;
     S.lost ||= setTimeout(() => { S.gone = true; toast(HOME ? 'TokTok stopped, so these cards are old. Start it again with: toktok' : FAR ? 'No line to your computer, so these cards are old. Is it awake, and is Tailscale on, on both?' : 'No line to your computer, so these cards are old. Is it awake, and in the same Wi-Fi?', true); }, 4000);
     await new Promise((r) => setTimeout(r, 1200));
   }
@@ -513,7 +521,7 @@ function locked() {
 const canNotify = HOME && 'Notification' in window;
 function notify(a) {
   if (!canNotify || Notification.permission !== 'granted' || !S.config?.notify || (document.hasFocus() && !document.hidden)) return;
-  const n = new Notification(a.group === 'done' ? `${a.label} is finished` : a.group === 'trouble' ? `${a.label}: ${a.why}` : `${a.label} needs you`, { body: `${a.folder}: ${a.menu?.command ? `wants to run ${a.menu.command}` : a.menu?.title || a.title}`, tag: a.key, renotify: true, icon: '/icon-180.png', silent: Boolean(S.config.sound && audio?.state === 'running') });
+  const n = new Notification(headline(a), { body: `${a.folder}: ${detail(a)}`, tag: a.key, renotify: true, icon: '/icon-180.png', silent: Boolean(S.config.sound && audio?.state === 'running') });
   n.onclick = () => { window.focus(); n.close(); jump(a.key); };
 }
 async function allowNotify() {
@@ -523,27 +531,74 @@ async function allowNotify() {
   render(); drawPage(true);
 }
 
+/* ---------- notifications on a phone ---------- */
+// The browser gives them only to a page with an encrypted address, and an iPhone gives them only to a page on the Home Screen.
+const canPush = !HOME && isSecureContext && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+if (canPush) {
+  navigator.serviceWorker.register('/sw.js').catch((e) => console.error(e.message));
+  navigator.serviceWorker.addEventListener('message', (e) => { S.want = e.data.open; if (S.byKey.has(S.want)) { S.want = null; jump(e.data.open); } });
+}
+function clearNotes() { if (canPush) navigator.serviceWorker.getRegistration().then((r) => r?.getNotifications()).then((l) => l?.forEach((n) => n.close()), () => {}); }
+async function subscription(key) {
+  const { pushManager } = await navigator.serviceWorker.ready, raw = Uint8Array.from(atob(key.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0)), old = await pushManager.getSubscription();
+  if (old && String(new Uint8Array(old.options.applicationServerKey)) === String(raw)) return old;
+  await old?.unsubscribe(); return pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw });      // no message without a visible notification
+}
+async function pushOn() {
+  if (await Notification.requestPermission() !== 'granted') throw new Error('Your phone blocks notifications. Change this in the settings of the phone.');
+  S.push = await api('push', { sub: await subscription((await api('push')).key) }); await api('push', { test: true }); toast('You get a test message now');
+}
+// A browser can change its address for messages, so TokTok looks at each start.
+async function startPush() {
+  S.push = await api('push'); if (!canPush) return; clearNotes();
+  if (S.push.on && Notification.permission === 'granted') { const sub = await subscription(S.push.key); if (sub.endpoint !== S.push.endpoint) S.push = await api('push', { sub, done: S.push.done }); }
+  if (S.push.on || Notification.permission !== 'default' || (APPLE && !ICON) || localStorage.getItem('toktok-push')) return;
+  localStorage.setItem('toktok-push', '1');
+  openSheet('Notifications', false, el('div.form', {}, el('p', {}, 'Get a message when an agent needs you, also when this phone is locked.'), el('p.dim', {}, 'It goes through the server of Apple or Google. It is encrypted, so only this phone can read it.'),
+    el('button.main', { onclick: () => { closeSheet(); attempt(pushOn()); } }, 'Turn on'), el('button.main.second', { onclick: closeSheet }, 'Not now')));
+}
+function pushRows(row, toggle) {
+  const change = (job) => async () => { await attempt(job()); drawPage(true); }, off = (small) => [row('Notifications', small, '')];
+  if (!isSecureContext && S.push?.secure === 'on') return off('This page has the old address. On your computer, open Settings, Your phone, and scan the new code');
+  if (!isSecureContext) return off('A message when an agent needs you. Turn them on, on your computer: Settings, Your phone. They need Tailscale');
+  if (APPLE && !ICON) return off('First tap Share, then "Add to Home Screen". Open TokTok from there, and come back to this page');
+  if (!canPush) return off('This browser has no notifications');
+  if (Notification.permission === 'denied') return off('Your phone blocks them. Change this in the settings of the phone');
+  if (!S.push?.on) return [row('Notifications', 'A message when an agent needs you, also when this phone is locked', el('button.do', { onclick: change(pushOn) }, 'Turn on'))];
+  const set = (b) => api('push', b).then((r) => (S.push = r));
+  return [row('Notifications', 'You get a message when an agent waits for more than 10 seconds and TokTok is not open here', el('button.do', { onclick: change(() => set({ off: true })) }, 'Turn off')), toggle(S.push.done, 'Also when an agent finishes', '', (done) => attempt(set({ done }))),
+    row('Test', '', el('button.do', { onclick: change(() => api('push', { test: true })) }, 'Send'))];
+}
+
 /* ---------- your phone ---------- */
 async function openPhone() {
   const box = el('div.form.phonebox'), mine = {}; openSheet('Use TokTok on your phone', true, box); S.phoneSheet = mine;
   const here = () => S.phoneSheet === mine && !$('sheet').hidden, small = (...t) => el('p.dim', {}, t);
   const ago = (d) => `added ${new Date(d.added).toLocaleDateString()}`;
-  const people = (r) => r.devices.length > 0 && el('div', {}, el('h5', {}, 'Phones with access'), r.devices.map((d) => el('div.device', {}, el('span', {}, d.name, el('small', {}, ago(d))), el('button', { onclick: () => load({ remove: d.id }) }, 'Remove'))));
+  const people = (r) => r.devices.length > 0 && el('div', {}, el('h5', {}, 'Phones with access'), r.devices.map((d) => el('div.device', {}, el('span', {}, d.name, el('small', {}, `${ago(d)}${d.push ? ', gets notifications' : ''}`)), el('button', { onclick: () => load({ remove: d.id }) }, 'Remove'))));
   const pickWay = (r, note) => box.replaceChildren(...[note && el('p', {}, note),
     r.tailscale && el('button.main', { onclick: () => load({ mode: 'tailscale', invite: true }) }, 'From any place, with Tailscale'), r.tailscale && small('Encrypted. Your phone needs the Tailscale app with the same account.', r.tailPhone === 'on' ? '' : ` ${r.tailHelp}`),
     el(`button.main${r.tailscale ? '.second' : ''}`, { onclick: () => load({ mode: 'wifi', invite: true }) }, 'Same Wi-Fi'), small('For home. Nothing to install. Your phone and this computer must use the same Wi-Fi. It is not encrypted: others in this Wi-Fi could read the text of your agents, and an attacker could take control. So use it only in a Wi-Fi that you trust. In another network, it closes by itself.'),
     !r.tailscale && small('To use TokTok from any place: install Tailscale on this computer and on your phone, with the same account. Then open this again.'), people(r)].filter(Boolean));
+  // Two things leave this computer with notifications, so TokTok says it before.
+  const explain = (r) => box.replaceChildren(el('div.big.m', {}, 'Notifications on your phone'), el('p', {}, 'Your phone gets a message when an agent needs you, also when it is locked. If you turn this on, two things leave this computer:'),
+    el('ul', {}, el('li', {}, el('b', {}, 'Its name in Tailscale'), r.secureName ? `, ${r.secureName}. ` : '. ', 'An encrypted web address needs a certificate, and the names in all certificates are public. This stays so, also if you turn it off later.'),
+      el('li', {}, el('b', {}, 'The messages. '), 'Each one has the name of the project and the question of the agent. It goes through the server of Apple or Google. It is encrypted, and only your phone can read it.')),
+    el('button.main', { onclick: () => load({ secure: true }) }, 'Turn on'), el('button.main.second', { onclick: () => load({ invite: true }) }, 'Back'));
   async function load(ask) {
     const r = await (ask ? api('phone', ask) : api('phone')).catch((e) => { toast(e.message); return null; }); if (!here()) return; if (!r) return closeSheet();
     S.phones = r.devices.length; render();
     if (r.state === 'off') return pickWay(r);
     if (r.state === 'away') return pickWay(r, 'This computer is in another network now, so phone access over Wi-Fi is closed. How do you want to open it?');
     if (r.state === 'offline') return pickWay(r, r.mode === 'tailscale' ? 'Tailscale is off on this computer. Turn it on, and phone access opens again by itself.' : 'This computer has no network now.');
+    if (r.secure === 'failed') return box.replaceChildren(el('div.big.m', {}, 'Notifications do not work yet'), el('p', {}, r.secureHelp), el('button.main', { onclick: () => load({ secure: true }) }, 'Try again'), el('button.main.second', { onclick: () => load({ secure: false, invite: true }) }, 'Use my phone without notifications'));
+    if (r.secure === 'wait') { box.replaceChildren(el('p.status', {}, el('i'), 'Tailscale makes the certificate'), small('This can take one minute.')); await new Promise((ok) => setTimeout(ok, 1500)); return here() && load(); }
     if (!r.qr) return load({ invite: true });
+    const safe = r.secure === 'on';
     const status = el('p.status', {}, el('i'), 'Waits for your phone'), n = r.qr.length, w = 210;
     box.replaceChildren(...[el('div.qr', {}, svg(w, w, [['path', { fill: '#000', 'shape-rendering': 'crispEdges', d: r.qr.flatMap((l, y) => [...l].map((b, x) => (b === '1' ? `M${(x * w) / n} ${(y * w) / n}h${w / n}v${w / n}h-${w / n}z` : ''))).join('') }]])),
-      el('ol', {}, el('li', {}, r.mode === 'wifi' ? 'Connect your phone to the same Wi-Fi.' : 'Open the Tailscale app on your phone, and turn it on.'), el('li', {}, 'Point its camera at this code.'), el('li', {}, 'Tap the link.')), status,
-      small('The code is for one phone, and works for 10 minutes. It can type into your terminals, so do not share it.', r.firewall ? ' The firewall of this Mac is on. If macOS asks about "node", allow it.' : ''), people(r), r.mode === 'wifi' && r.tailscale && el('button.main.second', { onclick: () => load({ mode: 'tailscale', invite: true }) }, 'Change to any place, with Tailscale'), el('button.main.second', { onclick: () => load({ mode: 'off' }) }, 'Turn off phone access')].filter(Boolean));
+      el('ol', {}, el('li', {}, r.mode === 'wifi' ? 'Connect your phone to the same Wi-Fi.' : 'Open the Tailscale app on your phone, and turn it on.'), el('li', {}, 'Point its camera at this code.'), el('li', {}, 'Tap the link.'), safe && el('li', {}, 'On an iPhone, tap Share, then "Add to Home Screen", and open TokTok from there.'), safe && el('li', {}, 'Turn on notifications.')), status,
+      small('The code is for one phone, and works for 10 minutes. It can type into your terminals, so do not share it.', r.firewall ? ' The firewall of this Mac is on. If macOS asks about "node", allow it.' : ''), people(r), safe && r.devices.some((d) => !d.push) && small('A phone that you added before works as before. To get notifications on it, scan this code with it, and remove the old one.'), r.mode === 'tailscale' && el('button.main.second', { onclick: () => (safe ? load({ secure: false, invite: true }) : explain(r)) }, safe ? 'Turn off notifications on phones' : 'Get notifications on your phone'), r.mode === 'wifi' && r.tailscale && el('button.main.second', { onclick: () => load({ mode: 'tailscale', invite: true }) }, 'Change to any place, with Tailscale'), el('button.main.second', { onclick: () => load({ mode: 'off' }) }, 'Turn off phone access')].filter(Boolean));
     for (let i = 0; here() && status.isConnected; i++) {
       await new Promise((ok) => setTimeout(ok, 1500)); if (!here() || !status.isConnected) return;
       const p = await api('phone').catch(() => null), d = p?.devices.find((x) => x.id === r.invite);
@@ -556,10 +611,11 @@ async function openPhone() {
 }
 // The number of this computer in the Wi-Fi can change, but its name does not. So the phone moves to the name if it finds it.
 async function settlePhone(nice) {
-  if (nice && location.host !== nice) try { await fetch(`http://${nice}/api/hello`, { method: 'POST', mode: 'no-cors', signal: AbortSignal.timeout(2500) }); return location.replace(`http://${nice}/#k=${who}`); } catch { /* this phone does not find names */ }
-  if (navigator.standalone || matchMedia('(display-mode: standalone)').matches || localStorage.getItem('toktok-tip')) return;
+  // An icon on the Home Screen keeps its address: another one would open in a browser window.
+  if (nice && location.origin !== nice && !(ICON && nice.startsWith('https'))) try { await fetch(`${nice}/api/hello`, { method: 'POST', mode: 'no-cors', signal: AbortSignal.timeout(2500) }); return location.replace(`${nice}/#k=${who}`); } catch { /* this phone does not find names */ }
+  if (ICON || localStorage.getItem('toktok-tip')) return startPush();
   localStorage.setItem('toktok-tip', '1');
-  openSheet('Keep TokTok on your phone', false, el('div.form', {}, el('ol', {}, el('li', {}, /iPhone|iPad/.test(navigator.userAgent) ? 'Tap the Share button. In newer iPhones, it is in the "..." menu of Safari.' : 'Open the menu of the browser.'), el('li', {}, 'Tap "Add to Home Screen".')), el('p.dim', {}, 'Then TokTok opens like an app, with your key.'), el('button.main', { onclick: closeSheet }, 'OK')));
+  openSheet('Keep TokTok on your phone', false, el('div.form', {}, el('ol', {}, el('li', {}, APPLE ? 'Tap the Share button. In newer iPhones, it is in the "..." menu of Safari.' : 'Open the menu of the browser.'), el('li', {}, 'Tap "Add to Home Screen".'), isSecureContext && el('li', {}, 'Open TokTok from there, and turn on notifications.')), el('p.dim', {}, 'Then TokTok opens like an app, with your key.'), el('button.main', { onclick: () => { closeSheet(); startPush().catch(() => {}); } }, 'OK')));
 }
 
 $('find').append(icon('find', 24)); $('find').onclick = () => openPage('inbox', true);
@@ -578,6 +634,6 @@ addEventListener('keydown', (e) => {
 });
 async function begin() {
   if (!who) return locked();
-  for (;;) try { const r = await api('config'); Object.assign(S, { config: r.config, kinds: r.kinds, own: r.own, phones: r.phones, awake: r.awake }); if (r.demo) { S.demo = true; $('demo').hidden = false; } drawNav(); connect(); if (!HOME) settlePhone(r.nice); return; } catch (e) { if (e.code === 'key') return locked(); toast(e.message); await new Promise((r) => setTimeout(r, 2000)); }
+  for (;;) try { const r = await api('config'); Object.assign(S, { config: r.config, kinds: r.kinds, own: r.own, phones: r.phones, awake: r.awake }); if (r.demo) { S.demo = true; $('demo').hidden = false; } drawNav(); connect(); if (!HOME) settlePhone(r.nice).catch((e) => console.error(e.message)); return; } catch (e) { if (e.code === 'key') return locked(); toast(e.message); await new Promise((r) => setTimeout(r, 2000)); }
 }
 begin();

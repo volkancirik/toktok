@@ -1,23 +1,24 @@
 // Opens the page in a real Chrome, taps like a user, and fails on each error that the browser reports. It talks to Chrome directly, so it needs no package.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Link } from '../public/link.js';
-import { demo, temp, until, wait } from './start.js';
+import { demo, freePort, temp, until, wait } from './start.js';
 
 const chrome = [process.env.CHROME, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find((f) => f && existsSync(f));
 if (!chrome) { console.error('This check needs Google Chrome. Set CHROME to its path.'); process.exit(1); }
 const pictures = process.env.PICTURES || temp('pictures'); mkdirSync(pictures, { recursive: true });
-const browser = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', '--no-first-run', '--mute-audio', ...(process.env.CI ? ['--no-sandbox'] : []), `--user-data-dir=${temp('chrome')}`, 'about:blank']);
+const browser = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', '--no-first-run', '--mute-audio', '--ignore-certificate-errors', ...(process.env.CI ? ['--no-sandbox'] : []), `--user-data-dir=${temp('chrome')}`, 'about:blank']);
 let log = ''; browser.stderr.on('data', (d) => (log += d));
 const wsUrl = await until('Chrome starts', () => log.match(/listening on (ws:\S+)/)?.[1]), ws = new WebSocket(wsUrl);
 await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no; });
 
-let id = 0; const open = new Map(), pages = new Map();
+let id = 0; const open = new Map(), pages = new Map(), workers = new Map();
 ws.onmessage = ({ data }) => {
   const m = JSON.parse(data), errors = pages.get(m.sessionId);
+  if (m.method === 'ServiceWorker.workerRegistrationUpdated') for (const r of m.params.registrations) workers.set(new URL(r.scopeURL).origin, r.registrationId);
   if (m.id) { const [ok, no] = open.get(m.id); open.delete(m.id); m.error ? no(new Error(m.error.message)) : ok(m.result); }
   else if (m.method === 'Runtime.exceptionThrown') errors?.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
   else if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') errors?.push(`${m.params.entry.text} ${m.params.entry.url || ''}`);
@@ -25,15 +26,18 @@ ws.onmessage = ({ data }) => {
 const send = (method, params = {}, sessionId) => new Promise((ok, no) => { open.set(++id, [ok, no]); ws.send(JSON.stringify({ id, method, params, sessionId })); });
 
 const SIZES = { computer: { width: 1280, height: 900 }, phone: { width: 390, height: 844, mobile: true } };
-async function visit(name, size, url, allowed = null) {
+const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1', ANDROID = 'Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Mobile Safari/537.36';
+async function visit(name, size, url, { allowed = null, agent = IPHONE, first = '', permissions } = {}) {
   const { browserContextId } = await send('Target.createBrowserContext'), { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId }), { sessionId: s } = await send('Target.attachToTarget', { targetId, flatten: true }), errors = [];
   pages.set(s, errors); for (const d of ['Runtime', 'Log', 'Page']) await send(`${d}.enable`, {}, s);
   await send('Emulation.setDeviceMetricsOverride', { deviceScaleFactor: 1, mobile: false, ...SIZES[size] }, s);
-  if (size === 'phone') await send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1' }, s);
+  if (size === 'phone') await send('Emulation.setUserAgentOverride', { userAgent: agent }, s);
+  if (first) await send('Page.addScriptToEvaluateOnNewDocument', { source: first }, s);
+  if (permissions) { await send('Browser.grantPermissions', { origin: new URL(url).origin, permissions, browserContextId }); await send('ServiceWorker.enable', {}, s); }
   await send('Page.navigate', { url }, s);
   const js = async (code) => { const r = await send('Runtime.evaluate', { expression: code, awaitPromise: true, returnByValue: true }, s); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description); return r.result.value; };
   const p = {
-    js, see: (what, code) => until(`${name}: ${what}`, () => js(code).catch(() => false)),
+    session: s, js, see: (what, code) => until(`${name}: ${what}`, () => js(code).catch(() => false)),
     // A real press at the middle of the element, so a thing that lies over it also fails the check.
     async tap(what, find) {
       const at = await p.see(what, `(() => { const e = ${find}; if (!e) return; const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2; return e.contains(document.elementFromPoint(x, y)) && { x, y }; })()`);
@@ -71,10 +75,35 @@ async function use(name, size, url) {
   for (const page of ['Projects', 'Inbox', 'Settings']) { await p.tap(page, button(page, "document.getElementById('nav')")); await p.see(`the page ${page}`, `document.querySelector('#page h2')?.textContent.includes('${page}')`); }
   await p.end();
 }
+// A phone over Tailscale, with an encrypted address. Only Tailscale and the message server are made up here.
+async function notifications() {
+  process.env.TOKTOK_HOME = temp('home');
+  const { serve } = await import('../src/serve.js'), { certParts } = await import('../src/phone.js'), { token } = await import('../src/config.js'), port = await freePort(), sent = [];
+  const pem = execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', '-', '-subj', '/CN=phone.localhost', '-days', '2'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  await serve({ port, demo: true, wait: 200, send: async (sub, keys, m) => { sent.push(m); return 201; }, find: { tailscale: async () => ({ ip: '::1', mask: '' }), tailPhone: async () => 'on', tailName: async () => 'phone.localhost', certificate: async () => ({ name: 'phone.localhost', ...certParts(pem) }) } });
+  const mac = new Link(`mac.${token()}`, `http://127.0.0.1:${port}`); await mac.json('phone', { mode: 'tailscale', secure: true }); await until('the encrypted address', async () => (await mac.json('phone')).secure === 'on');
+  const { url } = await mac.json('phone', { invite: true }), { origin } = new URL(url), name = 'notifications on a phone'; assert.match(url, /^https:/);
+  // The browser would ask Google for an address, so this part of it is made up.
+  const first = `{ const key = new Uint8Array(65); let sub = null; Object.assign(PushManager.prototype, { getSubscription: async () => sub, subscribe: async (o) => (sub = { endpoint: 'https://fcm.googleapis.com/fcm/send/test', options: o, unsubscribe: async () => (sub = null), toJSON: () => ({ endpoint: sub.endpoint, keys: ${JSON.stringify({ p256dh: (await import('../src/push.js')).newKeys().open, auth: 'A'.repeat(22) })} }) }) }); }`;
+  const p = await visit(name, 'phone', url, { agent: ANDROID, first, permissions: ['notifications'] });
+  await p.tap('the tip for the phone', button('OK')); await p.tap('Settings', button('Settings', "document.getElementById('nav')")); await p.tap('Turn on', button('Turn on', "document.getElementById('page')"));
+  await until('the test message', () => sent.length === 1); assert.equal((await mac.json('phone')).devices[0].push, true);
+  await p.tap('the switch for finished agents', "document.querySelector('[aria-label=\"Also when an agent finishes\"]')"); await p.see('the switch is on', "document.querySelector('[aria-label=\"Also when an agent finishes\"]').getAttribute('aria-checked') === 'true'"); await p.picture('settings');
+  await mac.json('answer', { key: 'demo-2', sig: 'd2', index: 0 }); await wait(500); assert.equal(sent.length, 1, 'no message while TokTok is open on the phone');
+  // The message arrives at the browser, and the browser shows it.
+  const registrationId = await until('the worker of the page', () => workers.get(origin)); await send('ServiceWorker.deliverPushMessage', { origin, registrationId, data: JSON.stringify({ title: 'Test', body: 'Hello', key: 'demo-6', count: 2 }) }, p.session);
+  await p.see('the notification', "navigator.serviceWorker.ready.then((r) => r.getNotifications()).then((l) => l.some((n) => n.title === 'Test' && n.data === 'demo-6'))");
+  const now = "(() => { const f = document.getElementById('feed'); return f.children[Math.round(f.scrollTop / f.clientHeight)]?.dataset.key; })()";
+  await p.js("navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { open: 'demo-6' } }))"); await p.see('a tap opens the card', `${now} === 'demo-6'`);
+  await send('Page.navigate', { url: 'about:blank' }, p.session); await wait(300); await mac.json('answer', { key: 'demo-1', sig: 'd1', index: 0 }); await until('a message while TokTok is closed', () => sent.find((m) => m.key === 'demo-1'), 40000);
+  await send('Page.navigate', { url: `${origin}/#a=demo-5` }, p.session); await p.see('a tap opens TokTok with the card', `${now} === 'demo-5'`); assert.match(await p.js('location.hash'), /^#k=/);
+  await p.end();
+}
 try {
   await Promise.all([
+    notifications(),
     use('TokTok on a computer', 'computer', `${t.base}/#k=${t.key}`),
-    (async () => { const p = await visit('TokTok with a wrong key', 'computer', `${t.base}/#k=mac.${'0'.repeat(48)}`, /403/); await p.see('no access', "document.body.textContent.includes('Open TokTok from a terminal')"); await p.end(); })(),
+    (async () => { const p = await visit('TokTok with a wrong key', 'computer', `${t.base}/#k=mac.${'0'.repeat(48)}`, { allowed: /403/ }); await p.see('no access', "document.body.textContent.includes('Open TokTok from a terminal')"); await p.end(); })(),
     ...['computer', 'phone'].map(async (size) => {
       const p = await visit(`landing page on a ${size}`, size, web('index.html'));
       await p.see('all pictures', "[...document.images].every((i) => i.complete && i.naturalWidth)"); await p.see('the video', "document.querySelector('video').readyState >= 1"); await p.end();
@@ -87,3 +116,4 @@ try {
   } else await use('TokTok on a phone', 'phone', `${t.base}/#k=${t.key}`);
   assert.doesNotMatch(t.text(), /Error/); console.log(`Pictures: ${pictures}`);
 } catch (e) { console.error(e.message, t.text()); process.exitCode = 1; } finally { t.stop(); browser.kill(); ws.close(); }
+process.exit();                                                // the server for the notifications runs in this program

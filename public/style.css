@@ -139,7 +139,7 @@ button { cursor: pointer; }
 
 .main.second { background: var(--panel2); color: #fff; } .dim { color: var(--dim); font-size: 13px; line-height: 18px; margin: 6px 0 10px; }
 .do { flex: none; background: #fff; color: #0b0b0c; border-radius: 8px; font-size: 14px; font-weight: 700; padding: 7px 13px; }
-.phonebox { padding-bottom: 8px; } .form ol { margin: 4px 0 10px 20px; font-size: 16px; line-height: 25px; } .form h5 { font-size: 13px; color: var(--dim); margin: 14px 0 2px; } .center { text-align: center; }
+.phonebox { padding-bottom: 8px; } .form ol { margin: 4px 0 10px 20px; font-size: 16px; line-height: 25px; } .form ul { margin: 8px 0 4px 18px; } .form li + li { margin-top: 4px; } .form ul b { font-weight: 700; } .form h5 { font-size: 13px; color: var(--dim); margin: 14px 0 2px; } .center { text-align: center; }
 .device { display: flex; justify-content: space-between; align-items: center; padding: 7px 0; font-size: 15px; } .device small { color: var(--dim); margin-left: 8px; font-size: 13px; } .device button { font-size: 14px; font-weight: 600; text-decoration: underline; }
 .status:is(p) { font-size: 15px; font-weight: 600; line-height: 20px; margin: 8px 0; display: block; height: auto; padding: 0; } .form .status i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--need); margin-right: 8px; animation: beat 1.400s ease-in-out infinite; }
 .sure { background: var(--need); color: #0b0b0c; border-color: var(--need); } .full { vertical-align: top; min-height: 30px; } .full + .full { margin-left: 8px; }

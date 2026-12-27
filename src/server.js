@@ -1,5 +1,6 @@
 // A small web server. It can type into your terminals, so it answers only requests that are signed with a key.
 import http from 'node:http';
+import https from 'node:https';
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +12,7 @@ import { qr } from './qr.js';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json' };
-const policy = (more = '') => `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'${more}; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
+const policy = (more = '') => `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'${more}; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 const HEADERS = {
   'Content-Security-Policy': policy(),
   'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store',
@@ -20,7 +21,7 @@ const installed = (bin) => (process.env.PATH || '').split(path.delimiter).some((
 const pour = (file, res) => createReadStream(file).on('error', () => res.destroy()).pipe(res);
 const isLocal = (ip) => /^(::1|127\.|::ffff:127\.)/.test(ip || '');
 
-export function createServer({ collector, auth, getConfig, setConfig, port, phone = null, awake = null, quit = () => {}, build = '', demo = false, only = '' }) {
+export function createServer({ collector, auth, getConfig, setConfig, port, phone = null, push = null, awake = null, quit = () => {}, build = '', demo = false, only = '' }) {
   const clients = new Map(), hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
   const drop = (id) => { for (const [c, who] of clients) if (!id || who === id) c.destroy(); };
 
@@ -44,6 +45,8 @@ export function createServer({ collector, auth, getConfig, setConfig, port, phon
     'POST /api/stop': (b) => collector.stop(b.key),
     'POST /api/snooze': (b) => collector.snooze(b.key, b.off ? 0 : getConfig().snoozeMinutes),
     'POST /api/focus': (b) => collector.focus(b.key),
+    'GET /api/push': (b, q, own, id) => ({ secure: phone?.secure ?? 'off', ...push?.now(id) }),
+    'POST /api/push': (b, q, own, id) => (b.test ? push.test(id) : push.set(id, b)),
     'POST /api/start': (b) => collector.start({ kind: b.kind, cwd: folder(b.cwd), prompt: b.prompt && String(b.prompt).slice(0, 8000), resume: b.resume && String(b.resume).match(/^[\w-]{8,80}$/)?.[0] }),
   };
   // Only this machine itself may do these. A phone cannot let in another phone.
@@ -51,18 +54,19 @@ export function createServer({ collector, auth, getConfig, setConfig, port, phon
     'GET /api/phone': () => phoneNow(),
     'POST /api/phone': async (b) => {
       if (['off', 'auto', 'wifi', 'tailscale'].includes(b.mode)) try { await phone.set(b.mode); } catch (e) { throw new Refused(e.code === 'EADDRINUSE' ? `Another program uses port ${port} in your network.` : e.message, 'phone'); }
+      if (typeof b.secure === 'boolean') await phone.setSecure(b.secure);
       if (b.remove) { auth.remove(b.remove); drop(b.remove); }
       const now = await phoneNow(); if (!b.invite || !phone.at) return now;
-      const { id, key } = auth.invite(), url = `http://${phone.at.ip}:${port}/#k=${id}.${key}`;
+      const { id, key } = auth.invite(), url = `${phone.address()}/#k=${id}.${key}`;
       return { ...now, invite: id, url, qr: qr(url) };
     },
     'POST /api/renew': () => { if (demo) throw new Refused('The demo uses the key of TokTok. Change it there.', 'demo'); const key = auth.renew(); setTimeout(drop, 100); return { key }; },
     'POST /api/quit': () => { setTimeout(quit, 100); },
   };
   const phoneNow = async () => {
-    const [ts, wall, up] = await Promise.all([phone.find.tailscale(), firewall(), awake?.check()]);
+    const [ts, wall, up, name] = await Promise.all([phone.find.tailscale(), firewall(), awake?.check(), phone.find.tailName?.()]);
     const tail = ts ? await phone.find.tailPhone() : null;
-    return { mode: getConfig().phone, state: phone.state, tailscale: Boolean(ts), tailPhone: tail, tailHelp: ts ? tailHelp(tail) : '', awake: up, firewall: wall, devices: auth.devices.map(({ id, name, added, last }) => ({ id, name, added, last })) };
+    return { mode: getConfig().phone, state: phone.state, tailscale: Boolean(ts), tailPhone: tail, tailHelp: ts ? tailHelp(tail) : '', secure: phone.secure, secureHelp: phone.lockError, secureName: name ?? null, awake: up, firewall: wall, devices: auth.devices.map(({ id, name, added, last, push: p }) => ({ id, name, added, last, push: Boolean(p) })) };
   };
 
   function folder(cwd) {
@@ -77,9 +81,9 @@ export function createServer({ collector, auth, getConfig, setConfig, port, phon
     // Three checks: who connects, which name the browser used (stops DNS tricks), and the signature.
     if (!isLocal(ip) && !phone?.allows(ip)) return req.socket.destroy();
     if (![...hosts, ...(phone?.hosts() ?? [])].includes(String(req.headers.host).toLowerCase())) return send(403, { error: 'Unknown host name.' });
-    const url = new URL(req.url, `http://${req.headers.host}`);
+    const origin = `${req.socket.encrypted ? 'https' : 'http'}://${req.headers.host}`, url = new URL(req.url, origin);
     if (!url.pathname.startsWith('/api/')) return page(req, res, url, home, send);
-    if (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`) return send(403, { error: 'Wrong origin.' });
+    if (req.headers.origin && req.headers.origin !== origin) return send(403, { error: 'Wrong origin.' });
     if (url.pathname === '/api/hello') return send(req.method === 'POST' ? 200 : 404, { session: auth.hello(), build });
 
     const parts = []; let size = 0; for await (const c of req) { parts.push(c); if ((size += c.length) > 200000) return send(413, { error: 'Too large.' }); }
@@ -103,7 +107,7 @@ export function createServer({ collector, auth, getConfig, setConfig, port, phon
     const name = `${req.method} ${url.pathname}`, job = api[name] || (mine && phone && own[name]);
     if (!job) return send(own[name] ? 409 : 404, { error: own[name] ? 'You can change this only on the computer that runs TokTok.' : 'Not found.' });
     let body = {}; if (req.method === 'POST') try { body = JSON.parse(text || '{}'); } catch { return send(400, { error: 'Not JSON.' }); }
-    try { return send(200, (await job(body, url.searchParams, mine)) ?? { ok: true }); }
+    try { return send(200, (await job(body, url.searchParams, mine, who.id)) ?? { ok: true }); }
     catch (e) { return send(e instanceof Refused ? 409 : 500, { error: e.message, code: e.code }); }
   }
 
@@ -112,14 +116,14 @@ export function createServer({ collector, auth, getConfig, setConfig, port, phon
     if (req.method !== 'GET') return send(404, { error: 'Not found.' });
     const file = path.join(PUBLIC, url.pathname === '/' ? 'index.html' : path.normalize(decodeURIComponent(url.pathname)));
     if (!file.startsWith(PUBLIC + path.sep) || !existsSync(file) || !statSync(file).isFile()) return send(404, { error: 'Not found.' });
-    const nice = !home && phone?.nice(), head = { ...HEADERS, ...(nice && { 'Content-Security-Policy': policy(` http://${nice}`) }), 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream' };
+    const nice = !home && phone?.nice(), head = { ...HEADERS, ...(nice && { 'Content-Security-Policy': policy(` ${nice}`) }), 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream' };
     res.writeHead(200, head);
-    // A home screen icon opens the address of the page. A manifest would replace it with one that has no key, so a phone gets none.
-    if (file.endsWith('index.html') && !home) return res.end(readFileSync(file, 'utf8').replace(/<link rel="manifest"[^>]*>\n?/, ''));
+    // A home screen icon opens the address of the page. This manifest would replace it with one that has no key. So a phone gets one without an address, and only where it can get notifications.
+    if (file.endsWith('index.html') && !home) return res.end(readFileSync(file, 'utf8').replace(/<link rel="manifest"[^>]*>\n?/, req.socket.encrypted ? '<link rel="manifest" href="/phone.json">\n' : ''));
     pour(file, res);
   }
 
   // Lines stay open for a while, because a new one costs a phone in a weak Wi-Fi some time.
-  const make = () => http.createServer({ keepAliveTimeout: 75000 }, (req, res) => handle(req, res).catch((e) => { if (!res.headersSent) { res.writeHead(500, HEADERS); } res.end(); console.error(e.message); }));
-  return { make, clients };
+  const make = (cert) => (cert ? https : http).createServer({ keepAliveTimeout: 75000, ...cert }, (req, res) => handle(req, res).catch((e) => { if (!res.headersSent) { res.writeHead(500, HEADERS); } res.end(); console.error(e.message); }));
+  return { make, open: (id) => (id ? [...clients.values()].includes(id) : clients.size > 0) };
 }

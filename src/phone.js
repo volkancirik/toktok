@@ -30,9 +30,29 @@ export const tailHelp = (state) => ({
   off: 'Tailscale is off on your phone. Open the Tailscale app and turn it on.',
   none: 'Your phone is not in your Tailscale network yet. Install the Tailscale app on it, and sign in with the account of this computer.',
 }[state] || 'Check that Tailscale is on, on your phone, with the account of this computer.');
-export async function tailPhone() {
-  for (const cmd of ['tailscale', '/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale', '/Applications/Tailscale.app/Contents/MacOS/Tailscale']) { const r = phonesIn(await sh(cmd, ['status', '--json'])); if (r) return r; }
-  return null;
+// Runs the program of Tailscale, from the first place that has it.
+async function tail(args, timeout = 3000) {
+  for (const cmd of ['tailscale', '/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale', '/Applications/Tailscale.app/Contents/MacOS/Tailscale']) {
+    const r = await new Promise((ok) => execFile(cmd, args, { timeout, maxBuffer: 32e6 }, (e, out, err) => ok({ code: e?.code, failed: Boolean(e), out, err }))); if (r.code !== 'ENOENT') return r;
+  }
+  return { failed: true, out: '', err: '' };
+}
+export const tailPhone = async () => phonesIn((await tail(['status', '--json'])).out);
+
+// The name of this computer in Tailscale, or null while the network has no certificates.
+export function certName(status) { try { return JSON.parse(status).CertDomains?.[0] ?? null; } catch { return null; } }
+export function certParts(text) {
+  const all = (what) => (text.match(new RegExp(`-----BEGIN ${what}-----[^-]+-----END ${what}-----`, 'g')) || []).join('\n'), cert = all('CERTIFICATE'), key = all('[A-Z ]*PRIVATE KEY');
+  return cert && key ? { cert, key } : null;
+}
+// Tailscale makes the certificate, keeps it, and makes a new one in time. TokTok holds it only in memory.
+export const tailName = async (run = tail) => certName((await run(['status', '--json'])).out);
+export async function certificate(run = tail) {
+  const name = await tailName(run);
+  if (!name) throw new Error('Your Tailscale network has no certificates yet. Open login.tailscale.com/admin/dns, turn on "HTTPS Certificates", and try again.');
+  const r = await run(['cert', '--cert-file', '-', '--key-file', '-', name], 120000), parts = certParts(r.out);
+  if (r.failed || !parts) throw new Error(/denied/i.test(r.err) ? 'Tailscale does not allow this for your user. Run: sudo tailscale set --operator=$USER' : `Tailscale gave no certificate. ${r.err.trim().split('\n').at(-1).slice(0, 200)}`.trim());
+  return { name, ...parts };
 }
 
 export async function wifi() {
@@ -51,7 +71,7 @@ export const localName = async () => (MAC ? (await sh('/usr/sbin/scutil', ['--ge
 export const firewall = async () => MAC && /State = [12]/.test(await sh('/usr/libexec/ApplicationFirewall/socketfilterfw', ['--getglobalstate']));
 
 export class Phone {
-  constructor({ make, port, getConfig, setConfig, find = { wifi, tailscale, tailPhone }, name = localName }) { Object.assign(this, { make, port, getConfig, setConfig, find, name, at: null, state: 'off', odd: 0 }); }
+  constructor({ make, port, getConfig, setConfig, find = { wifi, tailscale, tailPhone, tailName, certificate }, name = localName }) { Object.assign(this, { make, port, getConfig, setConfig, find, name, at: null, state: 'off', odd: 0, lock: null, lockNext: 0, lockError: '' }); }
 
   // Tailscale works from any place, so it comes first when your phone can use it.
   async best() { return (await this.find.tailscale()) && (['on', 'off'].includes(await this.find.tailPhone()) || !(await this.find.wifi())) ? 'tailscale' : 'wifi'; }
@@ -66,8 +86,22 @@ export class Phone {
     this.odd = 0; await this.check(); if (this.error) throw this.error;
   }
 
+  // The encrypted address for notifications: 'off', 'wait' (Tailscale makes the certificate), 'on' or 'failed'.
+  get secure() { return !this.getConfig().phoneSecure || this.getConfig().phone !== 'tailscale' ? 'off' : this.lock ? 'on' : this.lockError ? 'failed' : 'wait'; }
+  async setSecure(on) { this.setConfig({ phoneSecure: Boolean(on) }); Object.assign(this, { lockNext: 0, lockError: '' }); await this.check(); }
+  #secure() {
+    if (!this.at || this.secure === 'off') { this.lock?.server.close(); this.lock?.server.closeAllConnections(); this.lock = null; this.lockNext = 0; return; }
+    if (this.asking || Date.now() < this.lockNext) return;
+    const { ip } = this.at;
+    this.asking = this.find.certificate().then(async (c) => {
+      if (this.at?.ip !== ip || this.secure === 'off') return;
+      if (this.lock) this.lock.server.setSecureContext(c); else { const server = this.make(c), port = this.port && this.port + 10; await new Promise((ok, no) => server.once('error', no).listen(port, ip, ok)); this.lock = { server, host: `${c.name.toLowerCase()}:${server.address().port}` }; }
+      this.lockError = ''; this.lockNext = Date.now() + 12 * 3600000;
+    }).catch((e) => { this.lockError = e.message; this.lockNext = Date.now() + 10 * 60000; }).finally(() => { this.asking = null; });
+  }
+
   // Runs again and again: the machine can get a new address, or join another network. In another network, phone access stays closed.
-  check() { return (this.busy = (this.busy || Promise.resolve()).catch(() => {}).then(() => this.#check())); }
+  check() { return (this.busy = (this.busy || Promise.resolve()).catch(() => {}).then(() => this.#check()).then(() => this.#secure())); }
   async #check() {
     const { phone: mode, phoneNet: net } = this.getConfig(), a = mode === 'off' ? null : await this.find[mode]?.();
     let away = Boolean(a && mode === 'wifi' && a.net !== net);
@@ -75,13 +109,17 @@ export class Phone {
     this.state = mode === 'off' ? 'off' : !a ? 'offline' : away ? 'away' : 'on';
     const ip = this.state === 'on' ? a.ip : null; this.error = null;
     if (ip === (this.at?.ip ?? null)) return;
-    if (this.server) { this.server.close(); this.server.closeAllConnections(); this.server = this.at = null; }
+    if (this.server) { for (const s of [this.server, this.lock?.server]) { s?.close(); s?.closeAllConnections(); } this.server = this.at = this.lock = null; this.lockNext = 0; }
     if (!ip) return;
     const server = this.make(); this.host ??= await this.name();
     try { await new Promise((ok, no) => server.once('error', no).listen(this.port, ip, ok)); this.server = server; this.at = { ...a, mode }; } catch (e) { this.state = 'offline'; this.error = e; }
   }
 
   allows(ip) { return Boolean(this.at) && (this.at.mode === 'tailscale' ? isTailnet(ip) : sameNet(ip, this.at.ip, this.at.mask)); }
-  hosts() { return this.at ? [`${this.at.ip}:${this.port}`, ...(this.nice() ? [this.nice()] : [])] : []; }
-  nice() { return this.at?.mode === 'wifi' && this.host ? `${this.host.toLowerCase()}.local:${this.port}` : null; }
+  // The plain address comes first, and the best one last.
+  #names() { return !this.at ? [] : [['http', `${this.at.ip}:${this.port}`], ...(this.at.mode === 'wifi' && this.host ? [['http', `${this.host.toLowerCase()}.local:${this.port}`]] : []), ...(this.lock ? [['https', this.lock.host]] : [])]; }
+  hosts() { return this.#names().map(([, h]) => h); }
+  nice() { return this.#names().at(-1)?.join('://') ?? null; }
+  // The address in the code. In a Wi-Fi it has the number of this computer, because not each phone finds the name.
+  address() { return this.lock ? this.nice() : this.at ? `http://${this.at.ip}:${this.port}` : null; }
 }

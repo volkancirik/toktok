@@ -26,6 +26,7 @@ export const DEFAULTS = {
   hideFolders: [],             // never show agents in these folders
   phone: 'off',                // off | wifi | tailscale
   phoneNet: '',                // the network where you turned it on
+  phoneSecure: false,          // an encrypted web address for phones, over Tailscale. Notifications need it
   awake: true,                 // a Mac stays awake while a phone has access
   notify: true,                // Mac notifications, after you allow them in the browser
   notifyDone: false,           // also when an agent finishes
@@ -70,6 +71,8 @@ export const saveState = (s) => write('state.json', s);
 
 export const loadDevices = () => { const l = read('devices.json'); return Array.isArray(l) ? l : []; };
 export const saveDevices = (l) => write('devices.json', l);
+export const loadPush = () => { const k = read('push.json'); return k.open ? k : null; };
+export const savePush = (k) => { write('push.json', k); return k; };
 export const saveToken = (t) => write('token', t);
 
 export function token() {

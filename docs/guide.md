@@ -75,7 +75,30 @@ Suggestions work for Claude Code, Codex, Cursor CLI, OpenCode, Antigravity CLI a
 
 ## Notifications
 
-Turn them on in Settings. Your browser asks you once. A notification tells you when an agent needs you, and a click opens its card. Keep the page open in a tab.
+A notification tells you when an agent needs you. A tap on it opens the card of that agent. They are off until you turn them on.
+
+### On your computer
+
+Turn them on in Settings. Your browser asks you once. Keep the page open in a tab.
+
+### On your phone
+
+Your phone gets a message also when it is locked and TokTok is closed.
+
+1. Run `toktok phone --notify`, or open Settings on your computer: "Use TokTok on my phone", then "Get notifications on your phone".
+2. Scan the code with your phone.
+3. On an iPhone, tap Share, then "Add to Home Screen", and open TokTok from there. An iPhone needs iOS 16.4 or newer. On Android, Chrome is enough.
+4. Tap **Turn on**. You get a test message.
+
+- You get a message when an agent waits for more than 10 seconds. So you get none if you answer at your computer at once, or if TokTok is open on the phone.
+- A snoozed agent sends no message.
+- "Also when an agent finishes" is a switch in Settings on the phone.
+- It works only over Tailscale, because phones allow notifications only from an encrypted web address, and Tailscale can give you one. Your Tailscale network needs "HTTPS Certificates". You turn this on at [login.tailscale.com/admin/dns](https://login.tailscale.com/admin/dns).
+
+Two things leave your computer when you turn this on:
+
+- **The name of your computer in Tailscale**, such as `my-mac.example.ts.net`. An encrypted web address needs a certificate, and the names in all certificates are public. This stays so, also if you turn it off later. If the name tells too much, change it in Tailscale first.
+- **The messages.** Each one has the name of the project and the question of the agent. It goes through the server of Apple, Google or Mozilla. It is encrypted for your phone, so they cannot read it.
 
 ## Phone
 
@@ -106,7 +129,7 @@ TokTok can type into your terminals, so it is strict.
 - It sends nothing if the input line of the agent already holds text that you did not send.
 - It does not read the screen of an agent in a hidden folder.
 - It does not show the choices "Run Everything" (Cursor) and "don't ask again for anything" (Grok), so no tap can allow everything. You can still pick them in the terminal.
-- It sends nothing to the internet. It has no account, no tracking and no AI of its own. All text on the cards comes from the logs and the screens of your agents.
+- It sends nothing to the internet, except [notifications on your phone](#on-your-phone) after you turn them on. It has no account, no tracking and no AI of its own. All text on the cards comes from the logs and the screens of your agents.
 - It does not change the settings of your agents.
 
 **Phone access in your Wi-Fi is not encrypted.** Other people in the same Wi-Fi can read the text of your agents. A person who can change the traffic of that Wi-Fi could also take control. Use it only in a Wi-Fi that you trust, such as your home. TokTok remembers the network where you turned it on, and closes phone access in each other network. Tailscale encrypts the connection.
@@ -128,6 +151,7 @@ The Settings page changes most of them. The file is `~/.toktok/config.json`. Cha
 | `banner`, `sound`, `why`, `caughtUp` | on | show or hide them |
 | `notify`, `notifyDone` | on, off | notifications when an agent needs you, and when one finishes |
 | `phone` | `off` | `wifi` or `tailscale`. Change it with `toktok phone` |
+| `phoneSecure` | off | an encrypted web address for phones over Tailscale. Notifications need it. Change it with `toktok phone --notify` |
 | `awake` | on | a Mac stays awake while a phone has access |
 | `onlyFolders`, `hideFolders` | empty | which projects TokTok shows |
 | `unsetEnv` | empty | names of variables to remove when TokTok starts an agent, for example an API key |

@@ -12,7 +12,7 @@ import { clean } from '../src/config.js';
 
 const calls = [], saved = [], auth = new Auth({ key: 'a'.repeat(48), save: (k) => saved.push(k ?? auth.devices.length) });
 let server, port, web;
-const phone = { at: null, state: 'off', allows: () => Boolean(phone.at), hosts: () => [], nice: () => null, find: { tailscale: async () => null }, set: async (m) => { phone.state = m === 'off' ? 'off' : 'on'; phone.at = m === 'off' ? null : { ip: '192.168.1.9' }; } };
+const phone = { at: null, state: 'off', allows: () => Boolean(phone.at), hosts: () => [], nice: () => null, address: () => 'http://192.168.1.9:4747', find: { tailscale: async () => null }, set: async (m) => { phone.state = m === 'off' ? 'off' : 'on'; phone.at = m === 'off' ? null : { ip: '192.168.1.9' }; } };
 before(async () => {
   const collector = Object.assign(new EventEmitter(), { snapshot: { agents: [], errors: [] }, poll: async () => {}, publish() {}, answer: async (...a) => { calls.push(a); return { ok: true }; } });
   port = 20000 + (process.pid % 20000);
