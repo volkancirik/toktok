@@ -98,7 +98,8 @@ Your phone gets a message also when it is locked and TokTok is closed.
 3. On an iPhone, tap Share, then "Add to Home Screen", and open TokTok from there. An iPhone needs iOS 16.4 or newer. On Android, Chrome is enough.
 4. Tap **Turn on**. You get a test message.
 
-- You get a message when an agent waits for more than 10 seconds. So you get none if you answer at your computer at once, or if TokTok is open on the phone.
+- You get a message when an agent waits for more than 10 seconds. So you get none if you answer at your computer at once.
+- If TokTok is open on the phone, the message waits. It comes if you close TokTok, or if the phone loses its line, and the agent still waits.
 - A snoozed agent sends no message.
 - "Also when an agent finishes" is a switch in Settings on the phone.
 - It works only over Tailscale, because phones allow notifications only from an encrypted web address, and Tailscale can give you one. Your Tailscale network needs "HTTPS Certificates". You turn this on at [login.tailscale.com/admin/dns](https://login.tailscale.com/admin/dns).
