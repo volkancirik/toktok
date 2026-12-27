@@ -76,6 +76,7 @@ Each card is one agent. Scroll to see the next agent.
 | --- | --- |
 | Answer an agent | Tap a choice |
 | Send a message | Tap the comment button |
+| Give one task to more than one agent | Tap **+**, then **More than one agent**. Later, tap **Compare** |
 | See all changed files | Tap **Changes** on the card. Tap a line to write about it |
 | See the pull request and its checks | Turn it on in Settings, then tap the branch on the card |
 | See your limits | Settings, then **Limits** |

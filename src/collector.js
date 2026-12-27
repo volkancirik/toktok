@@ -13,6 +13,7 @@ import { photoOf, savePhoto } from './photos.js';
 import { change, changes } from './changes.js';
 import { isLimit, readLimits, until } from './limits.js';
 import { Pulls, gitAt } from './pulls.js';
+import { Copies, open as openFiles } from './copies.js';
 import { sharedLogs } from './logs/codex.js';
 import { commandsOf } from './commands.js';
 import { PANEL_KEYS, parsePanel, printed } from './panel.js';
@@ -30,7 +31,7 @@ export class Refused extends Error { constructor(message, code) { super(message)
 export class Collector extends EventEmitter {
   constructor({ getConfig, state, save, terminals = [iterm, tmux], pulls = new Pulls(), watched = () => true }) {
     super();
-    Object.assign(this, { getConfig, state, save, pulls, watched, all: terminals, terminals: null, agents: new Map(), procs: new Map(), errors: {} });
+    Object.assign(this, { getConfig, state, save, pulls, watched, copies: new Copies({ state, save }), all: terminals, terminals: null, agents: new Map(), procs: new Map(), errors: {} });
   }
 
   async processes() {
@@ -47,7 +48,8 @@ export class Collector extends EventEmitter {
     this.services = services; return byTty;
   }
 
-  #shown(dir) { const { onlyFolders, hideFolders } = this.getConfig(); return Boolean(dir) && (!onlyFolders.length || inside(dir, onlyFolders)) && !inside(dir, hideFolders); }
+  // A copy follows the rules of the folder that it comes from.
+  #shown(p) { const dir = this.copies.origin(p), { onlyFolders, hideFolders } = this.getConfig(); return Boolean(dir) && (!onlyFolders.length || inside(dir, onlyFolders)) && !inside(dir, hideFolders); }
 
   // Working folder and the log files that a process holds open.
   async #files(pids) {
@@ -203,19 +205,20 @@ export class Collector extends EventEmitter {
     const now = Date.now(), cfg = this.getConfig();
     const shown = rank([...this.agents.values()], cfg);
     const agents = shown.map((a) => ({ ...this.#view(a, now), snoozed: isSnoozed(a, this.state.snoozed[this.#name(a)], cfg, now) }));
-    this.snapshot = { agents, limits: this.#bars(), errors: Object.entries(this.errors).filter(([, v]) => v).map(([, v]) => v) };
+    const copies = Object.entries(this.copies.all).map(([dir, { from, branch, kind, task, title, at }]) => ({ path: dir, from, branch, kind, label: KINDS[kind]?.label ?? kind, logo: KINDS[kind]?.logo ?? null, task, title, at })).filter((c) => this.#shown(c.path));
+    this.snapshot = { agents, copies, limits: this.#bars(), errors: Object.entries(this.errors).filter(([, v]) => v).map(([, v]) => v) };
     const stamp = JSON.stringify(this.snapshot, (k, v) => (k === 'why' ? undefined : v)) + agents.map((a) => a.why).join();
     if (stamp !== this.stamp) { this.stamp = stamp; this.emit('change', this.snapshot); }
     return this.snapshot;
   }
 
   #view(a, now) {
-    const steps = a.steps.slice(-80), lastUser = steps.findLastIndex((s) => s.kind === 'user'), name = this.#name(a);
+    const copy = this.copies.at(a.proc.cwd), home = this.copies.origin(a.proc.cwd), steps = a.steps.slice(-80), lastUser = steps.findLastIndex((s) => s.kind === 'user'), name = this.#name(a);
     this.#photos(a, steps);
     for (const s of steps) if (s.kind === 'run' && !s.open && s.picFile === undefined) s.picFile = picture(s, a.proc.cwd);
     return {
       key: a.key, id: a.id, kind: a.kind, label: KINDS[a.kind].label, logo: KINDS[a.kind].logo, maker: makerOf(a.model, a.kind), model: a.model, tokens: a.tokens,
-      title: cut(a.title, 120), cwd: a.proc.cwd, folder: path.basename(a.proc.cwd), group: a.group, state: a.state, since: a.since, why: why(a, now), facts: facts(steps),
+      title: cut(a.title, 120), cwd: a.proc.cwd, home, folder: path.basename(home), copy: copy && { path: copy.path, task: copy.task }, group: a.group, state: a.state, since: a.since, why: why(a, now), facts: facts(steps),
       branch: a.git?.branch ?? null, pull: a.pull, error: a.error, limit: a.limit && { until: a.limit.until, planned: this.#planned(a), note: this.state.later?.[name]?.note }, menu: a.menu && { kind: a.menu.kind, title: a.menu.title, command: a.menu.command, part: a.menu.part, context: a.menu.context, edit: a.menu.edit && { ...a.menu.edit, file: path.relative(a.proc.cwd, path.resolve(a.proc.cwd, a.menu.edit.file)) }, sig: a.menu.sig, options: a.menu.options.map(({ label, note, checked }) => ({ label, note, checked })), loss: this.#loss(a, now) },
       panel: a.panel && { title: a.panel.title, text: a.panel.text, keys: a.panel.keys },
       needsTerminal: Boolean(a.waiting), replies: a.replies || [], pinned: this.state.pins.includes(name), hearts: this.state.hearts[name] || 0,
@@ -339,8 +342,8 @@ export class Collector extends EventEmitter {
 
   // All changes in the folder of an agent, or the lines of one file.
   async changes(key, file) {
-    const { cwd } = this.get(key).proc, shown = (f) => this.#shown(f);
-    try { return await (file ? change(cwd, file, shown) : changes(cwd, shown)); } catch (e) { throw new Refused(e.message, e.code || 'git'); }
+    const { cwd } = this.get(key).proc, shown = (f) => this.#shown(f), base = this.copies.at(cwd)?.base;
+    try { return await (file ? change(cwd, file, shown, base) : changes(cwd, shown, base)); } catch (e) { throw new Refused(e.message, e.code || 'git'); }
   }
   commands(key) { const a = this.get(key); return { commands: commandsOf(a.kind, a.proc.cwd, a.log?.skills?.()) }; }
 
@@ -399,6 +402,26 @@ export class Collector extends EventEmitter {
   }
 
   // Starts a new agent, or opens a closed session again, in a new terminal tab.
+  // One task for one or more agents. copy: each one works in its own copy of the folder.
+  async startAll({ kinds, cwd, prompt, copy }) {
+    const all = [...new Set(kinds)].filter((k) => KINDS[k]).slice(0, 8); if (!all.length) throw new Refused('Choose an agent.', 'kind');
+    if (!prompt?.trim() && (copy || all.length > 1)) throw new Refused('Write what the agents should do.', 'text');
+    let dirs = all.map(() => cwd); if (copy) try { dirs = await this.copies.make(cwd, all, prompt.trim().split('\n')[0], randomBytes(5).toString('hex')); } catch (e) { throw new Refused(e.message, e.code || 'copy'); }
+    for (const [i, kind] of all.entries()) await this.start({ kind, cwd: dirs[i], prompt });
+    return { ok: true, folders: dirs };
+  }
+  // The results of one task, side by side.
+  async compare(task) {
+    const mine = Object.entries(this.copies.all).filter(([dir, c]) => c.task === task && this.#shown(dir)); if (!mine.length) throw new Refused('There are no copies of this task.', 'copy');
+    return { title: mine[0][1].title, from: mine[0][1].from, copies: await Promise.all(mine.map(async ([dir, c]) => {
+      const a = [...this.agents.values()].find((x) => this.copies.at(x.proc.cwd)?.path === dir), r = await changes(dir, (f) => this.#shown(f), c.base).catch(() => null), files = r?.files ?? [], sum = (k) => files.reduce((n, f) => n + (f[k] || 0), 0);
+      return { path: dir, branch: c.branch, key: a?.key ?? null, label: KINDS[c.kind]?.label ?? c.kind, logo: KINDS[c.kind]?.logo ?? null, there: Boolean(r), files: files.length + (r?.more ?? 0), plus: sum('plus'), minus: sum('minus'), commits: r?.commits ?? 0, open: r ? await openFiles(dir).catch(() => 0) : 0, facts: a ? facts(a.steps) : '', said: a ? cut(a.steps.findLast((s) => s.kind === 'say')?.text ?? '', 600) : '' };
+    })) };
+  }
+  async removeCopy(dir, lose) {
+    if ([...this.agents.values()].some((a) => this.copies.at(a.proc.cwd)?.path === dir)) throw new Refused('An agent is still open in this copy. Close it in its terminal first.', 'open');
+    try { const r = await this.copies.remove(dir, Number(lose) || 0); this.publish(); return r; } catch (e) { throw new Refused(e.message, e.code || 'copy'); }
+  }
   async start({ kind, cwd, prompt, resume }) {
     const K = KINDS[kind];
     if (!K) throw new Refused('Unknown agent.', 'kind');

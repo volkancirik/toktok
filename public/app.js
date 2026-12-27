@@ -154,7 +154,7 @@ class Card {
     this.root = el('section.card', { onclick: (e) => this.tap(e) },
       this.shot = el('div.shot'),
       el('div.col', {}, this.scene = el('div.scene'), this.ask = el('div.ask', { hidden: true, onclick: (e) => e.stopPropagation() }),
-        this.cap = el('div.cap', {}, this.full = el('button.full', { onclick: (e) => { e.stopPropagation(); openTerm(this.a); } }, icon('wide', 13), 'Full terminal'), this.diff = el('button.full', { hidden: true, onclick: (e) => { e.stopPropagation(); openChanges(this.a); } }, icon('diff', 13), 'Changes'), this.halt = el('button.full', { hidden: true, onclick: (e) => { e.stopPropagation(); this.stopWork(); } }, 'Stop'), this.why = el('div.why'), this.name = el('h3'), this.text = el('p'), this.fact = el('p.fact'), this.git = el('button.git', { hidden: true, onclick: (e) => { e.stopPropagation(); this.a.pull ? openPull(this.a) : openChanges(this.a); } }), this.snd = el('p.snd'))),
+        this.cap = el('div.cap', {}, this.full = el('button.full', { onclick: (e) => { e.stopPropagation(); openTerm(this.a); } }, icon('wide', 13), 'Full terminal'), this.diff = el('button.full', { hidden: true, onclick: (e) => { e.stopPropagation(); openChanges(this.a); } }, icon('diff', 13), 'Changes'), this.peers = el('button.full', { hidden: true, onclick: (e) => { e.stopPropagation(); openCompare(this.a.copy.task); } }, 'Compare'), this.halt = el('button.full', { hidden: true, onclick: (e) => { e.stopPropagation(); this.stopWork(); } }, 'Stop'), this.why = el('div.why'), this.name = el('h3'), this.text = el('p'), this.fact = el('p.fact'), this.git = el('button.git', { hidden: true, onclick: (e) => { e.stopPropagation(); this.a.pull ? openPull(this.a) : openChanges(this.a); } }), this.snd = el('p.snd'))),
       this.pauseMark = icon('play', 68),
       el('div.rail', {}, this.face = el('button.face', { onclick: (e) => { e.stopPropagation(); act('picture', this.a, this); } }), this.heart = b('heart', 'heart', 34), this.comment = b('comment', 'chat', 34), this.save = b('save', 'save', 31), this.share = b('share', 'share', 33), this.disc = el('div.disc')),
       this.scrub = el('div.scrub'), this.tip = el('div.scrubtip', { hidden: true }));
@@ -175,7 +175,7 @@ class Card {
     const face = `${a.logo}${a.pinned}${need}`;
     if (face !== this.faceWas) { this.faceWas = face; this.face.className = `face${need ? ' need' : ''}`; this.face.setAttribute('aria-label', `${a.label}, project ${a.folder}`); this.face.replaceChildren(avatar(a.logo, a.label), el(`span.pin${a.pinned ? '.on' : ''}`, { onclick: (e) => { e.stopPropagation(); attempt(api('pin', { key: a.key })).then((r) => r && toast(r.pinned ? 'Pinned to Following' : 'Not pinned')); } }, a.pinned ? '✓' : '+')); }
     if (old?.maker !== a.maker || !old) this.disc.replaceChildren(avatar(a.maker, a.model || a.label));
-    this.diff.hidden = !a.steps.some((s) => s.kind === 'edit'); this.halt.hidden = a.group !== 'working' && a.state !== 'stuck'; if (this.halt.hidden) this.sure(false);
+    this.diff.hidden = !a.steps.some((s) => s.kind === 'edit'); this.peers.hidden = !a.copy; this.halt.hidden = a.group !== 'working' && a.state !== 'stuck'; if (this.halt.hidden) this.sure(false);
     this.disc.classList.toggle('turn', a.group === 'working');
     for (const [slot, n] of [['heart', this.heart], ['comment', this.comment], ['save', this.save], ['share', this.share]]) this.#button(slot, n, a);
     this.#asks(a); this.#bars();
@@ -308,7 +308,7 @@ function act(slot, a, card, e) {
   else if (what === 'share') openShare(a);
   else if (what === 'terminal') openTerm(a);
   else if (what === 'openTab') attempt(api('focus', { key: a.key }));
-  else if (what === 'project') openPage('projects', a.cwd);
+  else if (what === 'project') openPage('projects', a.home);
 }
 
 /* ---------- sheets ---------- */
@@ -420,13 +420,44 @@ function handOff(o, text, after = () => {}) {
   openSheet(`To ${o.label}`, false, el('div.form', {}, t, el('button.main', { onclick: async (e) => { e.target.disabled = true; if (await attempt(api('say', { key: o.key, text: t.value }))) { closeSheet(); toast(`Sent to ${o.label}`); after(); } else e.target.disabled = false; } }, 'Send')));
 }
 
+// A switch in one row.
+const toggle = (on, label, small, fn) => { const b = el('button.sw', { role: 'switch', 'aria-checked': String(on), 'aria-label': label, onclick: () => { const v = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', String(v)); fn(v); } }); return el('div.set', {}, el('span', {}, label, small && el('small', {}, small)), b); };
 function openNew(cwd, words = '') {
-  let kind = S.kinds[0]?.kind; const stop = (e) => e.stopPropagation();
-  const folders = [...new Set([cwd, ...S.agents.map((a) => a.cwd)].filter(Boolean))].slice(0, 5);
-  const dir = el('input', { value: folders[0] || '~', onkeydown: stop, spellcheck: false, 'aria-label': 'Folder' }), text = el('textarea', { placeholder: 'What should it do?', onkeydown: stop, 'aria-label': 'First message' }); text.value = words;
-  const row = el('div.row', { style: { padding: '6px 0 4px' } }, S.kinds.map((k) => { const b = el(`button${k.kind === kind ? '.pick' : ''}`, { onclick: () => { kind = k.kind; for (const x of row.children) x.classList.toggle('pick', x === b); } }, avatar(k.logo, k.label), k.label); return b; }));
-  openSheet('New agent', false, el('div.form', {}, row, el('label', {}, 'Folder'), dir, folders.length > 1 && el('div.chips', {}, folders.map((f) => el('button', { onclick: () => (dir.value = f) }, f.split('/').pop()))), el('label', {}, 'First message'), text,
-    el('button.main', { onclick: async (e) => { e.target.disabled = true; if (await attempt(api('start', { kind, cwd: dir.value, prompt: text.value.trim() }))) { closeSheet(); toast('Opens in a new terminal tab'); } else e.target.disabled = false; } }, 'Start')));
+  const picked = new Set([S.kinds[0]?.kind]), stop = (e) => e.stopPropagation(); let many = false, copy = false, repo = null;
+  const folders = [...new Set([cwd, ...S.agents.map((a) => a.home)].filter(Boolean))].slice(0, 5);
+  const dir = el('input', { value: folders[0] || '~', onkeydown: stop, onchange: () => ask(), spellcheck: false, 'aria-label': 'Folder' }), text = el('textarea', { placeholder: 'What should it do?', onkeydown: stop, 'aria-label': 'First message' }), note = el('p.dim'), start = el('button.main.stay', { onclick: () => go() }, 'Start'); text.value = words;
+  const row = el('div.row', { style: { padding: '6px 0 4px' } }, S.kinds.map((k) => { const b = el('button', { onclick: () => { if (!many) picked.clear(); if (!picked.delete(k.kind) || !picked.size) picked.add(k.kind); draw(); } }, avatar(k.logo, k.label), k.label); b.kind = k.kind; return b; }));
+  const own = toggle(false, 'Own copy of the folder', 'With its own branch', (v) => { copy = v; ask(); }), more = toggle(false, 'More than one agent', 'All get the same task', (v) => { many = v; if (!v) { const [k] = picked; picked.clear(); picked.add(k); } if (copy !== v) own.querySelector('button').click(); draw(); });
+  const draw = () => {
+    for (const b of row.children) b.classList.toggle('pick', picked.has(b.kind)); start.textContent = picked.size > 1 ? `Start ${picked.size} agents` : 'Start';
+    const open = repo?.open ? ` ${count(repo.open, 'file')} without a commit ${repo.open === 1 ? 'stays' : 'stay'} only in your folder.` : '';
+    note.textContent = !copy ? (many ? 'All agents work in the same folder, so their changes mix.' : '') : repo?.git === false ? 'This folder has no git, so TokTok cannot copy it.' : repo?.commit === false ? 'This repository has no commit yet, so there is nothing to copy.' : `Each copy starts from the last commit${repo?.branch ? ` of ${repo.branch}` : ''}.${open} Files that git ignores, such as .env, are not in a copy.`;
+  };
+  async function ask() { repo = null; draw(); if (copy) { repo = await api(`repo?cwd=${encodeURIComponent(dir.value)}`).catch(() => null); draw(); } }
+  async function go() { start.disabled = true; const n = picked.size, r = await attempt(api('start', { kinds: [...picked], cwd: dir.value, prompt: text.value.trim(), copy }, 180000)); if (r) { closeSheet(); toast(n > 1 ? `${n} agents open in new terminal tabs` : 'Opens in a new terminal tab'); } else start.disabled = false; }
+  openSheet('New agent', false, el('div.form', {}, row, el('label', {}, 'Folder'), dir, folders.length > 1 && el('div.chips', {}, folders.map((f) => el('button', { onclick: () => { dir.value = f; ask(); } }, f.split('/').pop()))), el('label', {}, 'First message'), text, more, own, note, start)); draw();
+}
+
+// The results of one task, side by side.
+async function openCompare(task) {
+  const list = el('div.files', {}, el('p.dim', {}, 'Loading…')); openSheet('Compare', true, list);
+  let r; try { r = await api(`compare?task=${encodeURIComponent(task)}`); } catch (e) { return list.replaceChildren(el('p.dim', {}, e.message)); }
+  list.replaceChildren(el('p.sum', {}, r.title), ...r.copies.map((c) => {
+    const a = S.byKey.get(c.key);
+    return el('div.copy', {}, el('div.item', {}, avatar(c.logo, c.label), el('div', {}, el('b', {}, c.label), el(`span${a && needs(a) ? '.need' : ''}`, {}, a ? a.why : c.there ? 'The agent is closed' : 'The folder is gone'))),
+      el('p', {}, c.files ? count(c.files, 'file') : 'No changes yet', c.files > 0 && total([c]), c.facts && el('span.dim', {}, ` ${c.facts}`)), c.said && el('p.said', {}, c.said),
+      el('div.do3', {}, a && el('button', { onclick: () => jump(a.key) }, 'Card'), a && el('button', { onclick: () => openChanges(a) }, 'Changes'), c.files > 0 && el('button', { onclick: () => takeCopy(c, a) }, 'Use this one'), !a && removeCopy(c, () => openCompare(task))));
+  }));
+}
+function takeCopy(c, a) {
+  const cmd = `git merge ${c.branch}`;
+  openSheet(`Use the result of ${c.label}`, false, el('div.form', {}, el('p', {}, `The work is in the branch ${c.branch}.`),
+    c.open > 0 && el('p', {}, `${count(c.open, 'file')} ${c.open === 1 ? 'has' : 'have'} no commit yet, so a merge would miss ${c.open === 1 ? 'it' : 'them'}.`), c.open > 0 && a && el('button.main', { onclick: () => handOff(a, `I take your result. Commit all your work in the branch ${c.branch}, with a clear message. Do not merge it and do not push it.`) }, `Ask ${c.label} to commit`),
+    el('p', {}, `${c.open > 0 ? 'Then type' : 'Type'} this in your own folder. TokTok never merges by itself.`), el('div.cmdline', {}, cmd), el('button.main.second', { onclick: () => copy(cmd).then(() => toast('Copied'), () => toast('The browser did not allow the copy.')) }, 'Copy the command')));
+}
+// The first tap removes a copy only if nothing gets lost. Else the button says what you would lose.
+function removeCopy(c, then) {
+  let lose = 0; const b = el('button', { onclick: async () => { const r = await attempt(api('uncopy', { path: c.path, lose }, 130000)); if (!r) return; if (!r.ok) { lose = r.lose; b.classList.add('sure'); b.textContent = `Remove and lose ${count(lose, 'file')}`; return toast(`${count(lose, 'file')} in this copy ${lose === 1 ? 'has' : 'have'} no commit.`); } toast(r.branch ? `Removed. Its commits stay in the branch ${r.branch}` : 'Removed'); then?.(); } }, 'Remove copy'); return b;
 }
 
 /* ---------- pages ---------- */
@@ -446,15 +477,16 @@ function inboxPage(focus) {
 }
 
 function projectsPage(cwd) {
-  const stamp = JSON.stringify([S.agents.map((a) => [a.key, a.why, a.title, a.cwd]), S.page.closed && Object.keys(S.page.closed)]); if (stamp === S.page.was) return; S.page.was = stamp;
+  const stamp = JSON.stringify([S.agents.map((a) => [a.key, a.why, a.title, a.cwd]), S.copies, S.page.closed && Object.keys(S.page.closed)]); if (stamp === S.page.was) return; S.page.was = stamp;
   S.page.closed ||= {};
-  const dirs = [...new Set([cwd, ...S.agents.map((a) => a.cwd)].filter(Boolean))];
+  const lone = S.copies.filter((c) => !S.agents.some((a) => a.copy?.path === c.path)), dirs = [...new Set([cwd, ...S.agents.map((a) => a.home), ...lone.map((c) => c.from)].filter(Boolean))];
   const load = (d) => attempt(api(`closed?cwd=${encodeURIComponent(d)}`)).then((r) => { if (r && S.page?.closed) { S.page.closed[d] = r.sessions; projectsPage(cwd); } });
   $('page').replaceChildren(el('h2', {}, 'Projects'), ...dirs.map((d) => {
-    const open = S.agents.filter((a) => a.cwd === d), old = S.page.closed[d];
+    const open = S.agents.filter((a) => a.home === d), old = S.page.closed[d];
     return el('div', {}, el('div.fold', {}, el('b', {}, d.split('/').pop()), el('p', {}, d.replace(/^\/(Users|home)\/[^/]+/, '~')), el('p', {}, `${open.length} open${old ? `, ${old.length} closed` : ''}`)),
       el('div.grid', {}, open.map((a) => el('button.tile', { onclick: () => jump(a.key) }, avatar(a.logo, a.label), el('b', {}, a.title), el(`span${needs(a) ? '.need' : ''}`, {}, a.why))),
         (old || []).map((s) => el('button.tile.old', { onclick: () => { attempt(api('start', { kind: s.kind, cwd: d, resume: s.id })).then((r) => r && toast('Opens again in a new terminal tab')); } }, avatar(s.logo, s.label), el('b', {}, s.title), el('span', {}, `Closed, ${ago(s.t)}`)))),
+      lone.filter((c) => c.from === d).map((c) => el('div.copy', {}, el('div.item', {}, avatar(c.logo, c.label), el('div', {}, el('b', {}, c.title), el('span', {}, `Copy without an agent, ${ago(c.at)}`))), el('div.do3', {}, el('button', { onclick: () => openCompare(c.task) }, 'Compare'), removeCopy(c)))),
       !old && el('button.more', { onclick: () => load(d) }, 'Show closed sessions'), el('button.more', { onclick: () => openNew(d) }, 'New agent here'));
   }));
   if (cwd && !S.page.closed[cwd] && !S.page.asked) { S.page.asked = true; load(cwd); }
@@ -465,7 +497,7 @@ const GROUP_NAMES = { waiting: 'Waits for you', trouble: 'Failed or stuck', done
 function limitsPage() {
   const stamp = JSON.stringify([S.limits, Math.floor(Date.now() / 60000)]); if (stamp === S.page.was) return; S.page.was = stamp;
   const ask = (l) => el('button.do', { onclick: async (e) => { const b = e.target; b.disabled = true; b.textContent = 'Asks…'; await attempt(api('limits', { kind: l.kind }, 60000)); if (S.page?.name === 'limits') { S.page.was = ''; limitsPage(); } } }, 'Check now');
-  const bar = (x) => { const over = x.resets && x.resets <= Date.now(); return el('div.bar', {}, el('span', {}, x.name), el('span', {}, over ? 'Started again' : `${x.used}% used`), el('i', { class: '' }, el(`b${!over && x.used >= 90 ? '.full' : ''}`, { style: { width: `${over ? 0 : Math.max(1, x.used)}%` } })), x.resets && !over && el('small', {}, `Starts again ${dayTime(x.resets)}, in ${wait(x.resets)}`)); };
+  const bar = (x) => { const over = x.resets && x.resets <= Date.now(); return el('div.bar', {}, el('span', {}, x.name), el('span', {}, over ? 'Started again' : `${x.used}% used`), el('i', {}, el(`b${!over && x.used >= 90 ? '.full' : ''}`, { style: { width: `${over ? 0 : Math.max(1, x.used)}%` } })), x.resets && !over && el('small', {}, `Starts again ${dayTime(x.resets)}, in ${wait(x.resets)}`)); };
   $('page').replaceChildren(el('h2', {}, 'Limits'), ...(S.limits ?? []).map((l) => el('div.limits', {}, el('div.item', {}, avatar(l.logo, l.label), el('div', {}, el('b', {}, l.label), el('span', {}, l.at ? `Checked ${ago(l.at) === 'now' ? 'now' : `${ago(l.at)} ago`}` : l.ask ? 'Not checked yet' : l.kind === 'codex' ? 'No numbers yet. They come with its next answer' : 'This agent shows no limits')), l.ask && ask(l)), l.list.map(bar))),
     el('p.dim', {}, '"Check now" opens the window /usage in an agent that does nothing, reads it, and closes it. codex writes its numbers into its log after each answer.'), el('button.opt.alt', { onclick: () => { openPage('me'); $('limitText').scrollIntoView({ block: 'center' }); } }, el('span', {}, 'Continue after a limit: settings')));
 }
@@ -474,7 +506,6 @@ function mePage() {
   const c = S.config, stop = (e) => e.stopPropagation();
   const save = async (part) => { const r = await attempt(api('config', { ...S.config, ...part })); if (r) { S.config = r.config; for (const x of cards.values()) x.a && x.update(x.a); render(); } };
   const row = (label, small, control) => el('label.set', {}, el('span', {}, label, small && el('small', {}, small)), control);
-  const toggle = (on, label, small, fn) => { const b = el('button.sw', { role: 'switch', 'aria-checked': String(on), 'aria-label': label, onclick: () => { const v = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', String(v)); fn(v); } }); return el('div.set', {}, el('span', {}, label, small && el('small', {}, small)), b); };
   const sw = (k, label, small) => toggle(c[k], label, small, (v) => save({ [k]: v }));
   const sel = (value, options, fn) => el('select', { onchange: (e) => fn(e.target.value), onkeydown: stop }, options.map(([v, t]) => el('option', { value: v, selected: v === value }, t)));
   const num = (k) => el('input', { type: 'number', min: 1, value: c[k], onkeydown: stop, onchange: (e) => save({ [k]: +e.target.value }) });
@@ -545,7 +576,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { if 
 
 /* ---------- live data ---------- */
 function onData(snap) {
-  S.loading = Boolean(snap.loading); S.errors = snap.errors; S.limits = snap.limits; S.agents = snap.agents; S.byKey = new Map(S.agents.map((a) => [a.key, a]));
+  S.loading = Boolean(snap.loading); S.errors = snap.errors; S.limits = snap.limits; S.copies = snap.copies ?? []; S.agents = snap.agents; S.byKey = new Map(S.agents.map((a) => [a.key, a]));
   const was = S.groups; S.groups = new Map(S.agents.map((a) => [a.key, a.group]));
   if (was && S.config?.notifyDone) for (const a of S.agents) if (a.group === 'done' && !a.snoozed && was.has(a.key) && was.get(a.key) !== 'done') notify(a);
   const waits = new Map(S.agents.filter((a) => needs(a) && !a.snoozed).map((a) => [a.key, mark(a)]));

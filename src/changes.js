@@ -10,16 +10,18 @@ const DIFF = ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '--no-rela
 const env = () => ({ ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))), LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0' });
 const fail = (message, code) => Object.assign(new Error(message), { code });
 
-export const git = (cwd, args, ok = [0]) => new Promise((res, rej) => execFile('git', [...SAFE, ...args], { cwd, timeout: 10000, maxBuffer: 32e6, env: env() }, (e, out, err) => {
+export const git = (cwd, args, ok = [0], timeout = 10000) => new Promise((res, rej) => execFile('git', [...SAFE, ...args], { cwd, timeout, maxBuffer: 32e6, env: env() }, (e, out, err) => {
   if (!e || ok.includes(e.code)) return res(out);
   rej(e.code === 'ENOENT' ? fail('git is not installed.', 'git') : e.killed ? fail('git needs too much time in this folder.', 'git') : e.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? fail('This change is too big to show.', 'big') : fail(String(err).trim().split('\n')[0].slice(0, 200) || 'git does not answer.', 'git'));
 }));
 const line = (cwd, args) => git(cwd, args).then((t) => t.trim(), () => '');
 
 // The point where the work of this branch starts: the newest commit that it shares with the main branch, here or at the server.
-async function start(cwd) {
+// base: the commit where a copy began.
+async function start(cwd, base) {
   const [head, branch, remote] = await Promise.all([line(cwd, ['rev-parse', '--verify', '-q', 'HEAD']), line(cwd, ['symbolic-ref', '-q', '--short', 'HEAD']), line(cwd, ['symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD'])]);
   if (!head) return { from: (await git(cwd, ['hash-object', '-t', 'tree', '/dev/null'])).trim(), branch, commits: 0 };
+  if (base) return { from: base, branch, main: 'the copy', commits: +(await line(cwd, ['rev-list', '--count', `${base}..HEAD`])) };
   const names = [...new Set([remote, 'origin/main', 'origin/master', 'main', 'master'])].filter((n) => n && n !== branch);
   const found = await Promise.all(names.map(async (name) => {
     const from = await line(cwd, ['merge-base', 'HEAD', name.includes('/') ? `refs/remotes/${name}` : `refs/heads/${name}`]);
@@ -57,10 +59,10 @@ async function untracked(top, file) {
   } catch { return null; }                                                              // the agent removed it in this moment
 }
 
-async function read(cwd, shown) {
+async function read(cwd, shown, base) {
   // The way up from the folder keeps the name that you know. git itself answers with the real path behind a link.
   let up; try { up = (await git(cwd, ['rev-parse', '--show-cdup'])).trim(); } catch (e) { if (/not a git repository/i.test(e.message)) return null; throw e; }
-  const top = path.resolve(cwd, up), s = await start(top);
+  const top = path.resolve(cwd, up), s = await start(top, base);
   const [list, fresh] = await Promise.all([git(top, [...DIFF, '--raw', '--numstat', '-z', s.from, '--']), git(top, ['ls-files', '--others', '--exclude-standard', '-z'])]);
   const all = readList(list), news = fresh.split('\0').filter(Boolean).filter((f) => shown(path.join(top, f)));
   const files = [...all.filter((f) => shown(path.join(top, f.file)) && (!f.was || shown(path.join(top, f.was)))), ...news.map((file) => ({ file, fresh: true }))].sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
@@ -68,15 +70,15 @@ async function read(cwd, shown) {
 }
 
 // shown: says if TokTok may show a path, because you can hide folders.
-export async function changes(cwd, shown = () => true) {
-  const r = await read(cwd, shown); if (!r) return { git: false };
+export async function changes(cwd, shown = () => true, base = null) {
+  const r = await read(cwd, shown, base); if (!r) return { git: false };
   const some = (await Promise.all(r.files.slice(0, MOST_FILES).map((f) => (f.fresh ? untracked(r.top, f.file) : f)))).filter(Boolean), name = (f) => path.relative(cwd, path.join(r.top, f)) + (f.endsWith('/') ? '/' : '');
   return { git: true, top: r.top, branch: r.branch, main: r.main, pushed: r.pushed, commits: r.commits, from: r.from.slice(0, 12), more: Math.max(0, r.files.length - MOST_FILES), files: some.map((f) => ({ ...f, file: name(f.file), ...(f.was && { was: name(f.was) }) })) };
 }
 
 // The lines of one file. Only a file of the list above: the page cannot ask for any other file of this computer.
-export async function change(cwd, file, shown = () => true) {
-  const r = await read(cwd, shown), id = r && path.relative(r.top, path.resolve(cwd, file)), f = r?.files.find((x) => x.file === id);
+export async function change(cwd, file, shown = () => true, base = null) {
+  const r = await read(cwd, shown, base), id = r && path.relative(r.top, path.resolve(cwd, file)), f = r?.files.find((x) => x.file === id);
   if (!f) throw fail('This file has no changes now.', 'file');
   if (f.fresh && (await lstat(path.join(r.top, f.file))).size > 2e6) throw fail('This file is too big to show.', 'big');
   const out = f.fresh ? await git(r.top, [...DIFF, '--no-index', '--', '/dev/null', f.file], [0, 1]) : await git(r.top, [...DIFF, r.from, '--', ...(f.was ? [f.was] : []), f.file]);

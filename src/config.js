@@ -70,7 +70,7 @@ function write(n, data) {
 
 export const loadConfig = () => clean(read('config.json'));
 export const saveConfig = (c) => { const x = clean(c); write('config.json', x); return x; };
-export const loadState = () => ({ seen: {}, snoozed: {}, pins: [], hearts: {}, photos: {}, limits: {}, later: {}, calm: {}, ...read('state.json') });
+export const loadState = () => ({ seen: {}, snoozed: {}, pins: [], hearts: {}, photos: {}, limits: {}, later: {}, calm: {}, copies: {}, ...read('state.json') });
 export const saveState = (s) => write('state.json', s);
 
 export const loadDevices = () => { const l = read('devices.json'); return Array.isArray(l) ? l : []; };

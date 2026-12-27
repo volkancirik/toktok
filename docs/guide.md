@@ -86,6 +86,22 @@ Tap a file to read its lines. Tap a line to write to the agent about it: the mes
 
 The list is for the folder, not for one agent. If two agents work in one folder, it has the changes of both, and your own. TokTok only reads: it never changes a file, a commit or the state of git. It cannot do this in a folder without git.
 
+## One task for more than one agent
+
+Tap **+**, turn on **More than one agent**, and choose the agents. All get the same task. Each one works in its own copy of the folder, so their changes do not mix.
+
+- A copy is a git worktree in `~/.toktok/copies`, with its own branch. The name of the branch starts with `toktok/`.
+- It starts from your last commit. Your changes without a commit stay only in your folder. Files that git ignores, such as `.env` or `node_modules`, are not in it.
+- An agent that does not trust the folder yet asks for it on its card. Your answer counts for the original folder too.
+- No hook of git runs when TokTok makes a copy.
+- The rules for hidden folders also count for the copies of a folder.
+
+**Compare** on the card shows the results side by side: changed files, tests, and the last answer. **Use this one** shows the command for the merge. TokTok never merges by itself. If you have changes without a commit in the same files, git refuses the merge. Commit them first.
+
+**Remove copy** is there after you close the agent. If the copy has files without a commit, the button says how many you would lose, and you must tap again. Commits never get lost: if the branch has some, it stays. Files that git ignores go away with the copy. You find copies without an agent under **Projects**.
+
+You can also give one agent its own copy: turn on **Own copy of the folder**.
+
 ## Limits
 
 **Settings > Limits** (key `u`) shows how much of each plan is used, and when it starts again.

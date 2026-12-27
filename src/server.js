@@ -51,7 +51,10 @@ export function createServer({ collector, auth, getConfig, setConfig, port, phon
     'POST /api/focus': (b) => collector.focus(b.key),
     'GET /api/push': (b, q, own, id) => ({ secure: phone?.secure ?? 'off', ...push?.now(id) }),
     'POST /api/push': (b, q, own, id) => (b.test ? push.test(id) : push.set(id, b)),
-    'POST /api/start': (b) => collector.start({ kind: b.kind, cwd: folder(b.cwd), prompt: b.prompt && String(b.prompt).slice(0, 8000), resume: b.resume && String(b.resume).match(/^[\w-]{8,80}$/)?.[0] }),
+    'GET /api/repo': (b, q) => (demo ? { git: true, branch: 'main', commit: true, open: 2 } : collector.copies.about(folder(q.get('cwd')))),
+    'GET /api/compare': (b, q) => collector.compare(q.get('task')),
+    'POST /api/uncopy': (b) => collector.removeCopy(String(b.path), b.lose),
+    'POST /api/start': (b) => (Array.isArray(b.kinds) && !demo ? collector.startAll({ kinds: b.kinds.map(String), cwd: folder(b.cwd), prompt: String(b.prompt ?? '').slice(0, 8000), copy: b.copy === true }) : collector.start({ kind: b.kind, cwd: folder(b.cwd), prompt: b.prompt && String(b.prompt).slice(0, 8000), resume: b.resume && String(b.resume).match(/^[\w-]{8,80}$/)?.[0] })),
   };
   // Only this machine itself may do these. A phone cannot let in another phone.
   const own = {
