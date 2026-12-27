@@ -77,6 +77,8 @@ Each card is one agent. Scroll to see the next agent.
 | Answer an agent | Tap a choice |
 | Send a message | Tap the comment button |
 | See all changed files | Tap **Changes** on the card. Tap a line to write about it |
+| See your limits | Settings, then **Limits** |
+| Go on after a limit | Tap **Continue by itself then** on the card |
 | Send a picture | Tap the comment button, then **+** |
 | Send a saved reply | Tap the comment button, then the reply. You can change them |
 | Use a command or a skill, such as `/usage` | Tap the comment button, then `/`. The answer shows in the chat |

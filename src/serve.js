@@ -29,7 +29,7 @@ export async function serve({ port, only, demo, find, ...more }) {
   let mine; const keys = () => (mine ??= (!demo && loadPush()) || (demo ? newKeys() : savePush(newKeys())));
   const push = new Push({ auth, keys, open: (id) => web.open(id), ...more }); collector.on('change', (s) => push.look(s)); if (collector.snapshot) push.look(collector.snapshot);
   // A short loss of the network must not let the Mac sleep: then the phone could never come back.
-  const awake = process.platform === 'darwin' ? new Awake({ wanted: () => config.awake && auth.devices.length > 0 && ['on', 'offline'].includes(phone.state) }) : null;
+  const awake = process.platform === 'darwin' ? new Awake({ wanted: () => config.awake && (collector.waits || (auth.devices.length > 0 && ['on', 'offline'].includes(phone.state))) }) : null;
   // The Settings page cannot change these: a phone could use it to keep itself in.
   const setConfig = (c) => { keep({ ...config, ...c, ...(only && { onlyFolders: config.onlyFolders }), phone: config.phone, phoneNet: config.phoneNet, phoneSecure: config.phoneSecure, port: config.port }); return getConfig(); };
   const web = createServer({ collector, auth, port, getConfig, setConfig, phone, push, awake, quit, demo, only: only ? path.resolve(only) : '', build: build() });

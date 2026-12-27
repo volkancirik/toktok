@@ -70,4 +70,10 @@ export function pane(text) {
 export const colored = (text, known) => { const w = text.match(/^[/$][A-Za-z][\w:.-]*(?=\s|$)/)?.[0]; return w && known(w) ? [el('b.cmdword', {}, w), text.slice(w.length)] : [text]; };
 export const count = (n, w) => `${n.toLocaleString('en-US')} ${w}${n === 1 ? '' : 's'}`;
 export const short = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
+// A moment ahead, in the time of this phone or computer: "at 15:00", "tomorrow at 15:00", "on Sat, Jan 2 at 14:00".
+export function dayTime(t) {
+  const d = new Date(t), days = Math.round((new Date(t).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86400000), at = `at ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  return days === 0 ? at : days === 1 ? `tomorrow ${at}` : `on ${d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} ${at}`;
+}
+export const wait = (t) => { const m = Math.max(1, Math.round((t - Date.now()) / 60000)); return m < 60 ? `${m}\u00a0min` : m < 2880 ? `${Math.floor(m / 60)}\u00a0h${m < 600 && m % 60 ? `\u00a0${m % 60}\u00a0min` : ''}` : `${Math.round(m / 1440)}\u00a0days`; };
 export const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'now' : m < 60 ? `${m} min` : m < 2880 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} days`; };

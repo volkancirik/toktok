@@ -1,4 +1,4 @@
-import { $, el, icon, svg, avatar, markdown, count, short, ago, pane, colored } from './ui.js';
+import { $, el, icon, svg, avatar, markdown, count, short, ago, pane, colored, dayTime, wait } from './ui.js';
 import { suggest } from './suggest.js';
 import { shrink } from './photo.js';
 import { about, fileRow, total } from './changes.js';
@@ -193,7 +193,7 @@ class Card {
   }
 
   #asks(a) {
-    const m = a.menu, stamp = m ? m.sig + JSON.stringify(m.options.map((o) => o.checked)) : a.panel ? `window ${a.panel.title}` : a.replies.length ? JSON.stringify(a.replies) : a.needsTerminal ? 'term' : a.state === 'asks' ? 'reply' : '';
+    const m = a.menu, stamp = m ? m.sig + JSON.stringify(m.options.map((o) => o.checked)) : a.panel ? `window ${a.panel.title}` : a.replies.length ? JSON.stringify(a.replies) : a.needsTerminal ? 'term' : a.state === 'asks' ? 'reply' : a.state === 'limit' ? `limit ${JSON.stringify(a.limit)} ${a.limit.until > Date.now()}` : '';
     if (stamp === this.askWas) return;
     this.askWas = stamp; this.ask.hidden = !stamp; this.ask.className = `ask${m && m.kind !== 'question' ? ' whole' : ''}`; this.root.classList.toggle('needs', Boolean(m));
     if (!stamp) return this.ask.replaceChildren();
@@ -208,7 +208,12 @@ class Card {
     } else if (a.panel) this.ask.replaceChildren(el('button.opt', { onclick: () => openChat(this.a) }, el('span', {}, `See the window "${a.panel.title}"`)));
     else if (a.replies.length) this.ask.replaceChildren(...a.replies.map((r) => opt(r.label, r.key, false, '', () => api('say', { key: a.key, text: r.say }))), el('button.opt.alt', { onclick: () => openChat(this.a) }, el('span', {}, 'Write a reply')));
     else if (a.needsTerminal) this.ask.replaceChildren(el('button.opt', { onclick: () => openTerm(this.a) }, el('span', {}, 'Open the terminal to answer')));
-    else this.ask.replaceChildren(el('button.opt', { onclick: () => openChat(this.a) }, el('span', {}, 'Write a reply')));
+    else if (a.state === 'limit') {
+      const { until, planned, note } = a.limit, over = until && until <= Date.now(), later = (on) => () => api('later', { key: a.key, on });
+      const all = el('button.opt.alt', { onclick: () => openPage('limits') }, el('span', {}, 'See all limits'));
+      this.ask.replaceChildren(...[el('h4', {}, !until ? 'The limit is reached' : over ? 'The limit is over' : `The limit ends ${dayTime(until)}, in ${wait(until)}`), note && el('p.dim', {}, `TokTok did not continue: ${note}`),
+        !until ? el('p.dim', {}, 'The agent does not say until when. "See all limits" can ask it.') : over ? opt('Continue now', '1', false, '', () => api('say', { key: a.key, text: S.config.limitText })) : planned ? opt('Continues by itself then', '✓', false, 'Tap to cancel', later(false)) : opt('Continue by itself then', '1', false, 'TokTok sends a message to the agent', later(true)), all].filter(Boolean));
+    } else this.ask.replaceChildren(el('button.opt', { onclick: () => openChat(this.a) }, el('span', {}, 'Write a reply')));
   }
 
   // The progress bar is the session: one bar for each step, a taller bar for more lines. Yellow: the wait.
@@ -409,7 +414,7 @@ function openNew(cwd, words = '') {
 }
 
 /* ---------- pages ---------- */
-const PAGES = { inbox: inboxPage, projects: projectsPage, me: mePage };
+const PAGES = { inbox: inboxPage, projects: projectsPage, me: mePage, limits: limitsPage };
 function openPage(name, arg) { closeSheet(); $('screen').classList.add('paged'); S.page = { name, arg, was: '' }; $('page').hidden = false; $('page').scrollTop = 0; drawPage(true); drawNav(); activate(); }
 function closePage() { if (!S.page) return; S.page = null; $('screen').classList.remove('paged'); $('page').hidden = true; $('page').replaceChildren(); drawNav(); activate(); }
 function drawPage(force) { if (S.page && (force || S.page.name !== 'me')) PAGES[S.page.name](S.page.arg, force); }
@@ -440,6 +445,15 @@ function projectsPage(cwd) {
 }
 
 const GROUP_NAMES = { waiting: 'Waits for you', trouble: 'Failed or stuck', done: 'Finished, not seen', working: 'Works now', idle: 'Idle' };
+// The bars of all plans. The numbers are as old as the last window or answer, so each one says its age.
+function limitsPage() {
+  const stamp = JSON.stringify([S.limits, Math.floor(Date.now() / 60000)]); if (stamp === S.page.was) return; S.page.was = stamp;
+  const ask = (l) => el('button.do', { onclick: async (e) => { const b = e.target; b.disabled = true; b.textContent = 'Asks…'; await attempt(api('limits', { kind: l.kind }, 60000)); if (S.page?.name === 'limits') { S.page.was = ''; limitsPage(); } } }, 'Check now');
+  const bar = (x) => { const over = x.resets && x.resets <= Date.now(); return el('div.bar', {}, el('span', {}, x.name), el('span', {}, over ? 'Started again' : `${x.used}% used`), el('i', { class: '' }, el(`b${!over && x.used >= 90 ? '.full' : ''}`, { style: { width: `${over ? 0 : Math.max(1, x.used)}%` } })), x.resets && !over && el('small', {}, `Starts again ${dayTime(x.resets)}, in ${wait(x.resets)}`)); };
+  $('page').replaceChildren(el('h2', {}, 'Limits'), ...(S.limits ?? []).map((l) => el('div.limits', {}, el('div.item', {}, avatar(l.logo, l.label), el('div', {}, el('b', {}, l.label), el('span', {}, l.at ? `Checked ${ago(l.at) === 'now' ? 'now' : `${ago(l.at)} ago`}` : l.ask ? 'Not checked yet' : l.kind === 'codex' ? 'No numbers yet. They come with its next answer' : 'This agent shows no limits')), l.ask && ask(l)), l.list.map(bar))),
+    el('p.dim', {}, '"Check now" opens the window /usage in an agent that does nothing, reads it, and closes it. codex writes its numbers into its log after each answer.'), el('button.opt.alt', { onclick: () => { openPage('me'); $('limitText').scrollIntoView({ block: 'center' }); } }, el('span', {}, 'Continue after a limit: settings')));
+}
+
 function mePage() {
   const c = S.config, stop = (e) => e.stopPropagation();
   const save = async (part) => { const r = await attempt(api('config', { ...S.config, ...part })); if (r) { S.config = r.config; for (const x of cards.values()) x.a && x.update(x.a); render(); } };
@@ -463,6 +477,7 @@ function mePage() {
     el('h4', {}, 'Order of the feed'), order, row('Agents that wait', 'Which one comes first', sel(c.waitingFirst, [['oldest', 'Longest wait'], ['newest', 'Newest']], (v) => save({ waitingFirst: v }))),
     el('h4', {}, 'Rules'), sw('questionsInText', 'Questions in plain text', 'A last message with a question counts as waiting'), sw('banner', 'Banner', 'Tells you when another agent needs you'), sw('sound', 'Sound', 'One short sound when an agent waits, fails or is stuck'), sw('why', 'Reason on each card'), sw('caughtUp', 'Stop at the end', 'Off: the feed starts again'),
     row('Stuck after', 'Minutes without progress', num('stuckMinutes')), row('Snooze for', 'Minutes', num('snoozeMinutes')), sw('snoozeWakes', 'End the snooze early', 'When the agent needs you'),
+    el('h4', {}, 'Limits'), row('Limits of your plans', 'How much is used, and when it starts again', el('button.do', { onclick: () => openPage('limits') }, 'Open')), sw('continueAfterLimit', 'Continue after a limit', 'When a limit ends, TokTok sends this message to each agent that waits for it'), el('label.set', { id: 'limitText' }, el('span', {}, 'The message'), txt('limitText')),
     el('h4', {}, 'Folders'), lines('hideFolders', 'Never show', 'One folder on each line'), lines('onlyFolders', 'Show only', 'Empty: show all'), lines('unsetEnv', 'Remove from new agents', 'Names of environment values, one on each line'));
 }
 
@@ -513,7 +528,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { if 
 
 /* ---------- live data ---------- */
 function onData(snap) {
-  S.loading = Boolean(snap.loading); S.errors = snap.errors; S.agents = snap.agents; S.byKey = new Map(S.agents.map((a) => [a.key, a]));
+  S.loading = Boolean(snap.loading); S.errors = snap.errors; S.limits = snap.limits; S.agents = snap.agents; S.byKey = new Map(S.agents.map((a) => [a.key, a]));
   const was = S.groups; S.groups = new Map(S.agents.map((a) => [a.key, a.group]));
   if (was && S.config?.notifyDone) for (const a of S.agents) if (a.group === 'done' && !a.snoozed && was.has(a.key) && was.get(a.key) !== 'done') notify(a);
   const waits = new Map(S.agents.filter((a) => needs(a) && !a.snoozed).map((a) => [a.key, mark(a)]));
@@ -662,7 +677,7 @@ addEventListener('keydown', (e) => {
   if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); go(1); } else if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); go(-1); }
   else if (!a) return;
   else if (n >= 1 && n <= 9) cards.get(a.key).ask.querySelectorAll('.opt')[n - 1]?.click();
-  else if (e.key === 'c') { e.preventDefault(); openChat(a); } else if (e.key === 't') openTerm(a); else if (e.key === 'd') openChanges(a); else if (e.key === 'l') act('heart', a, cards.get(a.key)); else if (e.key === 's') act('save', a, cards.get(a.key)); else if (e.key === 'x') cards.get(a.key).stopWork(); else if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); cards.get(a.key).tap(e); }
+  else if (e.key === 'c') { e.preventDefault(); openChat(a); } else if (e.key === 't') openTerm(a); else if (e.key === 'd') openChanges(a); else if (e.key === 'u') openPage('limits'); else if (e.key === 'l') act('heart', a, cards.get(a.key)); else if (e.key === 's') act('save', a, cards.get(a.key)); else if (e.key === 'x') cards.get(a.key).stopWork(); else if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); cards.get(a.key).tap(e); }
 });
 async function begin() {
   if (!who) return locked();

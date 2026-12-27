@@ -13,6 +13,8 @@ export const DEFAULTS = {
   thumbsText: '👍 (just a like, not an approval)',
   continueText: 'Looks good, continue.',
   savedReplies: ['Continue', 'Run the tests', 'Explain it shorter'],   // one tap in Chat sends one
+  continueAfterLimit: false,   // true: each agent that stands at a limit gets the message below when the limit ends
+  limitText: 'The usage limit is over. Continue where you stopped.',
   order: GROUPS,
   waitingFirst: 'oldest',      // oldest | newest
   stuckMinutes: 10,
@@ -67,7 +69,7 @@ function write(n, data) {
 
 export const loadConfig = () => clean(read('config.json'));
 export const saveConfig = (c) => { const x = clean(c); write('config.json', x); return x; };
-export const loadState = () => ({ seen: {}, snoozed: {}, pins: [], hearts: {}, photos: {}, ...read('state.json') });
+export const loadState = () => ({ seen: {}, snoozed: {}, pins: [], hearts: {}, photos: {}, limits: {}, later: {}, ...read('state.json') });
 export const saveState = (s) => write('state.json', s);
 
 export const loadDevices = () => { const l = read('devices.json'); return Array.isArray(l) ? l : []; };

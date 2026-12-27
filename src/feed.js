@@ -17,7 +17,7 @@ export function classify(a, cfg, now) {
     if ((lastT || a.changedAt) && quiet > cfg.stuckMinutes * MIN && !last?.open) return { group: 'trouble', state: 'stuck', since: now - quiet };
     return { group: 'working', state: 'working', since };
   }
-  if (a.error) return { group: 'trouble', state: 'error', since };
+  if (a.error) return { group: 'trouble', state: a.limit ? 'limit' : 'error', since };
   if (!lastSay) return { group: 'idle', state: 'idle', since };
   const seen = (a.seenAt ?? 0) >= since;
   const asks = cfg.questionsInText && last?.kind === 'say' && endsWithQuestion(last.text);
@@ -33,7 +33,7 @@ export function endsWithQuestion(text) {
 
 export function why(a, now) {
   const t = ago(now - a.since), long = t === 'now' ? '' : `, ${t}`;
-  return { approval: `Waits for approval${long}`, question: `Waits for you${long}`, asks: `Asks you${long}`, error: `Hit an error${long}`, stuck: `No progress${long}`, done: t === 'now' ? 'Finished just now' : `Finished ${t} ago`, working: 'Works now', idle: a.steps.length && now - a.since < 60 * MIN ? (t === 'now' ? 'Finished just now' : `Finished ${t} ago`) : a.steps.length ? `Idle${long}` : 'Ready' }[a.state];
+  return { approval: `Waits for approval${long}`, question: `Waits for you${long}`, asks: `Asks you${long}`, error: `Hit an error${long}`, limit: `Limit reached${long}`, stuck: `No progress${long}`, done: t === 'now' ? 'Finished just now' : `Finished ${t} ago`, working: 'Works now', idle: a.steps.length && now - a.since < 60 * MIN ? (t === 'now' ? 'Finished just now' : `Finished ${t} ago`) : a.steps.length ? `Idle${long}` : 'Ready' }[a.state];
 }
 
 export function isSnoozed(a, z, cfg, now) {

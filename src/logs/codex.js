@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Tail } from './tail.js';
 import { query } from './sqlite.js';
+import { codexLimits } from '../limits.js';
 import * as F from '../facts.js';
 
 const HOME = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
@@ -34,7 +35,7 @@ export default class CodexLog {
     if (this.tail) for (const r of this.tail.read()) this.#add(r);
     if (this.steps.length > 240) this.dropped = (this.dropped || 0) + this.steps.splice(0, this.steps.length - 240).length;
     if (this.id && !this.title && existsSync(DB)) this.title = query(DB, 'select title from threads where id = ?', this.id)[0]?.title;
-    return { id: this.id, title: this.title && F.cut(this.title, 90), model: this.model, tokens: this.tokens, steps: this.steps, busy: this.busy, since: this.since, error: this.error };
+    return { id: this.id, title: this.title && F.cut(this.title, 90), model: this.model, tokens: this.tokens, steps: this.steps, busy: this.busy, since: this.since, error: this.error, limits: this.limits };
   }
 
   #add(r) {
@@ -46,6 +47,7 @@ export default class CodexLog {
     if (p.type === 'task_started') { this.busy = true; this.since = t; this.error = null; }
     if (p.type === 'task_complete' || p.type === 'turn_aborted') { this.busy = false; this.since = t; if (p.type === 'task_complete' && p.last_agent_message == null) this.error = 'The turn ended without an answer.'; for (const s of this.steps) s.open = false; }
     if (p.type === 'error' || p.type === 'stream_error') this.error = F.cut(p.message, 200);
+    if (p.type === 'token_count') { const list = codexLimits(p.rate_limits); if (list.length) this.limits = { at: t, list }; }
     if (p.type === 'token_count') this.tokens = p.info?.last_token_usage?.total_tokens ?? this.tokens;
     if (p.type === 'item_completed') this.#item(p.item || {}, t);
   }

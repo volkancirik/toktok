@@ -11,6 +11,7 @@ import { KINDS, kindOf, makerOf } from './kinds.js';
 import { KEY, looksBusy, parseMenu } from './screen.js';
 import { photoOf, savePhoto } from './photos.js';
 import { change, changes } from './changes.js';
+import { isLimit, readLimits, until } from './limits.js';
 import { commandsOf } from './commands.js';
 import { PANEL_KEYS, parsePanel, printed } from './panel.js';
 import { classify, endsWithQuestion, facts, isSnoozed, rank, why } from './feed.js';
@@ -84,7 +85,7 @@ export class Collector extends EventEmitter {
     const silent = this.terminals.filter((t, i) => lists[i] === null);
     for (const [k, a] of this.agents) if (!alive.has(k) && !(silent.includes(a.tab?.terminal) && byTty.get(a.proc.tty)?.pid === a.proc.pid)) this.agents.delete(k);
     for (const pid of this.procs.keys()) if (![...byTty.values()].some((r) => r.pid === pid)) this.procs.delete(pid);
-    return this.publish();
+    this.#resume(now); return this.publish();
   }
 
   #read(a, tab, cfg, now) {
@@ -102,7 +103,7 @@ export class Collector extends EventEmitter {
     if (a.menu) a.busy = false;
     // Claude Code says "dialog open" also for a window that asks nothing, such as /usage.
     a.waiting = r.waiting && !a.menu && !(a.panel && r.waiting === 'dialog open') ? r.waiting : null;
-    a.error = r.error || null;
+    a.error = r.error || null; this.#limits(a, r, now);
     if (seen === false && !a.menu && !a.waiting) for (const s of a.steps) s.open = false;
     a.id = r.id; a.model = r.model; a.tokens = r.tokens;
     a.title = r.title || tab.name.replace(/^[^\w~/"'(]+/, '').replace(/ \([\w.-]+\)$/, '');
@@ -113,6 +114,47 @@ export class Collector extends EventEmitter {
     a.sigSeen = a.menu?.sig;
     a.seenAt = this.state.seen[this.#name(a)];
     Object.assign(a, { replies: [] }, classify({ ...a, since: a.since0 ?? a.changedAt }, cfg, now));
+  }
+
+  // The numbers belong to your account, so all agents of one kind share them.
+  #limits(a, r, now) {
+    const all = (this.state.limits ??= {}), old = all[a.kind];
+    if (r.limits && !(old?.at >= r.limits.at)) { all[a.kind] = r.limits; this.save(); }
+    if (a.panel && a.panel.text !== a.barsText) {
+      const list = readLimits(a.panel.text, now); a.barsText = a.panel.text;
+      // A small terminal shows only a part of the window, so keep the bars that it showed a short time ago.
+      if (list.length) { all[a.kind] = { at: now, list: [...list, ...(old && now - old.at < 300000 ? old.list.filter((x) => !list.some((y) => y.name === x.name)) : [])] }; this.save(); }
+    } else if (!a.panel) a.barsText = null;
+    if (!a.error || a.busy || !isLimit(a.error)) a.limit = null;
+    else if (a.limit?.text !== a.error || !a.limit.until) { const base = r.since ?? a.steps.findLast((s) => s.t)?.t ?? now; a.limit = { text: a.error, until: until(a.error, base, all[a.kind]?.list) }; }
+  }
+  #planned(a) { return Boolean(a.limit?.until) && (this.state.later?.[this.#name(a)]?.on ?? this.getConfig().continueAfterLimit) && !(this.state.later?.[this.#name(a)]?.last >= a.limit.until); }
+  // true: an agent waits for its limit, and the time comes soon. Then this computer should not sleep.
+  get waits() { return [...this.agents.values()].some((a) => this.#planned(a) && a.limit.until - Date.now() < 12 * 36e5 && Date.now() - a.limit.until < 6e5); }
+  #later(a, v) { const all = { ...this.state.later }; delete all[this.#name(a)]; this.state.later = Object.fromEntries([...Object.entries(all), [this.#name(a), v]].slice(-60)); this.save(); }
+  later(key, on) { const a = this.get(key); if (!a.limit) throw new Refused('This agent does not wait for a limit now.', 'limit'); this.#later(a, { ...this.state.later?.[this.#name(a)], on: Boolean(on), note: undefined }); this.publish(); return { ok: true }; }
+  // Sends one message to each agent that you chose, one minute after its limit ends. Only while it still stands there, and never into a menu. After a day it is too late.
+  #resume(now) {
+    for (const a of this.agents.values()) {
+      if (a.menu || a.resumes || !this.#planned(a) || now < a.limit.until + 60000 || now > a.limit.until + 864e5) continue;
+      a.resumes = true; this.#later(a, { last: now });                                    // first the note, so that a new start of TokTok cannot send it again
+      this.say(a.key, this.getConfig().limitText).catch((e) => { this.#later(a, { last: now, note: e.message }); this.publish(); }).finally(() => { a.resumes = false; });
+    }
+  }
+  // Opens the usage window in an agent that does nothing now, reads the bars, and closes it.
+  async checkLimits(kind) {
+    const K = KINDS[kind]; if (!K?.bars) throw new Refused('TokTok cannot ask this agent for its limits.', 'limit');
+    const rest = { idle: 0, done: 1, trouble: 2 }, a = [...this.agents.values()].filter((x) => x.kind === kind && x.group in rest && x.state !== 'stuck').sort((x, y) => rest[x.group] - rest[y.group])[0];
+    if (!a) throw new Refused(`TokTok asks an open ${K.label} agent that does nothing now. There is none.`, 'agent');
+    const from = Date.now(), fresh = () => this.state.limits?.[kind]?.at >= from; await this.say(a.key, '/usage');
+    // The bars can come one after the other.
+    for (let i = 0, more = 0; i < 24 && more < 3; i++) { await wait(500); await this.#queue(a, () => this.#fresh(a)); this.#show(a); if (fresh()) more++; }
+    await this.#queue(a, () => this.#shut(a)); if (!fresh()) throw new Refused(`TokTok found no numbers in the window of ${K.label}. Open the terminal to check.`, 'limit');
+    return { ok: true };
+  }
+  #bars() {
+    const open = new Set([...this.agents.values()].map((a) => a.kind));
+    return Object.entries(KINDS).filter(([k, K]) => K.Log && (open.has(k) || this.state.limits?.[k])).map(([kind, K]) => ({ kind, label: K.label, logo: K.logo, ask: Boolean(K.bars), ...(this.state.limits?.[kind] ?? { at: null, list: [] }) }));
   }
 
   // Puts the commands that you sent from TokTok, and what the screen showed for them, between the steps of the log.
@@ -137,7 +179,7 @@ export class Collector extends EventEmitter {
     const now = Date.now(), cfg = this.getConfig();
     const shown = rank([...this.agents.values()], cfg);
     const agents = shown.map((a) => ({ ...this.#view(a, now), snoozed: isSnoozed(a, this.state.snoozed[this.#name(a)], cfg, now) }));
-    this.snapshot = { agents, errors: Object.entries(this.errors).filter(([, v]) => v).map(([, v]) => v) };
+    this.snapshot = { agents, limits: this.#bars(), errors: Object.entries(this.errors).filter(([, v]) => v).map(([, v]) => v) };
     const stamp = JSON.stringify(this.snapshot, (k, v) => (k === 'why' ? undefined : v)) + agents.map((a) => a.why).join();
     if (stamp !== this.stamp) { this.stamp = stamp; this.emit('change', this.snapshot); }
     return this.snapshot;
@@ -150,7 +192,7 @@ export class Collector extends EventEmitter {
     return {
       key: a.key, id: a.id, kind: a.kind, label: KINDS[a.kind].label, logo: KINDS[a.kind].logo, maker: makerOf(a.model, a.kind), model: a.model, tokens: a.tokens,
       title: cut(a.title, 120), cwd: a.proc.cwd, folder: path.basename(a.proc.cwd), group: a.group, state: a.state, since: a.since, why: why(a, now), facts: facts(steps),
-      error: a.error, menu: a.menu && { kind: a.menu.kind, title: a.menu.title, command: a.menu.command, part: a.menu.part, context: a.menu.context, edit: a.menu.edit && { ...a.menu.edit, file: path.relative(a.proc.cwd, path.resolve(a.proc.cwd, a.menu.edit.file)) }, sig: a.menu.sig, options: a.menu.options.map(({ label, note, checked }) => ({ label, note, checked })), loss: this.#loss(a, now) },
+      error: a.error, limit: a.limit && { until: a.limit.until, planned: this.#planned(a), note: this.state.later?.[name]?.note }, menu: a.menu && { kind: a.menu.kind, title: a.menu.title, command: a.menu.command, part: a.menu.part, context: a.menu.context, edit: a.menu.edit && { ...a.menu.edit, file: path.relative(a.proc.cwd, path.resolve(a.proc.cwd, a.menu.edit.file)) }, sig: a.menu.sig, options: a.menu.options.map(({ label, note, checked }) => ({ label, note, checked })), loss: this.#loss(a, now) },
       panel: a.panel && { title: a.panel.title, text: a.panel.text, keys: a.panel.keys },
       needsTerminal: Boolean(a.waiting), replies: a.replies || [], pinned: this.state.pins.includes(name), hearts: this.state.hearts[name] || 0,
       chats: a.steps.filter((s) => ['say', 'user', 'screen'].includes(s.kind)).length, turn: lastUser + 1,

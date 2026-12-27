@@ -5,7 +5,7 @@ import { KEY } from './screen.js';
 const CLOSE = /\besc(?:\/\w+)?(?: to)? (close|cancel|exit|back|go back|dismiss|quit)\b/i;
 // Antigravity shows this line while it works, and below its list of commands.
 const WORKS = /^\s*esc to cancel(\s{2,}|$)/;
-const RULE = /^(?:[▔─━]{20,}|\s?▔{20,})$/;
+const RULE = /^(?:[▔─━]{20,}|\s?▔{20,}(?: .*)?)$/;
 const LINES = /^[\s─━═▔▁▂▄▀╌│┃╭╮╰╯┌┐└┘├┤]+$/;
 const CLOCK = /^[⠁-⣿✻✽✶✳✢]|esc to interrupt/;
 const INPUT = /^\s*[│┃▌]?\s*[❯›>→](\s|$)/;
@@ -44,6 +44,9 @@ function overlay(L) {
 
 // All others use the lower part of the screen, and their last line tells how to close it. Antigravity has one more line, far to the right.
 function below(L, before) {
+  // Claude Code shows the closing line only at the end of a long window. Before that, an arrow at the right side tells that there is more.
+  const lid = /(?:^|\S)\s{10,}↓$/.test(L.at(-1) ?? '') ? L.findLastIndex((l) => /^\s?▔{20,}(?: |$)/.test(l)) : -1;
+  if (lid >= 0) return { lines: [...L.slice(lid + 1, -1), L.at(-1).replace(/\s*↓$/, '')], hint: '←/→ to switch · ↑/↓ to scroll · esc to close' };
   let at = -1; for (let i = L.length - 1, seen = 0; i >= 0 && seen < 3; i--) if (L[i].trim()) { seen++; if (CLOSE.test(L[i]) && !WORKS.test(L[i])) { at = i; break; } }
   if (at < 0 || L.slice(at + 1).some((l) => l.trim() && !/^\s{20,}\S/.test(l))) return null;
   let same = 0; for (let k = 0; k < before.length; k++) { let n = 0; while (n < at && k + n < before.length && L[n] === before[k + n]) n++; if (L.slice(0, n).some((l) => l.trim())) same = Math.max(same, n); }

@@ -55,6 +55,7 @@ Suggestions work for Claude Code, Codex, Cursor CLI, OpenCode, Antigravity CLI a
 | `l` | heart |
 | `c` | comment |
 | `t` | terminal |
+| `u` | limits |
 | `d` | all changes |
 | `s` | snooze |
 | `x` | stop (press two times) |
@@ -84,6 +85,24 @@ Tap **Changes** on a card, or **All changes** under Share. TokTok lists each fil
 Tap a file to read its lines. Tap a line to write to the agent about it: the message starts with the file and the line number. **Ask an agent to review** sends the task to another open agent, or to a new one. You can change the text first.
 
 The list is for the folder, not for one agent. If two agents work in one folder, it has the changes of both, and your own. TokTok only reads: it never changes a file, a commit or the state of git. It cannot do this in a folder without git.
+
+## Limits
+
+**Settings > Limits** (key `u`) shows how much of each plan is used, and when it starts again.
+
+| Agent | Where the numbers come from |
+|---|---|
+| Claude Code, Cursor CLI, Antigravity CLI, Grok Build | their window `/usage`: when you open it, or when you tap **Check now** |
+| Codex | its log, after each answer |
+| OpenCode | it shows no limits |
+
+**Check now** opens `/usage` in an agent that does nothing at that moment, reads the bars, and closes the window. TokTok never does this by itself.
+
+If an agent stops at a limit, its card says until when. Tap **Continue by itself then**, and TokTok sends one message to the agent one minute after the limit ends: `limitText`. To do this for all agents, turn on `continueAfterLimit`.
+
+- TokTok sends it only if the agent still stands at that limit. If a menu is open, it waits. If the input line holds a text, it sends nothing, and the card says why.
+- It sends one message for each limit, also if you start TokTok again. After 24 hours it is too late, and TokTok sends nothing.
+- TokTok must run at that time. In the last 12 hours before it, TokTok keeps a Mac awake, if `awake` is on.
 
 ## Pictures
 
@@ -165,6 +184,7 @@ The Settings page changes most of them. The file is `~/.toktok/config.json`. Cha
 | `buttons` | see Settings | what heart, double tap, comment, bookmark, share and picture do |
 | `thumbsText`, `continueText` | `👍 (just a like, not an approval)`, `Looks good, continue.` | what those buttons send |
 | `savedReplies` | `Continue`, `Run the tests`, `Explain it shorter` | short messages in Chat. One tap sends one |
+| `continueAfterLimit`, `limitText` | off, `The usage limit is over. Continue where you stopped.` | send this message to each agent when its limit ends |
 | `order`, `waitingFirst` | as above, `oldest` | the order of the cards |
 | `stuckMinutes`, `snoozeMinutes` | 10, 30 | times |
 | `snoozeWakes` | on | a snoozed agent comes back when it needs you |
@@ -173,7 +193,7 @@ The Settings page changes most of them. The file is `~/.toktok/config.json`. Cha
 | `notify`, `notifyDone` | on, off | notifications when an agent needs you, and when one finishes |
 | `phone` | `off` | `wifi` or `tailscale`. Change it with `toktok phone` |
 | `phoneSecure` | off | an encrypted web address for phones over Tailscale. Notifications need it. Change it with `toktok phone --notify` |
-| `awake` | on | a Mac stays awake while a phone has access |
+| `awake` | on | a Mac stays awake while a phone has access, or while an agent waits to continue after a limit |
 | `onlyFolders`, `hideFolders` | empty | which projects TokTok shows |
 | `unsetEnv` | empty | names of variables to remove when TokTok starts an agent, for example an API key |
 | `port` | 4747 | the port |
