@@ -35,14 +35,17 @@ export function sharedLogs(procs, files, owner = new Map()) {
   for (const [file, pid] of owner) if (!files.includes(file) && !procs.some((p) => p.pid === pid)) owner.delete(file);
   // After an edit of an old message, the name of the log has the name of the session and a second one.
   for (const p of procs) if (p.resume) take(p, logs.find((l) => path.basename(l.file).includes(p.resume)));
-  const rest = procs.filter((p) => !out.has(p.pid)).toSorted((a, b) => b.started - a.started), alone = new Set(rest.filter((p) => !rest.some((x) => x !== p && x.cwd === p.cwd)));
-  for (const p of rest) if (!alone.has(p)) take(p, logs.find((l) => owner.get(l.file) === p.pid));
+  const rest = procs.filter((p) => !out.has(p.pid)).toSorted((a, b) => b.started - a.started), alone = new Set(rest.filter((p) => !procs.some((x) => x !== p && x.cwd === p.cwd)));
+  for (const p of rest) if (!alone.has(p)) take(p, logs.filter((l) => owner.get(l.file) === p.pid).sort((a, b) => b.t - a.t)[0]);
   // The newest window chooses first. Its log starts just after it. One window alone can also have a newer log, from /new.
-  // A log that nobody wrote to since the window opened belongs to a window that is closed now.
-  for (const p of rest) {
-    if (out.has(p.pid)) continue;
-    const here = logs.filter((l) => (l.cwd === p.cwd || l.cwd === p.dir) && (owner.get(l.file) ?? p.pid) === p.pid), after = here.filter((l) => l.t >= p.started - 1000).sort((a, b) => a.t - b.t);
-    take(p, (alone.has(p) ? after.at(-1) : after[0]) ?? here.filter((l) => l.changed >= p.started).sort((a, b) => b.changed - a.changed)[0]);
+  const mine = (p, l) => l.cwd === p.cwd || l.cwd === p.dir, here = (p) => logs.filter((l) => mine(p, l) && (owner.get(l.file) ?? p.pid) === p.pid);
+  for (const p of rest) if (!out.has(p.pid)) take(p, here(p).filter((l) => l.t >= p.started - 1000).sort((a, b) => a.t - b.t).at(alone.has(p) ? -1 : 0));
+  // What is left started before its window, as after "codex resume". A log that nobody wrote to since the window opened belongs to a window that is closed now.
+  // If two windows can have the same log, TokTok shows it in none of them, until one of them has its own.
+  const open = rest.filter((p) => !out.has(p.pid));
+  for (const p of open) {
+    const l = here(p).filter((x) => x.changed >= p.started).sort((a, b) => b.changed - a.changed)[0];
+    if (l && (owner.get(l.file) === p.pid || !open.some((x) => x !== p && mine(x, l) && x.started <= l.changed))) take(p, l);
   }
   return out;
 }

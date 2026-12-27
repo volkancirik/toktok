@@ -35,6 +35,14 @@ test('Codex with a shared service: a window never gets the log of another window
   const next = log('/work/f', T + 9 * MIN); assert.deepEqual(now([w(1, 0), w(2, 4000)], one, two, next), { 1: one.file, 2: two.file }, '/new in one of them: nothing changes while both logs are open'); assert.deepEqual(now([w(1, 0), w(2, 4000)], two, next), { 1: next.file, 2: two.file }, 'then the old log closes');
   assert.deepEqual(now([w(1, 0)], two), {}, 'window 2 closed, and its log is still open'); assert.equal(owner.has(one.file), true); now([], next); assert.deepEqual([...owner.keys()], [next.file], 'no old names stay');
 });
+test('Codex with a shared service: TokTok sees both windows for the first time while one has no message yet', () => {
+  const setup = (cwd) => { const owner = new Map(); return [(pid, at, more) => ({ pid, cwd, started: T + at, ...more }), (procs, ...logs) => Object.fromEntries(sharedLogs(procs, logs.map((l) => l.file), owner))]; };
+  let [w, now] = setup('/work/g'), all = [w(1, 0), w(2, 20 * MIN)]; const a1 = log('/work/g', T + 2000, { changed: T + 30 * MIN }), a2 = log('/work/g', T + 31 * MIN); assert.deepEqual(now(all, a1), { 1: a1.file }); assert.deepEqual(now(all, a1, a2), { 1: a1.file, 2: a2.file });
+  [w, now] = setup('/work/h'); const b0 = log('/work/h', T - 90 * MIN, { changed: T + MIN }), b2 = log('/work/h', T + 5 * MIN); all = [w(1, 0, { resume: b0.id }), w(2, 4 * MIN)]; now(all, b0, b2); const b1 = log('/work/h', T + 10 * MIN);
+  assert.deepEqual(now(all, b0, b2, b1), { 1: b0.file, 2: b2.file }, '/new in a window that you opened by its name'); assert.deepEqual(now(all, b2, b1), { 1: b1.file, 2: b2.file });
+  [w, now] = setup('/work/i'); const c1 = log('/work/i', T + 2000), c2 = log('/work/i', T + 10 * MIN); now([w(1, 0)], c1); now([w(1, 0)], c1, c2); assert.deepEqual(now([w(1, 0), w(2, 20 * MIN)], c1, c2), { 1: c2.file }, 'the newest log of the window, not its first one');
+  [w, now] = setup('/work/j'); const d1 = log('/work/j', T - MIN, { changed: T + 30 * MIN }), d2 = log('/work/j', T + 31 * MIN); all = [w(1, 0), w(2, 20 * MIN)]; assert.deepEqual(now(all, d1), {}, 'both could have it, so nobody gets it'); assert.deepEqual(now(all, d1, d2), { 1: d1.file, 2: d2.file });
+});
 test('only the service of Codex counts, not the one of an editor', () => {
   assert.deepEqual(['/x/bin/codex app-server --listen unix:// --analytics-default-enabled --managed-daemon', '/x/bin/codex app-server --analytics-default-enabled', '/x/bin/codex app-server daemon pid-update-loop', 'codex resume'].map(isService), [true, false, false, false]);
 });

@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { change, changes, readDiff } from '../src/changes.js';
+import { change, changes, git, readDiff } from '../src/changes.js';
 
 const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')));
 function repo() {
@@ -50,7 +50,7 @@ test('it starts no program of the repository, writes nothing, and does not follo
 test('a clone that leaves the old files at the server: TokTok loads nothing', async () => {
   const { dir, g, put, save } = repo(); put('a', '1\n'); save('one'); put('a', '2\n'); save('two'); g('config', 'uploadpack.allowFilter', 'true'); const part = mkdtempSync(path.join(os.tmpdir(), 'toktok-part-'));
   execFileSync('git', ['clone', '-q', '--filter=blob:none', `file://${dir}`, part], { env: clean, stdio: 'ignore' }); const p = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=user@example.com', ...a], { cwd: part, env: clean, encoding: 'utf8' }).trim(), missing = () => p('rev-list', '--objects', '--all', '--missing=print').split('\n').filter((l) => l[0] === '?').length;
-  p('checkout', '-q', '-b', 'work'); p('update-ref', 'refs/remotes/origin/main', 'HEAD~1'); p('update-ref', 'refs/heads/main', 'HEAD~1'); const n = missing(); assert.ok(n > 0); assert.deepEqual(short(await changes(part)), [['a', 'changed', undefined, undefined]]); await assert.rejects(change(part, 'a'), { code: 'far' }); assert.equal(missing(), n);
+  p('checkout', '-q', '-b', 'work'); p('update-ref', 'refs/remotes/origin/main', 'HEAD~1'); p('update-ref', 'refs/heads/main', 'HEAD~1'); const n = missing(); assert.ok(n > 0); assert.deepEqual(short(await changes(part)), [['a', 'changed', undefined, undefined]]); await assert.rejects(change(part, 'a'), { code: 'far' }); assert.equal(missing(), n); await assert.rejects(git(part, ['cat-file', '-p', 'HEAD~1:a'], [0], { more: { GIT_NO_LAZY_FETCH: '0' } }), { code: 'far' }, 'an old git does not load it too'); assert.equal(missing(), n);
 });
 test('odd states: a conflict, a file that git must forget, a name like an option, a folder that is gone', async () => {
   const { dir, g, put, save } = repo(); put('a', '1\n'); put('b', '1\n'); save('one'); g('checkout', '-q', '-b', 'work'); put('a', '2\n'); save('two'); g('checkout', '-q', 'main'); put('a', '3\n'); save('three'); assert.throws(() => g('merge', 'work')); g('rm', '-q', '--cached', 'b'); put('-', 'x\n');

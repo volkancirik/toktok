@@ -80,7 +80,7 @@ export class Collector extends EventEmitter {
     const ttys = [...byTty].filter(([, r]) => this.#shown(this.procs.get(r.pid)?.cwd)).map(([tty]) => tty);
     const lists = await Promise.all(this.terminals.map((t) => t.list(ttys).then((l) => { this.errors[t.name] = null; return l.map((s) => ({ ...s, terminal: t })); }, (e) => { this.errors[t.name] = e.message; return null; })));
     this.errors.none = this.terminals.length ? null : 'TokTok needs iTerm2 or tmux, and it found neither.';
-    if (lists.every((l) => l === null)) return this.publish();
+    if ((this.blind = lists.every((l) => l === null))) return this.publish();
     const alive = new Set();
     for (const tab of lists.flat().filter(Boolean)) {
       const p = byTty.get(tab.tty), more = p && this.procs.get(p.pid);
@@ -224,7 +224,7 @@ export class Collector extends EventEmitter {
     const shown = rank([...this.agents.values()], cfg);
     const agents = shown.map((a) => ({ ...this.#view(a, now), snoozed: isSnoozed(a, this.state.snoozed[this.#name(a)], cfg, now) }));
     const copies = Object.entries(this.copies.all).map(([dir, { from, branch, kind, task, title, at }]) => ({ path: dir, from, branch, kind, label: KINDS[kind]?.label ?? kind, logo: KINDS[kind]?.logo ?? null, task, title, at })).filter((c) => this.#shown(this.copies.work(c.path)));
-    this.snapshot = { agents, copies, limits: this.#bars(), errors: Object.entries(this.errors).filter(([, v]) => v).map(([, v]) => v) };
+    this.snapshot = { agents, blind: this.blind, copies, limits: this.#bars(), errors: Object.entries(this.errors).filter(([, v]) => v).map(([, v]) => v) };
     const stamp = JSON.stringify(this.snapshot, (k, v) => (k === 'why' ? undefined : v)) + agents.map((a) => a.why).join();
     if (stamp !== this.stamp) { this.stamp = stamp; this.emit('change', this.snapshot); }
     return this.snapshot;
@@ -341,7 +341,7 @@ export class Collector extends EventEmitter {
   // Each picture belongs to one message: the first one after it with the same words. TokTok notes the time of that message.
   #photos(a, steps) {
     const all = [a.id, a.key].flatMap((n) => this.state.photos?.[n] ?? []); if (!all.length) return;
-    const said = steps.filter((s) => s.kind === 'user'), used = new Set(said.map((s) => s.picFile)), flat = said.length > 1 && new Set(said.map((s) => s.t)).size === 1; // some logs have no time for each message
+    const said = steps.filter((s) => s.kind === 'user'), used = new Set(said.map((s) => s.picFile)), flat = a.kind === 'cursor' || (said.length > 1 && new Set(said.map((s) => s.t)).size === 1); // some logs have no time for each message
     for (const s of said) if (s.picFile === undefined) {
       const words = (x) => tight(s.text.replaceAll(x.file, '').replace(ATTACHED, '')), same = (x) => { const w = words(x), t = tight(x.text); return w === t || (w.length > 1000 && t.startsWith(w.replace(/…$/, ''))); };
       const p = all.find((x) => !used.has(x.file) && (x.at && !flat ? x.at === s.t : s.t >= x.t - 1000) && same(x)); s.picFile = p?.file ?? null;
