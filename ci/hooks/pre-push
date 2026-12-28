@@ -1,6 +1,6 @@
 #!/bin/sh
 # Before each push: the branch name, and the authors, messages and new lines of each commit that GitHub does not have yet.
-# It does not run the tests, so it stays fast. Run them first: see "Check before you push" in CONTRIBUTING.md.
+# It does not run the tests, so it stays fast. Run the checks first: see "Change the code" in CONTRIBUTING.md.
 set -e
 node ci/private.js --push
 if [ -x node_modules/.bin/oxlint ]; then node_modules/.bin/oxlint --quiet; fi

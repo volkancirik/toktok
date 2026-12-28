@@ -49,7 +49,8 @@ const KEYS = [
 export function ownWords(file = process.env.TOKTOK_PRIVATE_WORDS || path.join(os.homedir(), '.config', 'toktok', 'private-words')) {
   if (!existsSync(file)) return null;
   const lines = readFileSync(file, 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
-  return { words: lines.filter((l) => !l.startsWith('!')).map((l) => new RegExp(l, 'gi')), allow: lines.filter((l) => l.startsWith('!')).map((l) => new RegExp(l.slice(1), 'gi')) };
+  const re = (l) => { try { return new RegExp(l.replace(/^!/, ''), 'gi'); } catch (e) { throw new Error(`${file}: "${l}" is not a regex. ${e.message}`); } };
+  return { words: lines.filter((l) => !l.startsWith('!')).map(re), allow: lines.filter((l) => l.startsWith('!')).map(re) };
 }
 
 const allowed = (r, file, line, match, secret) => r.allow.some((a) => a.paths.some((p) => p.test(file)) || a.regexes.some((x) => x.test(a.target === 'line' ? line : a.target === 'match' ? match : secret)));
@@ -101,10 +102,10 @@ function commits(revs) {
   for (const sha of git('rev-list', ...revs).split('\n').filter(Boolean)) {
     const [people, parents, text] = git('show', '-s', '--format=%an <%ae>, %cn <%ce>%x00%P%x00%B', sha).split('\0'), id = sha.slice(0, 7);
     parts.push({ where: `commit ${id}, its author`, text: people }, { where: `commit ${id}, its message`, text, style: true });
-    // A merge brings the work of other commits, and those commits have their own check.
-    if (parents.trim().includes(' ')) continue;
-    parts.push(...added(git('show', '--format=', '-U0', '--no-color', '--no-ext-diff', '--no-renames', sha)));
-    names.push(...list(git('show', '--format=', '--name-only', '--diff-filter=AC', '-z', '--no-renames', sha)));
+    // A merge brings the work of other commits, which have their own check. Only the text that solves a conflict is new.
+    const merge = parents.trim().includes(' ');
+    parts.push(...added(git('show', '--format=', '-U0', '--no-color', '--no-ext-diff', '--no-renames', ...(merge ? ['--remerge-diff'] : []), sha)));
+    if (!merge) names.push(...list(git('show', '--format=', '--name-only', '--diff-filter=AC', '-z', '--no-renames', sha)));
   }
   return { parts, names };
 }

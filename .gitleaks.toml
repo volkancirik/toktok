@@ -18,7 +18,7 @@ description = "An email address."
 regex = '''[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}'''
 [[rules.allowlists]]
 regexTarget = "match"
-regexes = ['''@(?:users\.)?noreply\.github\.com$''', '''@(?:[A-Za-z0-9-]+\.)*example(?:\.com|\.org)?$''', '''^noreply@anthropic\.com$''']
+regexes = ['''@(?:users\.)?noreply\.github\.com$''', '''@(?:[A-Za-z0-9-]+\.)*example(?:\.com|\.org)?$''', '''^noreply@anthropic\.com$''', '''^(?:noreply|support)@github\.com$''']
 
 [[rules]]
 id = "tailscale-name"
