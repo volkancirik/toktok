@@ -49,6 +49,7 @@ button { cursor: pointer; }
 
 .scene.roll { overflow-y: auto; scrollbar-width: none; overscroll-behavior: contain; }
 .scene.cut::after { content: "Scroll to read all of it"; position: sticky; bottom: 0; display: block; margin-top: -44px; padding: 20px 0 4px; font-size: 13px; font-weight: 700; color: var(--fg); background: linear-gradient(transparent, var(--bg) 55%); pointer-events: none; }
+.ask.cut::after { content: "Scroll for more choices"; position: sticky; bottom: 0; display: block; margin-top: -40px; padding: 18px 0 2px; font-size: 13px; font-weight: 700; color: var(--fg); background: linear-gradient(transparent, var(--bg) 55%); pointer-events: none; }
 .scene.mid { display: flex; align-items: center; } .scene.mid > div { width: 100%; }
 
 /* clip parts */
@@ -221,6 +222,10 @@ a.item { color: inherit; text-decoration: none; } .item > svg { flex: none; }
   .big { font-size: 24px; } .big.m { font-size: 20px; line-height: 25px; } .big.s { font-size: 17px; }
   .cap { padding-top: 6px; font-size: 13px; line-height: 17px; } .cap h3 { font-size: 14px; margin: 0; } .cap p, .cap .fact { display: none; }
   .ask { padding-top: 6px; } .ask h4 { margin-bottom: 6px; -webkit-line-clamp: 2; } .opt { padding: 7px 12px; }
+  /* While a card asks you, the command or the question is at the left, with all the height, and the choices are at the right. So all of the command shows before you approve it. */
+  .col:has(> .ask:not([hidden])) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; column-gap: 16px; }
+  .col:has(> .ask:not([hidden])) > .scene { grid-area: 1 / 1; } .col:has(> .ask:not([hidden])) > .cap { grid-area: 2 / 1; }
+  .col:has(> .ask:not([hidden])) > .ask { grid-area: 1 / 2 / 3 / 3; padding-top: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
   /* iOS tells the page nothing about the keyboard of a turned phone, and the keyboard covers the lower half. So the text box is at the top, and while you type, the newest lines are just below it. */
   .term .tbar { order: -1; padding: 0 0 6px; } .term.typing pre { flex: none; height: 20vh; }
 }

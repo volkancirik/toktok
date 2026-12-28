@@ -39,6 +39,18 @@ final class PhoneTests: XCTestCase {
   var keyboard: XCUIElement { safari.keyboards.firstMatch }
   var screen: CGRect { safari.windows.firstMatch.frame }
 
+  // The simulator can turn late, or lose the first request. So the test asks again, and waits until the window has turned.
+  func turn(_ to: UIDeviceOrientation) {
+    let wide = to.isLandscape, end = Date().addingTimeInterval(10)
+    XCUIDevice.shared.orientation = to
+    var again = Date().addingTimeInterval(5)
+    while Date() < end && (screen.width > screen.height) != wide {
+      if Date() > again { XCUIDevice.shared.orientation = wide ? .portrait : .landscapeLeft; RunLoop.current.run(until: Date().addingTimeInterval(0.5)); XCUIDevice.shared.orientation = to; again = .distantFuture }
+      RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+    }
+    RunLoop.current.run(until: Date().addingTimeInterval(1))
+  }
+
   // The words that you type must stay in view above the keyboard.
   func aboveKeyboard(_ box: XCUIElement, _ what: String) {
     XCTAssert(keyboard.waitForExistence(timeout: 5), "\(what): no keyboard")
@@ -82,8 +94,7 @@ final class PhoneTests: XCTestCase {
     XCTAssertEqual(box.value as? String, "ls -la", "the text box does not take the words")
     shot("5-terminal-typing")
 
-    XCUIDevice.shared.orientation = .landscapeLeft
-    RunLoop.current.run(until: Date().addingTimeInterval(2))
+    turn(.landscapeLeft)
     shot("6-terminal-turned")
     print("TOKTOK frames: window \(screen) web \(web.frame) box \(box.frame) back \(back.frame) keyboard \(keyboard.frame)")
     XCTAssertGreaterThan(screen.width, screen.height, "the phone did not turn")
@@ -97,6 +108,12 @@ final class PhoneTests: XCTestCase {
     back.tap()
     let share = shown(web.buttons.matching(label("Share")), "the feed in the turned phone")
     XCTAssertGreaterThan(share.frame.maxX, screen.width * 0.85, "the turned feed is a small drawn phone, not the whole screen")
+    // A command must show in full before you approve it. The bars of Safari leave a low page, so the choices go to the right of the command.
+    let yes = shown(web.buttons.matching(label("Yes")), "the choices of the approval in the turned phone")
+    XCTAssertGreaterThan(yes.frame.minX, screen.width * 0.4, "the choices are under the command in the turned phone, so the command has almost no room")
+    let command = web.staticTexts.matching(label("rm -r src/old-prices")).firstMatch
+    print("TOKTOK command: exists \(command.exists) frame \(command.frame) yes \(yes.frame)")
+    if command.exists { XCTAssertLessThanOrEqual(command.frame.maxX, yes.frame.minX + 1, "the command is not at the left of the choices") }
     shot("7-feed-turned")
   }
 }

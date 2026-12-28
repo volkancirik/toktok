@@ -115,6 +115,14 @@ async function byTouch(name, url) {
   const inView = (css) => `[...document.querySelectorAll('${css}')].find((e) => { const r = e.getBoundingClientRect(); return r.width && r.top >= 0 && r.bottom <= innerHeight; })`, type = (text) => send('Input.insertText', { text }, p.session);
   await p.see('a card with choices', "document.querySelector('.card .opt')");
   await p.tap('Inbox', button('Inbox', nav)); await p.tap('the weather card', button('weather-app', page)); await wait(400);
+  // The page of Safari in a turned phone: its bars take about 110 of the 390 points.
+  const turned = { width: 844, height: 280, deviceScaleFactor: 1, mobile: true, screenOrientation: { type: 'landscapePrimary', angle: 90 } }, upright = { ...SIZES.phone, deviceScaleFactor: 1, screenOrientation: { type: 'portraitPrimary', angle: 0 } };
+  const choices = (key) => `(() => { const c = document.querySelector('.card[data-key="${key}"]'), a = c.querySelector('.ask'), b = a.getBoundingClientRect(), s = c.querySelector('.scene').getBoundingClientRect(), all = [...a.querySelectorAll('.opt')].map((o) => o.getBoundingClientRect()); return all.length > 0 && all.every((r) => r.left >= s.right) && (a.classList.contains('cut') || all.every((r) => r.top >= b.top - 1 && r.bottom <= b.bottom + 1)); })()`;
+  const last = "(() => { const a = document.querySelector('.card[data-key=\"demo-2\"] .ask'), r = [...a.querySelectorAll('.opt')].at(-1).getBoundingClientRect(), b = a.getBoundingClientRect(); return r.top >= b.top - 1 && r.bottom <= b.bottom + 1 && !a.classList.contains('cut'); })()";
+  await send('Emulation.setDeviceMetricsOverride', turned, p.session);
+  await p.see('in the turned phone, the choices are at the right of the question, and a sign tells when more are below', `${choices('demo-2')} && document.querySelector('.card[data-key="demo-2"] .ask.cut')`); await p.picture('question-turned');
+  await p.js("document.querySelector('.card[data-key=\"demo-2\"] .ask').scrollTop = 1e6; 1"); await p.see('a scroll shows the last choice, and the sign goes away', last);
+  await send('Emulation.setDeviceMetricsOverride', upright, p.session); await wait(400);
   await p.tap('Type something else', button('Type something else')); await p.see('a text box for your own answer, with the keyboard', `document.activeElement === ${sheet}.querySelector('textarea')`);
   await type('Dots for each hour'); await p.picture('own-answer'); await p.press('Enter');
   await p.see('the answer went out', `${sheet}.hidden && ![...document.querySelectorAll('.card .opt')].some((b) => b.textContent.includes('Type something else'))`);
@@ -125,15 +133,15 @@ async function byTouch(name, url) {
   await p.tap('the text box of the terminal', box); await p.see('the text box has the keyboard', `document.activeElement === ${box}`);
   await type('ls -la'); await p.see('the words in the text box', `${box}.value === 'ls -la'`); await p.picture('terminal');
   const font = "parseFloat(document.querySelector('#term pre').style.fontSize)", small = await p.js(font);
-  await send('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 1, mobile: true, screenOrientation: { type: 'landscapePrimary', angle: 90 } }, p.session);
+  await send('Emulation.setDeviceMetricsOverride', turned, p.session);
   await p.see('the turned terminal fills the turned screen', fills); await p.see('bigger text in the turned terminal', `${font} > ${small}`);
   await p.see('the words stay, in a wide text box', `${box}.value === 'ls -la' && ${box}.offsetWidth > innerWidth * .7`); await p.picture('terminal-turned');
   await p.tap('Turn back', button('Turn back', term));
   // A command must show in full before you approve it, also in the low screen of a turned phone.
   await p.js("document.querySelector('.card[data-key=\"demo-1\"]').scrollIntoView(); 1"); await wait(700);
-  await p.see('the whole command of an approval in the turned phone', "(() => { const c = document.querySelector('.card[data-key=\"demo-1\"] .cmd'), r = c?.getBoundingClientRect(), q = c?.closest('.scene').getBoundingClientRect(); return r && r.height > 10 && r.top >= q.top - 1 && r.bottom <= q.bottom + 1 && c.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })()"); await p.picture('approval-turned');
+  await p.see('the whole command of an approval in the turned phone', "(() => { const c = document.querySelector('.card[data-key=\"demo-1\"] .cmd'), r = c?.getBoundingClientRect(), q = c?.closest('.scene').getBoundingClientRect(); return r && r.height > 10 && r.top >= q.top - 1 && r.bottom <= q.bottom + 1 && c.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })()"); await p.see('the choices of the approval are at the right of its command', choices('demo-1')); await p.picture('approval-turned');
   await p.see('the turned feed fills the screen', "(() => { const r = document.getElementById('phone').getBoundingClientRect(); return document.getElementById('term').hidden && Math.round(r.width) === innerWidth && Math.round(r.height) === innerHeight; })()"); await p.picture('feed-turned');
-  await send('Emulation.setDeviceMetricsOverride', { ...SIZES.phone, deviceScaleFactor: 1, screenOrientation: { type: 'portraitPrimary', angle: 0 } }, p.session);
+  await send('Emulation.setDeviceMetricsOverride', upright, p.session);
   await p.end();
 }
 // The parts around the feed: old chats, the files of an agent, a drawing on a picture, and tasks for the agent.

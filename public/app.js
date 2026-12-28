@@ -79,7 +79,7 @@ function plan() {
 let settling = 0;
 function render() {
   const list = plan(), h = feed.clientHeight, before = feed.scrollTop, oldIndex = [...feed.children].findIndex((c) => c.dataset.key === currentKey());
-  for (const [k, c] of cards) if (!list.includes(k)) { c.stop(); c.root.remove(); cards.delete(k); }
+  for (const [k, c] of cards) if (!list.includes(k)) { c.stop(); c.room?.disconnect(); c.root.remove(); cards.delete(k); }
   list.forEach((k, i) => {
     let c = cards.get(k);
     if (!c) { c = isEnd(k) ? endCard(k) : new Card(k); cards.set(k, c); }
@@ -129,7 +129,7 @@ function jump(key) {
 }
 
 // Starts the feed from the top. It drops the old cards first, because the browser scrolls to keep an old card in view.
-function restart() { for (const c of cards.values()) c.stop(); cards.clear(); feed.replaceChildren(); S.trail = []; S.at = 0; S.visited.clear(); feed.scrollTop = 0; render(); }
+function restart() { for (const c of cards.values()) { c.stop(); c.room?.disconnect(); } cards.clear(); feed.replaceChildren(); S.trail = []; S.at = 0; S.visited.clear(); feed.scrollTop = 0; render(); }
 
 function setTab(t) { S.tab = t; for (const b of document.querySelectorAll('.tabs [data-tab]')) b.classList.toggle('on', b.dataset.tab === t); restart(); }
 
@@ -167,12 +167,14 @@ class Card {
     const b = (slot, ico, size) => el('button', { onclick: (e) => { e.stopPropagation(); act(slot, this.a, this); } }, icon(ico, size), el('u'));
     this.root = el('section.card', { onclick: (e) => this.tap(e) },
       this.shot = el('div.shot'),
-      el('div.col', {}, this.scene = el('div.scene'), this.ask = el('div.ask', { hidden: true, onclick: (e) => e.stopPropagation() }),
+      el('div.col', {}, this.scene = el('div.scene'), this.ask = el('div.ask', { hidden: true, onclick: (e) => e.stopPropagation(), onscroll: () => this.askMore() }),
         this.cap = el('div.cap', {}, this.full = el('button.full', { onclick: (e) => { e.stopPropagation(); openTerm(this.a); } }, icon('wide', 13), 'Full terminal'), this.diff = el('button.full', { hidden: true, onclick: (e) => { e.stopPropagation(); openChanges(this.a); } }, icon('diff', 13), 'Changes'), this.peers = el('button.full', { hidden: true, onclick: (e) => { e.stopPropagation(); openCompare(this.a.copy.task, hostOf(this.a)); } }, 'Compare'), this.halt = el('button.full', { hidden: true, onclick: (e) => { e.stopPropagation(); this.stopWork(); } }, 'Stop'), this.why = el('div.why'), this.name = el('h3'), this.text = el('p'), this.fact = el('p.fact'), this.git = el('button.git', { hidden: true, onclick: (e) => { e.stopPropagation(); this.a.pull ? openPull(this.a) : openChanges(this.a); } }), this.snd = el('p.snd'))),
       this.pauseMark = icon('play', 68),
       el('div.rail', {}, this.face = el('button.face', { onclick: (e) => { e.stopPropagation(); act('picture', this.a, this); } }), this.heart = b('heart', 'heart', 34), this.comment = b('comment', 'chat', 34), this.save = b('save', 'save', 31), this.share = b('share', 'share', 33), this.disc = el('div.disc')),
       this.scrub = el('div.scrub'), this.tip = el('div.scrubtip', { hidden: true }));
     this.pauseMark.classList.add('pausemark'); this.root.dataset.key = key;
+    // The card measures its command and its choices again when their room changes: when it comes on the page, and when you turn the phone.
+    this.room = new ResizeObserver(() => { this.whole?.(); this.askMore(); }); this.room.observe(this.scene); this.room.observe(this.ask);
     this.#scrubbing();
   }
 
@@ -235,7 +237,10 @@ class Card {
       this.ask.replaceChildren(...[el('h4', {}, !until ? 'The limit is reached' : over ? 'The limit is over' : `The limit ends ${dayTime(until)}, in ${wait(until)}`), note && el('p.dim', {}, `TokTok did not continue: ${note}`),
         own ? el('p.dim', {}, `${a.label} waits for it, and then continues by itself.`) : !until ? el('p.dim', {}, 'The agent does not say until when. "See all limits" can ask it.') : over ? opt('Continue now', '1', false, '', () => api('later', { key: a.key, now: true })) : planned ? opt('Continues by itself then', '✓', false, 'Tap to cancel', later(false)) : opt('Continue by itself then', '1', false, 'TokTok sends a message to the agent', later(true)), all].filter(Boolean));
     } else this.ask.replaceChildren(el('button.opt', { onclick: () => openChat(this.a) }, el('span', {}, 'Write a reply')));
+    this.askMore();
   }
+  // In a turned phone the choices can need more room than there is. Then a sign says so, because a choice must not hide.
+  askMore() { const s = this.ask; s.classList.toggle('cut', !s.hidden && s.scrollHeight - s.scrollTop - s.clientHeight > 6); }
 
   // The progress bar is the session: one bar for each step, a taller bar for more lines. A line in the color of the agent: the wait.
   #bars() {
@@ -279,7 +284,9 @@ class Card {
     // Before a yes, nothing may be cut without a sign.
     const more = () => { const s = this.scene; s.classList.toggle('cut', Boolean(out.whole) && s.scrollHeight - s.scrollTop - s.clientHeight > 6); };
     this.scene.onscroll = out.whole ? more : null; this.scene.classList.remove('cut');
-    if (out.whole) { if (this.scene.scrollHeight > this.scene.clientHeight + 6) { this.scene.classList.add('roll'); this.scene.classList.remove('fade', 'mid'); this.scene.scrollTop = 0; } more(); }
+    // A turn of the phone changes the room, so the card measures again then.
+    this.whole = out.whole ? () => { const s = this.scene; if (s.scrollHeight > s.clientHeight + 6) { if (!s.classList.contains('roll')) s.scrollTop = 0; s.classList.add('roll'); s.classList.remove('fade', 'mid'); } more(); } : null;
+    this.whole?.();
   }
 
   play() {
