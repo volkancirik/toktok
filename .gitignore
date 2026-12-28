@@ -1,6 +1,8 @@
 node_modules
 .demo
 .DS_Store
+# Your own files next to the code, such as a zip of the brand
+temp/
 
 # The iPhone app: what Xcode makes on one computer
 xcuserdata/
