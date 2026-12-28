@@ -9,7 +9,7 @@
 You run many coding agents at the same time. One waits for your approval. One failed. One is done. TokTok shows you which one, and you answer with one tap. Your answer goes into the real terminal.
 
 - Works with Claude Code, Codex, Cursor CLI, OpenCode, Antigravity CLI and Grok Build.
-- Works on your computer and on your phone.
+- Works on your computer and on your phone, and shows the agents of your other computers too.
 - Free, with no account. Your data stays on your computer.
 
 ## Start
@@ -78,10 +78,20 @@ Each card is one agent. Scroll to see the next agent.
 | Send a message | Tap the comment button |
 | Give one task to more than one agent | Tap **+**, then **More than one agent**. Later, tap **Compare** |
 | See all changed files | Tap **Changes** on the card. Tap a line to write about it |
+| Get the changes explained, or a pull request | Tap **Changes**, then **Explain them to me** or **Open a pull request** |
+| Read the files of the project | Tap **Share**, then **Files** |
+| Take the files back to an earlier state | Tap **Share**, then **Go back** |
+| Open the app that the agent runs | Tap **Share**, then **Running app** |
+| Search in old chats | Tap the search sign, then **Search in old chats** |
+| Plan a message or a new agent | In Chat, tap **Send later**. Under **+**, tap **Start later** |
+| Start from a GitHub issue | Tap **+**, then **From a GitHub issue** |
+| See the agents of your other computers | Run `toktok computer` on the other one. [More](docs/guide.md#several-computers) |
+| See the tokens and the price | Settings, then **Limits** |
 | See the pull request and its checks | Turn it on in Settings, then tap the branch on the card |
 | See your limits | Settings, then **Limits** |
 | Go on after a limit | Tap **Continue by itself then** on the card |
-| Send a picture | Tap the comment button, then **+** |
+| Send a picture or a file | Tap the comment button, then **+**. Tap the pencil to draw on a picture |
+| Hear an answer | In Chat, tap the speaker next to the answer |
 | Send a saved reply | Tap the comment button, then the reply. You can change them |
 | Use a command or a skill, such as `/usage` | Tap the comment button, then `/`. The answer shows in the chat |
 | Stop an agent | Tap **Stop** two times |
@@ -101,6 +111,7 @@ When no agent needs you, the feed ends and says "You are all caught up".
 | `toktok phone` | Connects your phone |
 | `toktok phone --notify` | Also sends a message to your phone when an agent needs you |
 | `toktok phone off` | Closes phone access |
+| `toktok computer` | Opens this computer for your other computer, and shows a link. [Then that one shows the agents of this one](docs/guide.md#several-computers) |
 | `toktok status` | Tells you if TokTok runs, and which phones have access |
 | `toktok stop` | Stops TokTok |
 | `toktok --demo` | Shows made-up agents |
@@ -112,10 +123,10 @@ To update TokTok, run the install command again, then `toktok`.
 
 TokTok can type into your terminals. For this reason, it has strict rules:
 
-- Only your computer can open it, until you connect a phone.
-- Each phone has its own key. You can remove a phone at any time.
+- Only your computer can open it, until you connect a phone or another computer.
+- Each phone and each computer has its own key. You can remove it at any time.
 - It reads the screen of the agent again before it types. If the menu changed, it types nothing.
-- It sends nothing to the internet, and it has no AI of its own. There are two exceptions, and both are off until you turn them on: notifications on your phone, which are encrypted, and questions to GitHub about your pull requests.
+- It sends nothing to the internet, and it has no AI of its own. There are two exceptions, and both are off until you turn them on: notifications on your phone, which are encrypted, and questions to GitHub about your pull requests and issues.
 - It does not change the settings of your agents.
 
 Read [all safety rules](docs/guide.md#safety). To report a safety problem, see [SECURITY.md](SECURITY.md).

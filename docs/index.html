@@ -37,15 +37,16 @@
   section { padding-top: 84px; }
   .row { display: grid; gap: 34px; margin-top: 30px; }
   .hero > *, .row > * { min-width: 0; }
-  .three { grid-template-columns: repeat(3, 1fr); } .two { grid-template-columns: 1fr 1fr; gap: 56px; align-items: start; }
-  .row p, .two p, .two li { color: var(--soft); }
+  .three { grid-template-columns: repeat(3, 1fr); }
+  .row p { color: var(--soft); }
   ol.row { list-style: none; padding: 0; counter-reset: n; } ol.row li { counter-increment: n; border-top: 2px solid var(--ink); padding-top: 14px; } ol.row h3::before { content: counter(n) ". "; }
   code.w { font: 600 .88em var(--mono); background: #dcdbd5; border-radius: 6px; padding: 2px 6px; white-space: nowrap; }
   .logos { display: flex; flex-wrap: wrap; gap: 14px 30px; margin-top: 26px; padding: 0; list-style: none; font-weight: 600; } .logos li { display: flex; align-items: center; gap: 10px; } .logos img { width: 28px; height: 28px; }
   .note { border-left: 4px solid var(--need); padding-left: 16px; margin-top: 30px; max-width: 46em; color: var(--soft); } .note b { color: var(--ink); }
-  .two ul { padding-left: 20px; } .two li { margin-bottom: 8px; }
+  .shots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 26px; margin: 30px 0 44px; } .shots img { display: block; width: 100%; height: auto; } .shots figcaption { color: var(--soft); font-size: 16px; line-height: 23px; padding: 10px 8px 0; }
+  .can h3 { border-top: 2px solid var(--ink); padding-top: 14px; margin-bottom: 12px; } .can ul, .safe { padding-left: 20px; } .can li, .safe li { color: var(--soft); margin-bottom: 8px; } .safe { max-width: 46em; }
   footer { margin-top: 96px; border-top: 1px solid var(--line); padding: 26px 0 60px; color: var(--soft); font-size: 15px; line-height: 23px; } footer p { max-width: 60em; }
-  @media (max-width: 860px) { .hero, .three, .two { grid-template-columns: 1fr; } .hero { padding-top: 12px; align-items: start; } .two { gap: 34px; } section { padding-top: 64px; } .cmd { font-size: 14px; } }
+  @media (max-width: 860px) { .hero, .three { grid-template-columns: 1fr; } .shots { grid-template-columns: 1fr 1fr; gap: 24px 14px; } .hero { padding-top: 12px; align-items: start; } section { padding-top: 64px; } .cmd { font-size: 14px; } }
   @media (max-width: 640px) { .film video { aspect-ratio: 3 / 4; } .cmd code { white-space: normal; overflow-wrap: anywhere; } .cmd button { min-width: 76px; padding: 0 12px; } code.w { white-space: normal; } }
 </style>
 </head>
@@ -86,22 +87,48 @@
     <p style="margin-top:24px;color:var(--soft);max-width:46em">You start your agents as you do now. TokTok finds them in iTerm2 or in tmux.</p>
   </section>
 
-  <section class="in two" style="display:grid">
-    <div>
-      <h2>What you can do</h2>
-      <ul style="margin-top:22px">
+  <section class="in">
+    <h2>What you can do</h2>
+    <div class="shots">
+      <figure><img src="answer.webp" width="780" height="1688" alt="A card: Claude Code wants to delete a folder. It shows the three files that would go away, and three answers."><figcaption>See what a command deletes, then answer.</figcaption></figure>
+      <figure><img src="inbox.webp" width="780" height="1688" alt="The Inbox: five agents need you, two are finished, one works now. One of them runs on a Mac mini."><figcaption>All agents, on all your computers.</figcaption></figure>
+      <figure><img src="changes.webp" width="780" height="1688" alt="The changes of an agent, line by line, with the buttons Explain them to me, Open a pull request and Ask an agent to review."><figcaption>Read the changes, or let another agent review them.</figcaption></figure>
+      <figure><img src="checks.webp" width="780" height="1688" alt="A card: a check of pull request 12 failed. The first button asks the agent to repair it."><figcaption>A check failed? One tap asks for the repair.</figcaption></figure>
+    </div>
+    <div class="row three can">
+      <div><h3>Answer</h3><ul>
         <li>Answer a question or an approval with one tap.</li>
         <li>See which files an agent wants to delete, before you say yes.</li>
-        <li>Send a message to an agent.</li>
-        <li>Stop an agent that does the wrong thing.</li>
-        <li>See the real terminal, and type into it.</li>
+        <li>Send a message, a file, or a picture with your drawing on it.</li>
+        <li>Stop an agent, or use its real terminal.</li>
         <li>Get a notification when an agent needs you.</li>
-      </ul>
+      </ul></div>
+      <div><h3>Look</h3><ul>
+        <li>See the agents of all your computers in one feed.</li>
+        <li>See all changes, and tap a line to write about it.</li>
+        <li>Ask the agent to explain its changes step by step.</li>
+        <li>Read the files of the project.</li>
+        <li>Search in all old chats, and open one again.</li>
+        <li>See how much of each limit you used.</li>
+        <li>Open the running app, on your computer or on your phone.</li>
+        <li>See how many tokens each agent used, and the price.</li>
+        <li>Hear an answer aloud.</li>
+      </ul></div>
+      <div><h3>Let them work</h3><ul>
+        <li>Give one task to more than one agent, and compare the results.</li>
+        <li>Plan a message for later, for each day, or for when another agent finishes.</li>
+        <li>Go on by itself when a usage limit ends.</li>
+        <li>Start from a GitHub issue, and see the checks of each pull request.</li>
+        <li>Take the files back to an earlier state.</li>
+      </ul></div>
     </div>
+  </section>
+
+  <section class="in">
     <div>
       <h2>Your data stays with you</h2>
-      <ul style="margin-top:22px">
-        <li>TokTok runs on your computer. It sends nothing to the internet, until you turn on notifications for your phone or the checks of your pull requests.</li>
+      <ul class="safe" style="margin-top:22px">
+        <li>TokTok runs on your computer. It sends nothing to the internet, until you turn on notifications for your phone, or pull requests and issues of GitHub.</li>
         <li>You need no account.</li>
         <li>It reads the screen again before it types. If the menu changed, it types nothing.</li>
         <li>Each phone has its own key. You can remove it at any time.</li>

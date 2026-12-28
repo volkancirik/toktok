@@ -19,11 +19,14 @@ let id = 0; const open = new Map(), pages = new Map(), workers = new Map();
 ws.onmessage = ({ data }) => {
   const m = JSON.parse(data), errors = pages.get(m.sessionId);
   if (m.method === 'ServiceWorker.workerRegistrationUpdated') for (const r of m.params.registrations) workers.set(new URL(r.scopeURL).origin, r.registrationId);
-  if (m.id) { const [ok, no] = open.get(m.id); open.delete(m.id); m.error ? no(new Error(m.error.message)) : ok(m.result); }
+  if (m.id) { const [ok, no] = open.get(m.id) ?? []; if (!ok) return; open.delete(m.id); m.error ? no(new Error(m.error.message)) : ok(m.result); }
   else if (m.method === 'Runtime.exceptionThrown') errors?.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
   else if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') errors?.push(`${m.params.entry.text} ${m.params.entry.url || ''}`);
 };
-const send = (method, params = {}, sessionId) => new Promise((ok, no) => { open.set(++id, [ok, no]); ws.send(JSON.stringify({ id, method, params, sessionId })); });
+// Without an end time, a request that Chrome never answers stops the whole check.
+const send = (method, params = {}, sessionId) => new Promise((ok, no) => { const n = ++id, t = setTimeout(() => { open.delete(n); no(new Error(`Chrome does not answer: ${method}`)); }, 60000), end = (f) => (r) => { clearTimeout(t); f(r); }; open.set(n, [end(ok), end(no)]); ws.send(JSON.stringify({ id: n, method, params, sessionId })); });
+// Chrome can stop to answer when its last page closes. So one empty page stays open.
+await send('Target.createTarget', { url: 'about:blank' });
 
 const SIZES = { computer: { width: 1280, height: 900 }, phone: { width: 390, height: 844, mobile: true } };
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1', ANDROID = 'Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Mobile Safari/537.36';
@@ -31,7 +34,7 @@ async function visit(name, size, url, { allowed = null, agent = IPHONE, first = 
   const { browserContextId } = await send('Target.createBrowserContext'), { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId }), { sessionId: s } = await send('Target.attachToTarget', { targetId, flatten: true }), errors = [];
   pages.set(s, errors); for (const d of ['Runtime', 'Log', 'Page']) await send(`${d}.enable`, {}, s);
   await send('Emulation.setDeviceMetricsOverride', { deviceScaleFactor: 1, mobile: false, ...SIZES[size] }, s);
-  if (size === 'phone') await send('Emulation.setUserAgentOverride', { userAgent: agent }, s);
+  if (size === 'phone') { await send('Emulation.setUserAgentOverride', { userAgent: agent }, s); await send('Emulation.setEmulatedMedia', { features: [{ name: 'hover', value: 'none' }, { name: 'pointer', value: 'coarse' }] }, s); }
   if (first) await send('Page.addScriptToEvaluateOnNewDocument', { source: first }, s);
   if (permissions) { await send('Browser.grantPermissions', { origin: new URL(url).origin, permissions, browserContextId }); await send('ServiceWorker.enable', {}, s); }
   await send('Page.navigate', { url }, s);
@@ -56,7 +59,7 @@ async function visit(name, size, url, { allowed = null, agent = IPHONE, first = 
 const button = (text, inside = 'document') => `[...${inside}.querySelectorAll('button')].find((b) => b.textContent.includes('${text}') && b.offsetParent)`;
 const badge = "+(document.querySelector('.badge')?.textContent || 0)";
 
-const t = await demo(), web = (name) => pathToFileURL(path.resolve('docs', name)).href;
+const [t, u, v] = await Promise.all([demo(), demo(), demo()]), web = (name) => pathToFileURL(path.resolve('docs', name)).href;
 async function use(name, size, url) {
   const p = await visit(name, size, url);
   await p.see('a card with choices', "document.querySelector('.card .opt')");
@@ -79,7 +82,7 @@ async function use(name, size, url) {
   await p.press('d'); await p.tap('a changed file', "document.querySelector('.file')"); await p.see('its lines', "document.querySelector('.line')"); await p.picture('changes'); await p.tap('a review', button('Ask an agent to review')); await p.tap('another agent', "document.querySelector('.sheet .row button')"); await p.see('the text of the review', "document.querySelector('.sheet textarea').value.startsWith('Review the changes in /demo/')"); await p.press('Escape');
   await p.press('ArrowDown'); await p.see('the next card', "document.getElementById('feed').scrollTop > 200");
   // Limits: the page with the bars, a new check, and an agent that continues by itself.
-  await p.press('u'); await p.see('the bars', "document.querySelectorAll('.bar').length > 4"); await p.tap('a check', "[...document.querySelectorAll('.limits')].find((l) => l.textContent.includes('grok')).querySelector('button')"); await p.see('the new bar', "[...document.querySelectorAll('.limits')].some((l) => l.textContent.includes('grok') && l.querySelector('.bar'))"); await p.picture('limits');
+  await p.press('u'); await p.see('the bars', "document.querySelectorAll('.bar').length > 4"); await p.tap('a check', "[...document.querySelectorAll('.limits')].find((l) => l.textContent.includes('grok')).querySelector('button')"); await p.see('the new bar', "[...document.querySelectorAll('.limits')].some((l) => l.textContent.includes('grok') && l.querySelector('.bar'))"); await p.picture('limits'); await p.see('the cost of each agent', "document.querySelectorAll('.cost').length > 5 && /Together/.test(document.getElementById('page').innerText)"); await p.js("document.querySelectorAll('.cost')[2].scrollIntoView()"); await p.picture('cost');
   await p.tap('Inbox', button('Inbox', "document.getElementById('nav')")); await p.tap('the agent at its limit', button('travel-plan', "document.getElementById('page')")); await p.see('until when', "/The limit ends .+, in 2\\sh\\s1\\d\\smin/.test(document.getElementById('feed').innerText)"); if (await p.js(`!!${button('Continue by itself then')}`)) await p.tap('continue later', button('Continue by itself then')); await p.see('the plan', button('Continues by itself then')); await p.picture('limit');
   // A failed check at GitHub: the card says it, shows all checks, and a message asks the agent to repair it.
   await p.tap('Inbox', button('Inbox', "document.getElementById('nav')")); await p.tap('the agent with a failed check', button('music-player', "document.getElementById('page')")); await p.see('the failed check', "document.getElementById('feed').innerText.includes('play a full song failed')"); await p.picture('checks');
@@ -91,6 +94,37 @@ async function use(name, size, url) {
   await p.tap('a result', button('Use this one', "document.getElementById('sheet')")); await p.see('the command', "document.querySelector('.sheet .cmdline').textContent.startsWith('git merge toktok/')"); await p.picture('use'); await p.press('Escape');
   await p.press('t'); await p.see('the terminal', "!document.getElementById('term').hidden"); await p.press('Escape'); await p.see('the terminal closes', "document.getElementById('term').hidden");
   for (const page of ['Projects', 'Inbox', 'Settings']) { await p.tap(page, button(page, "document.getElementById('nav')")); await p.see(`the page ${page}`, `document.querySelector('#page h2')?.textContent.includes('${page}')`); }
+  await p.end();
+}
+// The parts around the feed: old chats, the files of an agent, a drawing on a picture, and tasks for the agent.
+async function around(name, size, url) {
+  const p = await visit(name, size, url), sheet = "document.getElementById('sheet')", page = "document.getElementById('page')", nav = "document.getElementById('nav')", to = async (what) => { await p.tap('Inbox', button('Inbox', nav)); await p.tap(what, button(what, page)); await wait(400); };
+  await p.see('a card with choices', "document.querySelector('.card .opt')"); if (size === 'phone' && !url.startsWith('http://127')) await p.tap('the tip for the phone', button('OK'));
+  await p.tap('the search', "document.getElementById('find')"); await p.js("(() => { const s = document.querySelector('.search'); s.value = 'yellow phone'; s.dispatchEvent(new Event('input')); })()"); await p.tap('the search in old chats', button('Search in old chats')); await p.tap('an old chat', button('Choose the colors', page)); await p.see('the words in it', `/A warm yellow/.test(${sheet}.innerText) && ${button('Open this chat again')}`); await p.picture('old'); await p.press('Escape');
+  await to('music-player'); await p.tap('Share', "[...document.querySelectorAll('.card')].find((c) => c.innerText.includes('music-player')).querySelector('[aria-label=Share]')"); await p.tap('Files', button('Files', sheet)); await p.see('a file with keys', `${sheet}.innerText.includes('.env')`); await p.picture('files'); await p.tap('a folder', button('src', sheet)); await p.tap('a file', button('timer.js', sheet)); await p.see('its lines', "document.querySelectorAll('.line').length === 4"); await p.picture('file'); await p.tap('a line', "document.querySelectorAll('.line')[2]"); await p.see('a message about this line', "document.querySelector('.field textarea')?.value === 'In src/timer.js, line 3 (\"const minutes = 25;\"): '");
+  // A picture gets a red line, and the agent gets this one.
+  const { result } = await send('Runtime.evaluate', { expression: "document.querySelector('.write input')" }, p.session), put = (f) => send('DOM.setFileInputFiles', { files: [path.resolve(f)], objectId: result.objectId }, p.session); await put('public/icon-180.png'); await p.tap('the pencil', "document.querySelector('.pencil')");
+  const { x, y, w } = await p.see('the canvas', "(() => { const r = document.querySelector('.draw canvas')?.getBoundingClientRect(); return r && { x: r.x, y: r.y, w: r.width }; })()"), red = "(() => { const c = document.querySelector('.draw canvas'), d = c.getContext('2d').getImageData(0, 90, 180, 1).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 200 && d[i + 1] < 90 && d[i + 2] < 90) n++; return n; })()";
+  for (const [type, at] of [['mousePressed', .2], ['mouseMoved', .5], ['mouseMoved', .8], ['mouseReleased', .8]]) await send('Input.dispatchMouseEvent', { type, x: x + w * at, y: y + w / 2, button: 'left', buttons: 1, clickCount: 1 }, p.session); await p.see('a red line', `${red} > 90`); await p.picture('draw');
+  await p.tap('back', "document.querySelector('[aria-label=\"Take back the last line\"]')"); await p.see('no line', `${red} < 40`); await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: x + w / 2, y: y + w / 2, button: 'left', buttons: 1, clickCount: 1 }, p.session); await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x + w / 2, y: y + w / 2, button: 'left', clickCount: 1 }, p.session); await p.tap('Done', button('Done')); await p.see('the new picture', "!document.querySelector('.draw') && document.querySelector('.photo img')?.naturalWidth === 180");
+  await p.tap('no picture', "document.querySelector('[aria-label=\"Remove the picture\"]')"); await put('package.json'); await p.see('a file', "document.querySelector('.photo .doc')?.innerText.includes('package.json')"); await p.tap('Send', "document.querySelector('[aria-label=Send]')"); await p.see('the file in the chat', "[...document.querySelectorAll('.msg:not(.wait) .doc')].some((d) => d.innerText.includes('package.json'))"); assert.ok(await p.js("!('speechSynthesis' in window) || !!document.querySelector('.aloud')")); await p.picture('document'); await p.press('Escape');
+  await p.press('d'); await p.tap('the way through the changes', button('Explain them to me', sheet)); await p.see('the task', `/at most 7 steps/.test(${sheet}.querySelector('textarea').value)`); await p.press('Escape');
+  // A job for later: a message to an agent, then a new agent when this one finishes.
+  await p.press('c'); await p.js("(() => { const t = document.querySelector('.field textarea'); t.value = 'Run the slow tests'; t.dispatchEvent(new Event('input')); })()"); await p.tap('later', button('Send later', sheet)); await p.see('the text goes along', `${sheet}.querySelector('textarea').value === 'Run the slow tests'`); await p.js(`(() => { ${sheet}.querySelector('select').value = 'day'; })()`); await p.picture('plan'); await p.tap('plan it', button('Plan it', sheet)); await p.tap('Inbox', button('Inbox', nav)); await p.see('the job in the list', `/Run the slow tests[^]*Each day, next/.test(${page}.innerText) && /Monday to Friday/.test(${page}.innerText)`); await p.js("document.querySelector('.job:last-child').scrollIntoView()"); await p.picture('planned'); await p.tap('remove', "[...document.querySelectorAll('.job')].find((j) => j.innerText.includes('slow tests')).querySelector('[aria-label^=Remove]')"); await p.see('it is gone', `!/slow tests/.test(${page}.innerText)`);
+  await to('music-player'); await p.tap('Share', "[...document.querySelectorAll('.card')].find((c) => c.innerText.includes('music-player')).querySelector('[aria-label=Share]')"); await p.tap('the running app', button('Running app', sheet)); await p.see('it runs', `/Music player[^]*port 5173/.test(${sheet}.innerText)`); await p.picture('app'); await p.press('Escape'); await p.tap('Share', "[...document.querySelectorAll('.card')].find((c) => c.innerText.includes('music-player')).querySelector('[aria-label=Share]')"); await p.tap('what comes next', button('When it finishes', sheet)); await p.tap('another agent', `${sheet}.querySelectorAll('.row button')[1]`); await p.see('its answer goes along', `${sheet}.querySelector('.sw').getAttribute('aria-checked') === 'true'`); await p.picture('next'); await p.press('Escape');
+  // Back to an earlier state: first the list of what would change, then a yes.
+  await to('game-of-snakes'); await p.tap('Share', "[...document.querySelectorAll('.card')].find((c) => c.innerText.includes('game-of-snakes')).querySelector('[aria-label=Share]')"); await p.picture('share'); await p.tap('earlier states', button('Go back', sheet)); await p.see('two states', `${sheet}.querySelectorAll('.item').length === 2`); await p.picture('states'); await p.tap('the older one', `${sheet}.querySelectorAll('.item')[1]`); await p.see('what changes', `/2 files will change[^]*gets its old text[^]*goes away/.test(${sheet}.innerText)`); await p.picture('back'); await p.tap('yes', button('Go back to this state', sheet)); await p.see('a message about it', "/earlier state/.test(document.querySelector('.field textarea')?.value)"); await p.press('Escape');
+  // A new agent from an issue of GitHub, in its own copy, with a command that runs first.
+  await p.tap('new', "document.querySelector('#nav .plus')"); await p.tap('issues', button('From a GitHub issue', sheet)); await p.see('three issues', `${sheet}.querySelectorAll('.issues .item').length === 3`); await p.picture('issues'); await p.tap('the first one', `${sheet}.querySelector('.issues .item')`); await p.see('its text is in the field', `/^Work on GitHub issue #31[^]*> After the call/.test(${sheet}.querySelector('textarea').value)`); await p.js(`${sheet}.querySelectorAll('.sw')[1].click()`); await p.see('the first command', `/TOKTOK_FROM/.test(${sheet}.querySelector('.few')?.value) && ${sheet}.querySelector('.few').offsetParent`); await p.js(`${sheet}.querySelector('.few').scrollIntoView()`); await p.picture('first'); await p.tap('close', `${sheet}.querySelector('.x')`);
+  await to('team-notes'); await p.press('d'); await p.tap('a pull request', button('Open a pull request', sheet)); await p.see('the task', `/Do not merge it/.test(${sheet}.querySelector('textarea').value)`); await p.press('Escape');
+  // An agent on a second computer says where it is. A new one can start there too.
+  await p.see('the name of the computer', "[...document.querySelectorAll('.card')].some((c) => c.innerText.includes('team-notes on Mac mini'))"); await p.picture('computer'); await p.tap('new', "document.querySelector('#nav .plus')"); await p.tap('this computer', button(size === 'phone' ? 'computer' : 'This computer', `${sheet}.querySelector('.choose')`)).catch(() => {}); await p.tap('the other computer', button('Mac mini', sheet)); await p.see('its programs', `${sheet}.querySelectorAll('.row button').length === 2`); await p.picture('new-there'); await p.press('Escape'); await p.see('the sheet closes', `${sheet}.hidden`);
+  await p.tap('Settings', button('Settings', nav)); if (size === 'computer') { await p.js("document.querySelector('.page').scrollTo(0, 0)"); await p.tap('other computers', "[...document.querySelectorAll('#page .set')].find((x) => x.innerText.includes('my other computers')).querySelector('button')"); await p.see('the list', `/Mac mini[^]*1 agent open/.test(${sheet}.innerText)`); await p.picture('computers'); } else await p.see('the list', `/OTHER COMPUTERS[^]*Mac mini/i.test(${page}.innerText)`);
+  // Your words stay when another sheet opens, and a slow request does not close the chat of another agent.
+  const words = (t) => p.js(`(() => { const t = document.querySelector('.field textarea'); t.value = '${t}'; t.dispatchEvent(new Event('input')); })()`), text = "document.querySelector('.field textarea')?.value";
+  await p.js("document.querySelector('#sheet:not([hidden]) .x')?.click()"); await to('music-player'); await p.press('c'); await words('Keep my words'); await p.tap('later', button('Send later', sheet)); await p.press('Escape'); await p.press('c'); await p.see('my words', `${text} === 'Keep my words'`);
+  await p.js("(() => { const f = fetch; window.fetch = async (...a) => { if (String(a[0]).includes('/plan?')) await new Promise((r) => setTimeout(r, 2500)); return f(...a); }; })()"); await p.tap('later', button('Send later', sheet)); await p.tap('Plan it', button('Plan it', sheet)); await p.press('Escape');
+  await to('bakery-shop'); await p.press('c'); await words('For the bakery'); await p.see('the plan is done', "document.getElementById('toast').textContent.startsWith('Planned')"); await p.see('the chat is still there', `${text} === 'For the bakery' && !${sheet}.hidden`); await p.press('Escape');
   await p.end();
 }
 // A phone over Tailscale, with an encrypted address. Only Tailscale and the message server are made up here.
@@ -124,21 +158,23 @@ async function notifications() {
   await send('Page.navigate', { url: `${origin}/#a=demo-5` }, p.session); await p.see('a tap opens TokTok with the card', `${now} === 'demo-5'`); assert.match(await p.js('location.hash'), /^#k=/);
   await p.end();
 }
+// ONLY="More of" runs only the parts with these words in the name, while you work on them.
+const part = async (name, job) => { if (name.includes(process.env.ONLY ?? '')) await job(name); };
 try {
   await Promise.all([
-    notifications(),
-    use('TokTok on a computer', 'computer', `${t.base}/#k=${t.key}`),
-    (async () => { const p = await visit('TokTok with a wrong key', 'computer', `${t.base}/#k=mac.${'0'.repeat(48)}`, { allowed: /403/ }); await p.see('no access', "document.body.textContent.includes('Open TokTok from a terminal')"); await p.end(); })(),
-    ...['computer', 'phone'].map(async (size) => {
-      const p = await visit(`landing page on a ${size}`, size, web('index.html'));
+    part('notifications', notifications),
+    part('TokTok on a computer', (n) => use(n, 'computer', `${t.base}/#k=${t.key}`)), part('More of TokTok on a computer', (n) => around(n, 'computer', `${u.base}/#k=${u.key}`)), part('More of TokTok on a phone', (n) => around(n, 'phone', `${v.base}/#k=${v.key}`)),
+    part('TokTok with a wrong key', async () => { const p = await visit('TokTok with a wrong key', 'computer', `${t.base}/#k=mac.${'0'.repeat(48)}`, { allowed: /403/ }); await p.see('no access', "document.body.textContent.includes('Open TokTok from a terminal')"); await p.end(); }),
+    ...['computer', 'phone'].map((size) => part(`landing page on a ${size}`, async (name) => {
+      const p = await visit(name, size, web('index.html'));
       await p.see('all pictures', "[...document.images].every((i) => i.complete && i.naturalWidth)"); await p.see('the video', "document.querySelector('video').readyState >= 1"); await p.end();
-    }),
+    })),
   ]);
   // A machine of GitHub opens phone access for real. Your own computer does not, because your Wi-Fi could see it.
-  if (process.env.CI) {
+  await part('TokTok on a phone', async () => { if (process.env.CI) {
     const { url, state } = await new Link(t.key, t.base).json('phone', { mode: 'wifi', invite: true }); assert.equal(state, 'on');
     await use('TokTok on a phone', 'phone', url);
-  } else await use('TokTok on a phone', 'phone', `${t.base}/#k=${t.key}`);
+  } else await use('TokTok on a phone', 'phone', `${t.base}/#k=${t.key}`); });
   assert.doesNotMatch(t.text(), /Error/); console.log(`Pictures: ${pictures}`);
-} catch (e) { console.error(e.message, t.text()); process.exitCode = 1; } finally { t.stop(); browser.kill(); ws.close(); }
+} catch (e) { console.error(e.message, t.text()); process.exitCode = 1; } finally { for (const x of [t, u, v]) x.stop(); browser.kill(); ws.close(); }
 process.exit();                                                // the server for the notifications runs in this program

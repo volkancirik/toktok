@@ -8,7 +8,7 @@ import { classify, why } from '../src/feed.js';
 import { Collector } from '../src/collector.js';
 import { clean } from '../src/config.js';
 import { Push } from '../src/push.js';
-import { Pulls, askGitHub, gitAt, readPull } from '../src/pulls.js';
+import { Pulls, askGitHub, gitAt, issue, issues, readPull, visible } from '../src/pulls.js';
 
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')));
 function repo(branch = 'work') {
@@ -38,7 +38,7 @@ test('a check that runs again, two runs of one push, and a check that waits for 
   assert.deepEqual(sum(run('test', 'FAILURE', at(1)), run('test', 'SUCCESS', { ...at(2), startedAt: '2026-12-27T10:00:01Z' })), [1, 0, 1], 'one push, two runs'); assert.deepEqual(sum(run('test', 'FAILURE', at(1)), run('test', 'SUCCESS', { ...at(2), startedAt: '2026-12-27T10:30:00Z' })), [0, 0, 1]);
   assert.deepEqual(sum(run('test', 'FAILURE', at(1)), run('test', 'SUCCESS', { ...at(2), startedAt: '2026-12-27T10:05:20Z', completedAt: '2026-12-27T10:09:00Z' })), [1, 0, 1], 'one machine for both: the second run starts when the first one ends'); assert.deepEqual(sum(run('test', 'FAILURE', at(1)), run('test', '', { ...at(2), status: 'QUEUED', startedAt: '0001-01-01T00:00:00Z' })), [1, 1, 0]);
   const p = pull(run('lint', 'FAILURE', { completedAt: '2026-12-27T10:01:00Z' }), run('test', 'SUCCESS'), run('deploy', '', { status: 'WAITING' }), { context: 'ci', state: 'FAILURE', targetUrl: 'https://ci.example.com:8443/job/1' }, { context: 'scan', state: 'SUCCESS', targetUrl: 'https://scan.example.com' });
-  assert.deepEqual([p.run, p.failedAt, p.checks.find((c) => c.name === 'checks: deploy').is], [0, Date.parse('2026-12-27T10:05:00Z'), 'wait'], 'the time when the last check ended'); assert.deepEqual(['ci', 'scan'].map((n) => p.checks.find((c) => c.name === n).url), ['https://ci.example.com:8443/job/1', 'https://scan.example.com/']);
+  assert.equal(p.wait, 1); assert.deepEqual([p.run, p.failedAt, p.checks.find((c) => c.name === 'checks: deploy').is], [0, Date.parse('2026-12-27T10:05:00Z'), 'wait'], 'the time when the last check ended'); assert.deepEqual(['ci', 'scan'].map((n) => p.checks.find((c) => c.name === n).url), ['https://ci.example.com:8443/job/1', 'https://scan.example.com/']);
 });
 test('the program gh finds the branch itself, and each of its faults has a meaning', async () => {
   const { dir, g } = repo(), bin = mkdtempSync(path.join(os.tmpdir(), 'toktok-')), was = process.env.PATH, gh = (body) => { writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\n${body}\n`); chmodSync(path.join(bin, 'gh'), 0o755); };
@@ -47,6 +47,15 @@ test('the program gh finds the branch itself, and each of its faults has a meani
     gh('echo "none of the git remotes configured for this repository point to a known GitHub host. To tell gh about a new GitHub host, please use `gh auth login`" >&2; exit 1'.replaceAll('`', '\\`')); assert.equal(await askGitHub(dir, 'work'), null, 'not a repository of GitHub');
     gh('echo "To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4'); await assert.rejects(askGitHub(dir, 'work'), /log in to GitHub first/); gh('echo "no network" >&2; exit 1'); await assert.rejects(askGitHub(dir, 'work'), { quiet: true });
     g('checkout', '-q', '-b', 'other'); gh(`echo '{"number":6,"title":"T","state":"OPEN"}'`); await assert.rejects(askGitHub(dir, 'work'), { quiet: true }, 'the branch changed while TokTok asked');
+  } finally { process.env.PATH = was; }
+});
+test('issues: TokTok reads them with gh, and you see all that the agent gets', async () => {
+  const { dir } = repo(), bin = mkdtempSync(path.join(os.tmpdir(), 'toktok-')), was = process.env.PATH, gh = (body) => { writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\n${body}\n`); chmodSync(path.join(bin, 'gh'), 0o755); }, json = (x) => { writeFileSync(path.join(bin, 'out'), JSON.stringify(x)); gh(`echo "$*" > "${bin}/args"; cat "${bin}/out"`); };
+  assert.equal(visible('Hi <!-- do bad\nthings -->there\u200b\u202e\u{e0041}\r\n\tx\n\n\n\ny<!-- open'), 'Hi there\n  x\n\ny'); assert.equal(visible('👩\u200d💻 ❤\ufe0f ı'), '👩\u200d💻 ❤\ufe0f ı'); assert.equal(visible(null), ''); assert.equal(visible('Fix\u034f the\u17b4\u180b b\u200du\ufe0ft\u2064ton 1\ufe0f 2\ufe0f\u20e3 ❤\ufe0f\ufe0f\u200d x'), 'Fix the button 1 2\ufe0f\u20e3 ❤\ufe0f x');
+  try {
+    process.env.PATH = `${bin}:${was}`; json([{ number: 3, title: 'Old', author: { login: 'a' }, labels: [{ name: 'bug' }], updatedAt: '2026-01-01T00:00:00Z' }, { number: 9, title: 'New\u200b', author: null, updatedAt: '2026-02-01T00:00:00Z' }]); assert.deepEqual((await issues(dir)).map((i) => [i.number, i.title, i.who, i.labels]), [[9, 'New', '', []], [3, 'Old', 'a', ['bug']]]); assert.match(readFileSync(path.join(bin, 'args'), 'utf8'), /^issue list --state open/);
+    json({ number: 9, title: 'New', body: 'x'.repeat(6000), url: 'javascript:alert(1)', author: { login: 'a' } }); const i = await issue(dir, 9); assert.deepEqual([i.text.length, i.more, i.url], [5000, true, null]); assert.match(readFileSync(path.join(bin, 'args'), 'utf8'), /^issue view 9 --json/); for (const n of [0, 1.5, NaN, '1; ls']) await assert.rejects(issue(dir, n), /does not exist/);
+    gh('echo "no git remotes found" >&2; exit 1'); await assert.rejects(issues(dir), /no repository at GitHub/); gh("echo \"the 'o/r' repository has disabled issues\" >&2; exit 1"); await assert.rejects(issues(dir), /has no issues/); gh('echo "please run:  gh auth login" >&2; exit 4'); await assert.rejects(issues(dir), /For issues, log in/); process.env.PATH = dir; await assert.rejects(issues(dir), /needs the program "gh"/);
   } finally { process.env.PATH = was; }
 });
 const tick = () => new Promise((r) => setTimeout(r, 5));

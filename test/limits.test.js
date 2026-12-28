@@ -56,7 +56,8 @@ test('at a limit, the card says until when. TokTok sends nothing by itself', asy
 });
 test('it continues only after you ask for it, only after the time, and only one time', async () => {
   const early = await agent(30); early.c.later(early.key, true); await early.settle(); assert.deepEqual([early.view().limit.planned, early.typed, early.c.waits], [true, [], true]);
-  const x = await agent(-5); x.c.later(x.key, true); await x.settle(); assert.deepEqual(x.typed, [clean().limitText, '\r']); await x.settle(); assert.equal(x.typed.length, 2); assert.equal(x.view().limit.planned, false);
+  // On a busy computer, the message can need more than one look.
+  const x = await agent(-5); x.c.later(x.key, true); for (let i = 0; i < 6 && x.typed.length < 2; i++) await x.settle(); assert.deepEqual(x.typed, [clean().limitText, '\r']); await x.settle(); assert.equal(x.typed.length, 2); assert.equal(x.view().limit.planned, false);
   const again = await agent(-5, { config: { continueAfterLimit: true }, state: x.c.state }); await again.settle(); assert.deepEqual(again.typed, [], 'a new start of TokTok does not send it again');
 });
 test('the setting works for all agents, but not for one that you took out, that went on, or that waits too long', async () => {

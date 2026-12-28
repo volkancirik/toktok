@@ -3,7 +3,9 @@ import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { query } from './sqlite.js';
+import { rough } from '../history.js';
 import * as F from '../facts.js';
+import * as cost from '../cost.js';
 
 const DB = path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local/share'), 'opencode', 'opencode.db');
 
@@ -16,6 +18,9 @@ export default class OpenCodeLog {
   static start = (prompt) => ['opencode', ...(prompt ? ['--prompt', prompt] : [])];
 
   constructor(proc) { this.proc = proc; this.cache = null; }
+
+  // Also what its helpers used. Each helper has its own session.
+  cost() { return this.cache?.id ? cost.opencode(query(DB, "with recursive mine(id) as (select ? union select s.id from session s join mine on s.parent_id = mine.id) select data from message where session_id in (select id from mine) and data like '%\"assistant\"%'", this.cache.id).map((r) => JSON.parse(r.data)).filter((m) => m.role === 'assistant')) : null; }
 
   refresh() {
     if (!existsSync(DB)) return {};
@@ -55,6 +60,12 @@ export default class OpenCodeLog {
     if (d.tool === 'write') return F.edit(i.filePath, '', i.content, x);
     if (d.tool === 'question') return { kind: 'ask', questions: (i.questions || []).map((q) => ({ q: q.question, options: (q.options || []).map((o) => o.label) })), size: 1, ...x };
     return F.look(`${d.tool} ${i.filePath || i.pattern || i.url || i.description || ''}`.trim(), x);
+  }
+
+  static old() { return existsSync(DB) ? query(DB, 'select id, title, directory cwd, time_updated t from session where parent_id is null and time_archived is null').map((r) => ({ ...r })) : []; }
+  static async found(o, words) {
+    const part = words.map(() => 'instr(lower(p.data), ?) > 0').join(' or '), l = new OpenCodeLog({});
+    return query(DB, `select p.time_created t, p.data d, m.data m from part p join message m on m.id = p.message_id where p.session_id = ? and (${part}) order by p.time_created`, o.id, ...words.map(rough)).map((r) => l.#step(JSON.parse(r.d), JSON.parse(r.m).role, r.t)).filter(Boolean);
   }
 
   static closed(cwd) {

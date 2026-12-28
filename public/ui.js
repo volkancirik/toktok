@@ -14,7 +14,8 @@ export function el(tag, props = {}, ...kids) {
 }
 const P = {
   branch: ['M7 4v16M7 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM7 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17 10c0 4-10 2-10 6'],
-  diff: ['M12 4v10M7 9h10M7 19.500h10'],
+  diff: ['M12 4v10M7 9h10M7 19.500h10'], globe: ['M12 20.500a8.500 8.500 0 1 0 0-17 8.500 8.500 0 0 0 0 17zM3.500 12h17M12 3.500c2.500 2.500 3.500 5.300 3.500 8.500s-1 6-3.500 8.500c-2.500-2.500-3.500-5.300-3.500-8.500s1-6 3.500-8.500z'], clock: ['M12 20.500a8.500 8.500 0 1 0 0-17 8.500 8.500 0 0 0 0 17zM12 7.500V12l3 2'], undo: ['M9 7L4.500 11.500 9 16M5 11.500h9a5 5 0 0 1 0 8h-3'], sound: ['M4 10v4h3.500l4.500 4V6L7.500 10zM15.500 9a4.500 4.500 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11'], pencil: ['M4 20l1-4.500L16 4.500l3.500 3.500L8.500 19z'],
+  folder: ['M3.500 6h6l2 2.500h9v10.500h-17z'], file: ['M6 3.500h8l4 4v13H6zM14 3.500v4h4'], lock: ['M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3'],
   heart: ['M12 20.5S3.500 15.600 3.500 9.400A4.700 4.700 0 0 1 12 6.700a4.700 4.700 0 0 1 8.500 2.700c0 6.200-8.500 11.100-8.500 11.100z', 1],
   chat: ['M12 3.500c-5 0-9 3.300-9 7.500 0 2.500 1.500 4.700 3.700 6l-.5 3.600 4-2.200c.6.1 1.200.1 1.800.1 5 0 9-3.300 9-7.500s-4-7.500-9-7.500z', 1],
   save: ['M6 3.500h12v17l-6-4.400-6 4.400z', 1], share: ['M13.500 5l7.500 6.800-7.500 6.800v-4C8 14.600 5 16 3 19c.4-6 4-9.600 10.500-10z', 1],
@@ -34,13 +35,18 @@ export function svg(w, h, kids, cls = '') {
 }
 export const avatar = (logo, label) => el('div.av', {}, logo ? el('img', { src: `/logos/${logo}.svg`, alt: label || '' }) : (label || '?')[0].toUpperCase());
 
-// Plain words for the clip: no markdown signs.
-export const words = (t) => t.replace(/```[\s\S]*?```/g, '').replace(/^#{1,6}\s+/gm, '').replace(/^\s*[-*]\s+/gm, '• ').replace(/\*\*|__|`/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/^\s*\|.*\|\s*$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
+// Plain words for the clip: no markdown signs. Each rule looks at one line, so a long strange text costs no more than a normal one.
+export const words = (t) => t.slice(0, 50000).replace(/```[\s\S]*?```/g, '').replace(/^#{1,6}[ \t]+/gm, '').replace(/^[ \t]*[-*][ \t]+/gm, '• ').replace(/\*\*|__|`/g, '').replace(LINK, '$1').replace(/^[ \t]*\|.*\|[ \t]*$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
+const LINK = /\[([^[\]\n]{1,500})\]\([^()\n]{1,2000}\)/g;
 
 // A little markdown for the chat. Text only ever goes in as text, never as HTML.
-export function markdown(t) {
+// file: makes a button from a name such as `src/app.js:12`.
+// A name without a folder needs an ending of a file, because "console.log" is not one.
+const ENDS = /(^|\/)\.[\w.-]+$|\/|\.([cm]?[jt]sx?|json[cl5]?|mdx?|py|rb|go|rs|java|kts?|swift|c|cc|cpp|h|hpp|cs|php|html?|s?css|sass|less|vue|svelte|astro|sh|bash|zsh|fish|ya?ml|toml|ini|cfg|conf|txt|csv|tsv|sql|xml|svg|png|jpe?g|gif|webp|pdf|lock|gradle|plist|proto|graphql|lua|exs?|dart|scala|tf|ipynb)$/i;
+const FILE = /^`((?:[\w.@+()[\]-]+\/)*[\w.@+()[\]-]*\.[A-Za-z]\w{0,9}|(?:[\w.@+()[\]-]+\/)+[\w.@+-]+)(?::(\d+)(?:[-:]\d+)?)?`$/;
+export function markdown(t, file) {
   const out = [];
-  t = t.replace(/\[([^\]\n]+)\]\([^)\n]+\)/g, '$1');
+  t = t.replace(LINK, '$1');
   t.split(/```\w*\n?/).forEach((part, i) => {
     if (i % 2) { out.push(el('pre', {}, part.replace(/\n$/, ''))); return; }
     for (const para of part.split(/\n\s*\n/)) {
@@ -48,7 +54,7 @@ export function markdown(t) {
       const p = el('p');
       para.replace(/^#{1,6}\s+/gm, '').trim().split('\n').forEach((l, j) => {
         if (j) p.append(el('br'));
-        for (const bit of l.replace(/^\s*[-*]\s+/, '• ').split(/(\*\*[^*]+\*\*|`[^`]+`)/)) p.append(/^\*\*.+\*\*$/.test(bit) ? el('b', {}, bit.slice(2, -2)) : /^`.+`$/.test(bit) ? el('code', {}, bit.slice(1, -1)) : bit);
+        for (const bit of l.replace(/^\s*[-*]\s+/, '• ').split(/(\*\*[^*]+\*\*|`[^`]+`)/)) p.append(/^\*\*.+\*\*$/.test(bit) ? el('b', {}, bit.slice(2, -2)) : file && FILE.test(bit) && ENDS.test(bit.match(FILE)[1]) ? file(...bit.match(FILE).slice(1)) : /^`.+`$/.test(bit) ? el('code', {}, bit.slice(1, -1)) : bit);
       });
       out.push(p);
     }

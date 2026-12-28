@@ -3,11 +3,18 @@ import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, s
 import os from 'node:os';
 import path from 'node:path';
 import { Tail } from './tail.js';
+import { scan } from '../history.js';
 import * as F from '../facts.js';
+import * as cost from '../cost.js';
 
 const HOME = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
 const TYPES = /"type":"(assistant|user|ai-title|custom-title)"|"subtype":"local_command"/;
 const want = (l) => !l.startsWith('{"type":"api-request') && TYPES.test(l.length > 4000 ? l.slice(0, 2000) + l.slice(-2000) : l);
+// Claude Code writes the title again and again, so it stands near the end.
+function titleIn(file) {
+  let title = null; try { for (const r of new Tail(file, { want: (l) => /"type":"(ai-title|custom-title|last-prompt)"/.test(l.slice(0, 200)), enough: 1, chunk: 3e5, max: 3e6 }).read()) title = r.customTitle || r.aiTitle || title || F.cut(r.lastPrompt, 80); } catch { /* skip */ }
+  return title;
+}
 const slug = (cwd) => cwd.replace(/[^A-Za-z0-9]/g, '-');
 
 export default class ClaudeLog {
@@ -16,6 +23,8 @@ export default class ClaudeLog {
 
   constructor(proc) { this.proc = proc; this.reset(); }
   reset() { this.steps = []; this.calls = new Map(); this.tail = null; this.model = null; this.tokens = null; this.error = null; this.title = null; }
+
+  cost() { return this.tail ? cost.claude(this.tail.file) : null; }
 
   refresh() {
     let live = {};
@@ -103,14 +112,20 @@ export default class ClaudeLog {
     if (img) { s.kind = 'image'; s.image = { mime: img.source.media_type, data: img.source.data }; }
   }
 
+  // For the search in old chats. The folder of a chat stands in its first lines.
+  static old() { const top = path.join(HOME, 'projects'); return readdirSync(top).flatMap((d) => { try { return readdirSync(path.join(top, d)).filter((f) => f.endsWith('.jsonl')).map((f) => ({ id: f.slice(0, -6), file: path.join(top, d, f), t: statSync(path.join(top, d, f)).mtimeMs })); } catch { return []; } }); }
+  static async found(o, words) { const l = new ClaudeLog({}); for await (const r of scan(o.file, words, want)) l.#add(r); return l.steps; }
+  static about(o) {
+    const fd = openSync(o.file, 'r'), b = Buffer.alloc(2e5), n = readSync(fd, b, 0, b.length, 0); closeSync(fd); const cwd = b.toString('utf8', 0, n).match(/"cwd":("(?:[^"\\]|\\.)*")/)?.[1];
+    return { cwd: cwd ? JSON.parse(cwd) : null, title: titleIn(o.file) };
+  }
+
   static closed(cwd) {
     const dir = path.join(HOME, 'projects', slug(cwd));
     if (!existsSync(dir)) return [];
     return readdirSync(dir).filter((f) => f.endsWith('.jsonl')).map((f) => ({ id: f.slice(0, -6), t: statSync(path.join(dir, f)).mtimeMs, file: path.join(dir, f) }))
       .sort((a, b) => b.t - a.t).slice(0, 24).map(({ id, t, file }) => {
-        let title = null;
-        try { for (const r of new Tail(file, { want: (l) => /"type":"(ai-title|custom-title|last-prompt)"/.test(l.slice(0, 200)), enough: 1, chunk: 3e5, max: 3e6 }).read()) title = r.customTitle || r.aiTitle || title || F.cut(r.lastPrompt, 80); } catch { /* skip */ }
-        return { id, t, title };
+        return { id, t, title: titleIn(file) };
       }).filter((s) => s.title);
   }
 }

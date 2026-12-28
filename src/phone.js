@@ -112,7 +112,7 @@ export class Phone {
     this.state = mode === 'off' ? 'off' : !a ? 'offline' : away ? 'away' : 'on';
     const ip = this.state === 'on' ? a.ip : null; this.error = null;
     if (ip === (this.at?.ip ?? null)) return;
-    if (this.server) { for (const s of [this.server, this.lock?.server]) { s?.close(); s?.closeAllConnections(); } this.server = this.at = this.lock = null; this.lockNext = 0; }
+    if (this.server) { for (const s of [this.server, this.lock?.server]) { s?.close(); s?.closeAllConnections(); } this.server = this.at = this.lock = null; this.lockNext = 0; this.moved?.(); }
     if (!ip) return;
     const server = this.make(); this.host ??= await this.name();
     try { await new Promise((ok, no) => server.once('error', no).listen(this.port, ip, ok)); this.server = server; this.at = { ...a, mode }; } catch (e) { this.state = 'offline'; this.error = e; }

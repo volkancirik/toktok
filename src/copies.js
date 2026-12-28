@@ -37,8 +37,11 @@ export class Copies {
   at(p) { const dir = Object.keys(this.all).find((d) => inside(p, d)); return dir ? { path: dir, ...this.all[dir] } : null; }
   // The folder inside a copy where the work is. The rules for hidden folders look at this one.
   work(dir) { return path.join(dir, this.all[dir]?.sub ?? ''); }
-  // The same place in the folder that the copy comes from.
-  origin(p) { const c = p && this.at(p); return c ? c.from + p.slice(c.path.length) : p; }
+  // The same place in the folder that the copy comes from, also for a copy that is gone: its old chats follow the rules of that folder.
+  origin(p) { const c = p && (this.at(p) ?? this.#gone(p)); return c ? c.from + p.slice(c.path.length) : p; }
+  #gone(p) { const all = this.state.oldCopies ?? {}, dir = Object.keys(all).find((d) => inside(p, d)); return dir ? { path: dir, from: all[dir] } : null; }
+  // false: this was a copy, but TokTok does not know any more where it came from.
+  known(p) { let real = this.dir; try { real = realpathSync.native(this.dir); } catch { /* no copy yet */ } return ![this.dir, real].some((d) => inside(p, d)) || Boolean(this.at(p) ?? this.#gone(p)); }
 
   // What the page tells before a start.
   async about(cwd) {
@@ -59,7 +62,9 @@ export class Copies {
     const taken = new Set((await git(g.top, ['for-each-ref', '--format=%(refname:short)', 'refs/heads'])).toLowerCase().split('\n'));   // a Mac takes "Fix" and "fix" for the same name
     try {
       for (const kind of kinds) {
-        let name = `${slug(title)}-${kind}`; for (let i = 2; taken.has(`toktok/${name}`) || existsSync(path.join(home, name)); i++) name = `${slug(title)}-${kind}-${i}`;
+        // The path of a copy that is gone stays taken, because its old chats belong to its first folder.
+        const old = this.state.oldCopies ?? {}, used = (n) => taken.has(`toktok/${n}`) || existsSync(path.join(home, n)) || Object.hasOwn(old, path.join(realpathSync.native(home), n));
+        let name = `${slug(title)}-${kind}`; for (let i = 2; used(name); i++) name = `${slug(title)}-${kind}-${i}`;
         const branch = `toktok/${name}`, dir = path.join(realpathSync.native(home), name); taken.add(branch); made.push([dir, branch]);
         // Some clones leave old files at the server. For a copy, git may load them.
         await git(g.top, ['worktree', 'add', '-q', '--no-track', '-b', branch, dir, base], [0], { timeout: LONG, more: { GIT_NO_LAZY_FETCH: '0', GIT_ALLOW_PROTOCOL: undefined } });
@@ -110,7 +115,7 @@ export class Copies {
       const known = (await git(store, ['worktree', 'list', '--porcelain'])).split('\n\n').find((w) => w.split('\n').includes(`worktree ${dir}`)), id = known?.match(/^HEAD ([\da-f]{40,64})$/m)?.[1];
       if (id && !/^0+$/.test(id)) stay.push(...await this.#keep(store, id, c.branch)); if (known) await git(store, ['worktree', 'remove', dir]).catch(() => {});
     }
-    delete this.all[dir]; this.save();
+    delete this.all[dir]; const old = (this.state.oldCopies ??= {}); delete old[dir]; old[dir] = c.from; for (const d of Object.keys(old).slice(0, -500)) delete old[d]; this.save();
     try { if (await line(store, ['rev-parse', '--verify', '-q', `refs/heads/${c.branch}`]) === c.base && !+(await line(store, ['rev-list', '--count', c.base, '--not', `--exclude=${c.branch}`, '--branches', '--tags', '--remotes']))) await git(store, ['branch', '-q', '-D', c.branch]); else stay.unshift(c.branch); } catch { /* the branch is gone already, or another folder uses it */ }
     return { ok: true, branch: stay.join(' and ') || null, left: existsSync(dir) ? dir : null };
   }

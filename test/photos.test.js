@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.TOKTOK_HOME = mkdtempSync(path.join(os.tmpdir(), 'toktok-'));
-const { Collector } = await import('../src/collector.js'), { clean } = await import('../src/config.js'), { clearNotes, photoOf, savePhoto } = await import('../src/photos.js'), { KINDS } = await import('../src/kinds.js');
+const { Collector } = await import('../src/collector.js'), { clean } = await import('../src/config.js'), { clearFiles, clearNotes, fileOf, photoOf, saveFile, savePhoto } = await import('../src/photos.js'), { KINDS } = await import('../src/kinds.js');
 const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 7)]), data = jpeg.toString('base64');
 
 // A fake agent. show: how its input line shows the path of a picture.
@@ -26,6 +26,15 @@ test('a picture: first its path, then the words, and the page can show it', asyn
   const s = view().at(-1); assert.deepEqual([s.text, s.photo, s.pic, s.picFile], ['What is wrong here?', true, undefined, undefined], 'the path stays on this computer'); assert.equal(c.agents.get('k').steps.at(-1).picFile, typed[0]);
   await c.say('k', '', data); assert.equal(typed[4], ' Look at this picture.'); await c.say('k', 'and now without', null); await new Promise((ok) => setTimeout(ok, 700)); const all = view(); assert.deepEqual(all.map((x) => Boolean(x.photo)), [true, true, false]);
   await c.say('k', '/usage of this?', data); assert.equal(typed.at(-2), ' /usage of this?', 'with a picture, this is no command');
+});
+test('any other file: the agent gets its path after your words', async () => {
+  const { c, typed } = agent(mark), pdf = { name: 'My report (1).pdf', data: Buffer.from('%PDF-1').toString('base64') }; await c.say('k', 'Read this', null, null, pdf); const [, file] = typed[0].match(/^Read this\n\nFile: (\/.+)$/); assert.equal(readFileSync(file, 'utf8'), '%PDF-1'); assert.equal(path.basename(file), 'My-report-1-.pdf'); assert.equal(statSync(file).mode & 0o777, 0o600); assert.equal(statSync(path.dirname(file)).mode & 0o777, 0o700); assert.equal(typed.at(-1), '\r');
+  await c.say('k', '', null, null, pdf); assert.match(typed.at(-2), /^Look at this file\.\n\nFile: /); await assert.rejects(async () => c.say('k', 'x', null, null, { name: 'a', data: '' }), { code: 'file' }); await assert.rejects(async () => c.say('k', 'x', null, null, { name: 'a' }), { code: 'file' });
+});
+test('the name of a file can do no harm, and a file stays for a week', () => {
+  const name = (n) => fileOf({ name: n, data: 'eA==' })?.name; assert.deepEqual(['../../.ssh/config', '.env', '-rf', 'a\nb\x1b[A.txt', 'Rechnung für Şule.docx', 'C:\\x\\y.log', '...', `${'a'.repeat(300)}.tar.gz`, '$(rm -r x)`y`.sh'].map(name), ['config', 'env', 'rf', 'a-b-A.txt', 'Rechnung-für-Şule.docx', 'y.log', 'file', `${'a'.repeat(60)}.gz`, 'rm--r-x-y-.sh']);
+  assert.equal(fileOf({ name: 'x', data: Buffer.alloc(1e7 + 1).toString('base64') }), null); assert.equal(fileOf({ name: 5, data: 'eA==' }), null);
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'toktok-')), old = saveFile(fileOf({ name: 'x.txt', data: 'eA==' }), dir, Date.now() - 8 * 864e5), young = saveFile(fileOf({ name: 'x.txt', data: 'eA==' }), dir); assert.deepEqual([existsSync(old), existsSync(young)], [false, true]); clearFiles(dir, Date.now() + 8 * 864e5); assert.equal(existsSync(young), false);
 });
 test('agents show a picture in different ways', async () => {
   for (const show of [(tab) => { tab.line += '[Image 1]'; }, (tab) => { tab.more = '  ▸ 📎 1 media attached (file, 54 KB, image/png)'; }, (tab, f) => { tab.line += f; }]) { const { c, typed } = agent(show); await c.say('k', 'Look', data); assert.equal(typed.at(-1), '\r'); }

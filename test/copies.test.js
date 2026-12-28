@@ -99,3 +99,13 @@ test('start, hide, compare and remove, through the collector', async () => {
   cfg.onlyFolders = [path.join(dir, 'app')]; opened.length = 0; const low = await c.startAll({ kinds: ['claude'], cwd: path.join(dir, 'app'), prompt: 'Only here', copy: true }); assert.equal(c.publish().copies.length, 1, 'you show only a folder below the top'); assert.equal((await c.compare(c.snapshot.copies[0].task)).copies.length, 1); assert.equal((await c.removeCopy(path.dirname(low.folders[0]))).ok, true); cfg.onlyFolders = [];
   rmSync(folders[1], { recursive: true }); assert.deepEqual((await c.compare(c.copies.all[folders[1]].task)).copies.map((x) => [x.there, x.error]), [[false, null]]);
 });
+test('old chats of a copy that is gone follow the rules of its folder', async () => {
+  const { dir } = repo(), state = {}, cfg = {}, c = new Copies({ state, save() {} }), [d] = await c.make(path.join(dir, 'app'), ['claude'], 'Task', 't'), top = c.at(d).path; assert.equal(c.known(d), true); assert.equal((await c.remove(top)).ok, true); assert.equal(c.at(d), null);
+  assert.equal(c.origin(path.join(d, 'x')), path.join(dir, 'app/x')); assert.equal(c.known(d), true); assert.equal(c.known(path.join(c.dir, 'shop/unknown')), false); assert.equal(c.known('/work/shop'), true);
+  const all = new Collector({ getConfig: () => clean(cfg), state: { pins: [], hearts: {}, seen: {}, snoozed: {}, ...state }, save() {} }); assert.equal(all.may(d), true); cfg.hideFolders = [dir]; assert.equal(all.may(d), false, 'hidden with its folder');
+});
+test('the path of a removed copy stays taken, so its old chats keep the rules of their folder', async () => {
+  const one = repo(), state = {}, c = new Copies({ state, save() {} }), [d] = await c.make(one.dir, ['claude'], 'Fix the bug', 't'); assert.equal((await c.remove(c.at(d).path)).ok, true);
+  const two = path.join(realpathSync(mkdtempSync(path.join(os.tmpdir(), 'toktok-git-'))), 'shop'); mkdirSync(two); git(two, 'init', '-q', '-b', 'main'); writeFileSync(path.join(two, 'a'), '1'); git(two, 'add', '-A'); git(two, 'commit', '-qm', 'x');
+  const [e] = await c.make(two, ['claude'], 'Fix the bug', 't2'); assert.notEqual(e, d); assert.equal(c.origin(d), one.dir); assert.equal(c.origin(e), two);
+});

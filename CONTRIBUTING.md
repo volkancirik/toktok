@@ -40,7 +40,7 @@ GitHub also looks for keys and private text in all commits, and for unsafe code 
 | `src/` | finds the agents, reads their logs and screens, types the answers |
 | `public/` | the page |
 | `test/` | the tests |
-| `ci/` | the checks that need an installed package or a browser |
+| `ci/` | the checks that need an installed package or a browser. `node ci/prices.js` gets the new list prices of the models |
 
 ## Add an agent
 
