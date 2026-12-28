@@ -31,6 +31,7 @@ export const DEFAULTS = {
   phoneNet: '',                // the network where you turned it on
   phoneSecure: false,          // an encrypted web address for phones, over Tailscale. Notifications need it
   pullRequests: false,         // ask GitHub for the pull request and the checks of each branch, with your own program gh
+  points: true,                // save the files of an agent before each message and after each answer, so that you can go back
   awake: true,                 // a Mac stays awake while a phone has access
   notify: true,                // Mac notifications, after you allow them in the browser
   notifyDone: false,           // also when an agent finishes
@@ -70,11 +71,13 @@ function write(n, data) {
 
 export const loadConfig = () => clean(read('config.json'));
 export const saveConfig = (c) => { const x = clean(c); write('config.json', x); return x; };
-export const loadState = () => ({ seen: {}, snoozed: {}, pins: [], hearts: {}, photos: {}, limits: {}, later: {}, calm: {}, copies: {}, ...read('state.json') });
+export const loadState = () => ({ seen: {}, snoozed: {}, pins: [], hearts: {}, photos: {}, limits: {}, later: {}, calm: {}, copies: {}, jobs: [], ...read('state.json') });
 export const saveState = (s) => write('state.json', s);
 
 export const loadDevices = () => { const l = read('devices.json'); return Array.isArray(l) ? l : []; };
 export const saveDevices = (l) => write('devices.json', l);
+export const loadComputers = () => { const l = read('computers.json'); return Array.isArray(l) ? l : []; };
+export const saveComputers = (l) => write('computers.json', l);
 export const loadPush = () => { const k = read('push.json'); return k.open ? k : null; };
 export const savePush = (k) => { write('push.json', k); return k; };
 export const saveToken = (t) => write('token', t);

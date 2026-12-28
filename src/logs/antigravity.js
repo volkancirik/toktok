@@ -3,10 +3,12 @@
 import { existsSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { query } from './sqlite.js';
 import { Tail } from './tail.js';
+import { scan } from '../history.js';
 import * as F from '../facts.js';
+import * as cost from '../cost.js';
 
 const at = (f) => { try { return statSync(f).mtimeMs; } catch { return 0; } };
 const clock = (text, name) => Date.parse(text.match(new RegExp(`^${name} At: (\\S+)$`, 'm'))?.[1]) || null;
@@ -19,6 +21,8 @@ export default class AntigravityLog {
   static start = (prompt) => ['agy', ...(prompt ? ['-i', prompt] : [])];
 
   constructor(proc) { this.proc = proc; }
+
+  cost() { return this.tail ? cost.antigravity(this.tail.file) : null; }
 
   refresh() {
     const s = this.#session();
@@ -72,6 +76,12 @@ export default class AntigravityLog {
     if (name === 'ask_question') return { kind: 'ask', questions: (i.questions || []).map((q) => ({ q: q.question, options: q.options || [] })), size: 1, ...x };
     return F.look(`${name.replace(/_/g, ' ')} ${i.Path || i.Query || i.query || i.Url || i.toolSummary || ''}`.trim(), x);
   }
+
+  static old() {
+    if (!existsSync(AntigravityLog.table())) return [];
+    return query(AntigravityLog.table(), 'select conversation_id id, title, workspace_uris w, last_modified_time m from conversation_summaries where non_top_level = 0').map((r) => { let cwd = null; try { cwd = fileURLToPath([JSON.parse(r.w)].flat()[0]); } catch { /* it has no folder */ } return { id: r.id, cwd, title: r.title || 'No title', t: Date.parse(r.m), file: AntigravityLog.log(r.id) }; }).filter((x) => x.cwd && existsSync(x.file));
+  }
+  static async found(o, words) { const l = Object.assign(new AntigravityLog({}), { steps: [], calls: new Map() }); for await (const j of scan(o.file, words)) l.#add(j); return l.steps; }
 
   static closed(cwd) {
     if (!existsSync(AntigravityLog.table())) return [];

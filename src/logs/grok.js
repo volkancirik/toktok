@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Tail } from './tail.js';
 import * as F from '../facts.js';
+import * as cost from '../cost.js';
 
 const home = () => process.env.GROK_HOME || path.join(os.homedir(), '.grok');
 const dirOf = (cwd) => path.join(home(), 'sessions', encodeURIComponent(cwd));
@@ -17,6 +18,8 @@ export default class GrokLog {
   static resume = (id) => ['grok', '--resume', id];
   static start = (prompt) => ['grok', ...(prompt ? ['--', prompt] : [])];
   constructor(proc) { this.proc = proc; }
+
+  cost() { return this.tail ? cost.grok(this.tail.file) : null; }
 
   refresh() {
     const mine = active(this.proc.pid), dir = dirOf(mine?.cwd || this.proc.cwd);
@@ -58,6 +61,11 @@ export default class GrokLog {
     if (old.step) this.steps[this.steps.indexOf(old.step)] = s; else this.steps.push(s);
     this.tools.set(u.toolCallId, { ...c, step: s });
   }
+
+  static old() { const top = path.join(home(), 'sessions'); return readdirSync(top).flatMap((d) => { let cwd; try { cwd = decodeURIComponent(d); return readdirSync(path.join(top, d)).map((id) => ({ id, cwd, file: path.join(top, d, id, 'updates.jsonl') })); } catch { return []; } }).map((x) => ({ ...x, t: at(x.file) })).filter((x) => x.t); }
+  // A message comes in pieces, and a word can start in one line and end in the next. So this reads all lines.
+  static async found(o) { const l = Object.assign(new GrokLog({}), { steps: [], tools: new Map() }); for (const j of new Tail(o.file, { want: (x) => /"(user|agent)_message_chunk"/.test(x), enough: Infinity }).read()) l.#add(j); return l.steps; }
+  static about(o) { return { title: summary(path.dirname(o.file)).session_summary }; }
 
   static closed(cwd) {
     const dir = dirOf(cwd);

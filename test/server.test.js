@@ -86,7 +86,7 @@ test('one device cannot send many large bodies at the same time, and the others 
   const quick = (r) => { let t; return Promise.race([r, new Promise((_, no) => { t = setTimeout(() => no(new Error('no answer: the refusal before it stopped the connection')), 5000); })]).finally(() => clearTimeout(t)); };
   for (let i = 0; i < 60; i++) assert.deepEqual((await Promise.all([quick(send()), quick(ask('/api/say', { method: 'POST', body: '{}' }))])).map((r) => r.status), [503, 403], 'each refusal gets its answer, and the next request on the same connection too');
   assert.equal((await post(await signed())).status, 200, 'small ones go on'); for (const r of slow) r.destroy(); assert.ok(await until(403), 'free again: now only the key is missing');
-  assert.equal((await ask('/api/say', { method: 'POST', body: 'x'.repeat(7e6) })).status, 413, 'too large, and it still gets an answer');
+  assert.equal((await ask('/api/say', { method: 'POST', body: 'x'.repeat(15e6) })).status, 413, 'too large, and it still gets an answer');
 });
 test('no file outside the public folder', async () => {
   for (const p of ['/../package.json', '/..%2fpackage.json', '/%2e%2e/src/server.js', '/.DS_Store']) assert.notEqual((await ask(p)).status, 200, p);

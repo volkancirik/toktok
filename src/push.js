@@ -54,7 +54,7 @@ const failure = (a) => (a.state === 'checks' ? `${a.cwd}|${a.branch}|${a.since}`
 
 export class Push {
   // on(): do you want messages on phones at all? open(id): does this phone show TokTok now? wait: time for you to answer at the computer first.
-  constructor({ auth, keys, on = () => true, open = () => false, send = post, wait = 10000, again = [5000, 30000] }) { Object.assign(this, { auth, keys, on, open, send, wait, again, waits: new Map(), agents: [], was: null, told: new Set() }); }
+  constructor({ auth, keys, on = () => true, open = () => false, send = post, wait = 10000, again = [5000, 30000] }) { Object.assign(this, { auth, keys, on, open, send, wait, again, waits: new Map(), agents: [], was: null, told: new Set(), near: new Set() }); }
 
   get wanted() { return this.on() && this.auth.devices.some((d) => d.push); }
   #device(id) { const d = this.auth.devices.find((x) => x.id === id); if (!d) throw new Refused('Open TokTok on your phone to do this.', 'push'); return d; }
@@ -80,8 +80,11 @@ export class Push {
     if (loading || (!this.was && blind)) return;                                                // no terminal answered yet
     this.agents = agents; const was = this.was, finished = (a) => a.group === 'done' && (this.waits.get(a.key)?.mark === mark(a) || ![undefined, 'done'].includes(was?.get(a.key)));
     const now = new Map(agents.filter((a) => !a.snoozed && (needs(a) || finished(a))).map((a) => [a.key, a]));
-    for (const [k, w] of this.waits) if (!now.has(k) || mark(now.get(k)) !== w.mark) { clearTimeout(w.timer); this.waits.delete(k); }
-    for (const [k, a] of now) if (!this.waits.has(k)) { const w = { mark: mark(a) }; this.waits.set(k, w); if (was && !this.told.has(failure(a))) this.#later(w, k, this.wait); }
+    // A computer that goes away and comes back has the same questions as before. And what waits there when you see it for the first time gives no message.
+    const from = new Set(agents.map((a) => a.computer?.id).filter(Boolean)), away = (k) => k.includes('.') && !from.has(k.split('.')[0]), first = (a) => a.computer && !this.near.has(a.computer.id);
+    for (const [k, w] of this.waits) if (away(k)) continue; else if (!now.has(k) || mark(now.get(k)) !== w.mark) { clearTimeout(w.timer); this.waits.delete(k); }
+    for (const [k, a] of now) if (!this.waits.has(k)) { const w = { mark: mark(a) }; this.waits.set(k, w); if (was && !first(a) && !this.told.has(failure(a))) this.#later(w, k, this.wait); }
+    for (const id of from) this.near.add(id);
     this.was = new Map(agents.map((a) => [a.key, a.group]));
   }
   stop() { for (const w of this.waits.values()) clearTimeout(w.timer); }
@@ -91,7 +94,7 @@ export class Push {
   async #tell(w, key, tries, only) {
     const a = this.agents.find((x) => x.key === key); if (!a || !this.on()) return;
     const all = (only ?? this.auth.devices).filter((d) => d.push && this.auth.devices.includes(d) && (needs(a) || d.push.done)), busy = all.filter((d) => this.open(d.id)), to = all.filter((d) => !busy.includes(d));
-    const message = { title: cut(headline(a), 80), body: `${cut(a.folder, 40)}: ${cut(detail(a), 180)}`, key, count: this.#count() };
+    const message = { title: cut(headline(a), 80), body: `${cut(a.folder, 40)}${a.computer ? ` on ${cut(a.computer.name, 30)}` : ''}: ${cut(detail(a), 180)}`, key, count: this.#count() };
     const failed = (await Promise.all(to.map(async (d) => { const s = await this.#deliver(d, message); return (!s || s === 429 || s > 499) && d; }))).filter(Boolean); if (failure(a) && to.length > failed.length) this.told.add(failure(a));
     // A phone that shows TokTok gets no message now. But it can lose its line, so TokTok looks at it again while the agent waits.
     const again = failed.length && tries.length; if ((again || busy.length) && this.waits.get(key) === w) this.#later(w, key, again ? tries[0] : this.wait, again ? tries.slice(1) : tries, [...(again ? failed : []), ...busy]);

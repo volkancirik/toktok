@@ -5,7 +5,9 @@ import path from 'node:path';
 import { Tail } from './tail.js';
 import { query } from './sqlite.js';
 import { codexLimits } from '../limits.js';
+import { scan } from '../history.js';
 import * as F from '../facts.js';
+import * as cost from '../cost.js';
 
 const HOME = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
 const DB = path.join(HOME, 'state_5.sqlite');
@@ -57,6 +59,8 @@ export default class CodexLog {
 
   constructor(proc) { this.proc = proc; this.reset(); }
   reset() { this.steps = []; this.calls = new Map(); this.tail = null; this.model = null; this.tokens = null; this.busy = null; this.error = null; this.since = null; this.title = null; }
+
+  cost() { return this.file ? cost.codex(this.file) : null; }
 
   refresh() {
     const file = this.proc.files.filter((f) => CodexLog.openFile.test(f) && !isHelper(f)).sort().at(-1);
@@ -110,6 +114,9 @@ export default class CodexLog {
       }
     } else if (i.type === 'McpToolCall' || i.type === 'WebSearch') this.steps.push(F.look(`${i.tool || 'Web search'} ${i.query || ''}`.trim(), { t }));
   }
+
+  static old() { return existsSync(DB) ? query(DB, 'select id, title, cwd, rollout_path file, updated_at t from threads where archived = 0').map((r) => ({ ...r, title: F.cut(r.title, 80), t: r.t * 1000 })) : []; }
+  static async found(o, words) { const l = new CodexLog({ files: [] }); for await (const r of scan(o.file, words)) l.#add(r); return l.steps; }
 
   static closed(cwd) {
     if (!existsSync(DB)) return [];

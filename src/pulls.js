@@ -28,17 +28,31 @@ export function readPull(p) {
   });
   const all = rows.filter((x, i) => !rows.some((y, k) => y.name === x.name && (y.t > x.t || (y.t === x.t && k > i)) && (!x.run || y.run === x.run || (y.t !== LATER && y.t - Math.max(x.t, x.end) > 180000)))), rank = { fail: 0, run: 1, wait: 2, pass: 3, rest: 4 }, n = (is) => all.filter((c) => c.is === is).length;
   return { number: p.number, title: String(p.title).slice(0, 200), url: web(p.url), state: p.state === 'OPEN' && p.isDraft ? 'draft' : String(p.state).toLowerCase(), review: { APPROVED: 'approved', CHANGES_REQUESTED: 'changes' }[p.reviewDecision] ?? null, conflict: p.state === 'OPEN' && p.mergeable === 'CONFLICTING', head: p.headRefOid,
-    fail: n('fail'), run: n('run'), pass: n('pass'), failedAt: (n('fail') && Math.max(0, ...all.map((c) => c.end))) || null, badAt: Math.max(0, ...all.filter((c) => c.is === 'fail').map((c) => c.end)) || null, checks: all.sort((a, b) => rank[a.is] - rank[b.is] || (a.name < b.name ? -1 : 1)).slice(0, 40).map(({ name, url, is }) => ({ name, url, is })) };
+    fail: n('fail'), run: n('run'), wait: n('wait'), pass: n('pass'), failedAt: (n('fail') && Math.max(0, ...all.map((c) => c.end))) || null, badAt: Math.max(0, ...all.filter((c) => c.is === 'fail').map((c) => c.end)) || null, checks: all.sort((a, b) => rank[a.is] - rank[b.is] || (a.name < b.name ? -1 : 1)).slice(0, 40).map(({ name, url, is }) => ({ name, url, is })) };
+}
+const ENV = () => ({ ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1' });
+const noGh = (e, err, what) => (e.code === 'ENOENT' ? `For ${what}, TokTok needs the program "gh". Install it from cli.github.com, or turn off "Pull requests" in Settings.` : /gh auth login|not logged in|authentication|HTTP 401/i.test(err) && !/known GitHub host/i.test(err) ? `For ${what}, log in to GitHub first. Type in a terminal: gh auth login` : null);
+// The text of an issue comes from other people. You must see all that the agent gets, so signs that no one can see go away, and notes that GitHub hides too. Only an emoji can need two of these signs.
+const HIDDEN = /((?<=\p{Extended_Pictographic})\ufe0f|(?<=[#*0-9])\ufe0f(?=\u20e3)|(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}\ufe0f])\u200d(?=\p{Extended_Pictographic}))|[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Default_Ignorable_Code_Point}]/gu;
+export const visible = (t) => String(t ?? '').replace(/\r\n?/g, '\n').replace(/<!--[^]*?(-->|$)/g, '').replace(HIDDEN, (c, needed) => needed ?? (c === '\n' ? c : c === '\t' ? '  ' : '')).replace(/\n{3,}/g, '\n\n').trim();
+const ask = (cwd, args) => new Promise((ok, no) => execFile('gh', args, { cwd, timeout: 20000, maxBuffer: 16e6, env: ENV() }, (e, out, err) => {
+  if (!e) try { return ok(JSON.parse(out)); } catch (x) { return no(x); }
+  no(new Error(noGh(e, err, 'issues') ?? (/no git remotes|known GitHub host|not a git repository/i.test(err) ? 'This folder has no repository at GitHub.' : /disabled issues/i.test(err) ? 'This repository has no issues at GitHub.' : `GitHub did not answer: ${String(err).trim().split('\n')[0].slice(0, 200) || 'it took too long'}`)));
+}));
+// The open issues of the repository, the newest change first. TokTok only reads.
+export const issues = async (cwd) => (await ask(cwd, ['issue', 'list', '--state', 'open', '--limit', '100', '--json', 'number,title,author,labels,updatedAt'])).map((i) => ({ number: i.number, title: visible(i.title).slice(0, 200), who: visible(i.author?.login).slice(0, 60), labels: (i.labels ?? []).slice(0, 5).map((l) => visible(l.name).slice(0, 40)), at: time(i.updatedAt) })).sort((a, b) => b.at - a.at);
+export async function issue(cwd, n) {
+  if (!Number.isInteger(n) || n < 1) throw new Error('This issue does not exist.'); const i = await ask(cwd, ['issue', 'view', String(n), '--json', 'number,title,body,url,author']), text = visible(i.body); return { number: i.number, title: visible(i.title).slice(0, 200), who: visible(i.author?.login).slice(0, 60), url: web(i.url), text: text.slice(0, 5000), more: text.length > 5000 };
 }
 const late = () => Object.assign(new Error('The branch changed.'), { quiet: true });
 // null: this branch has no pull request, or this folder has nothing to do with GitHub.
 // "gh" finds the branch itself. With only a name, it could take the pull request of another person whose branch has the same name.
-export const askGitHub = (cwd, branch) => new Promise((ok, no) => execFile('gh', ['pr', 'view', '--json', FIELDS], { cwd, timeout: 15000, maxBuffer: 8e6, env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1' } }, (e, out, err) => {
+export const askGitHub = (cwd, branch) => new Promise((ok, no) => execFile('gh', ['pr', 'view', '--json', FIELDS], { cwd, timeout: 15000, maxBuffer: 8e6, env: ENV() }, (e, out, err) => {
   if (gitAt(cwd)?.branch !== branch) return no(late());
   if (!e) try { return ok(readPull(JSON.parse(out))); } catch (x) { return no(x); }
-  if (e.code === 'ENOENT') return no(new Error('For pull requests, TokTok needs the program "gh". Install it from cli.github.com, or turn off "Pull requests" in Settings.'));
+  if (e.code === 'ENOENT') return no(new Error(noGh(e, '', 'pull requests')));
   if (/no pull requests? found|no git remotes|known GitHub host|not a git repository|Could not resolve to a/i.test(err)) return ok(null);
-  if (/gh auth login|not logged in|authentication|HTTP 401/i.test(err)) return no(new Error('For pull requests, log in to GitHub first. Type in a terminal: gh auth login'));
+  const why = noGh(e, err, 'pull requests'); if (why) return no(new Error(why));
   no(Object.assign(new Error(String(err).slice(0, 200)), { quiet: true }));                 // no network, for example. The old answer stays
 }));
 

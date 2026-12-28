@@ -22,6 +22,9 @@ if (has('--help') || has('-h')) {
   toktok phone --notify   also send a message to your phone when an agent needs you. It needs
                           Tailscale, and it asks you first
   toktok phone off        close phone access
+  toktok computer         show a link for another computer, which then shows the agents of this one.
+                          It opens this computer for the network, as "toktok phone" does
+  toktok computer add     show the agents of another computer here. It asks you for that link
   toktok status           does it run, and who has access
   toktok stop             stop it
   toktok --demo           made-up agents, to try TokTok or to show it
@@ -30,13 +33,13 @@ if (has('--help') || has('-h')) {
   --only <folder>         show only agents in this folder, for this run
   --port <n>              use another port (default 4747)
   --no-open               do not open the browser
-  --tailscale, --wifi     with "phone": use this way and no other
+  --tailscale, --wifi     with "phone" and "computer": use this way and no other
   --foreground            stay in this terminal and show errors here`);
   process.exit(0);
 }
 
 const job = args.find((a, i) => !a.startsWith('-') && !['--only', '--port'].includes(args[i - 1])) || 'start', demo = has('--demo');
-if (!['start', 'phone', 'status', 'stop', 'install-skill'].includes(job)) stop(`TokTok does not know "${job}". See: toktok --help`);
+if (!['start', 'phone', 'computer', 'status', 'stop', 'install-skill'].includes(job)) stop(`TokTok does not know "${job}". See: toktok --help`);
 
 if (job === 'install-skill') {
   const from = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'skill'), home = os.homedir();
@@ -92,6 +95,7 @@ async function main() {
   }
   const fresh = await start();
   if (job === 'phone') return phone();
+  if (job === 'computer') return computer();
   // An agent can run this command, and all that it prints goes to the company of its model. So the key is not printed there.
   console.log(`TokTok ${fresh ? 'runs' : 'runs already'} in the background. ${has('--no-open') && process.stdout.isTTY ? `Open: ${base}/#k=mac.${token()}\nKeep this address private. It can type into your terminals.` : has('--no-open') ? 'Run "toktok" in a terminal to open the page.' : 'The page opens in your browser.'}\nPhone: toktok phone     Stop: toktok stop`);
   if (!has('--no-open')) open();
@@ -113,6 +117,20 @@ async function notifyToo(t, was) {
   let r = await t.json('phone', { mode: 'tailscale', secure: true }).catch((e) => stop(e.message)); console.log('Tailscale makes the certificate. This can take one minute...');
   for (let i = 0; i < 100 && r.secure === 'wait'; i++) { await wait(1500); r = await t.json('phone').catch(() => r); }
   if (r.secure !== 'on') stop(r.secureHelp || 'Tailscale gave no certificate. Try again later.');
+}
+
+// Two computers: one shows the link, and the other one asks for it. The link never stands in a command, because the terminal remembers commands.
+async function computer() {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) stop('Run "toktok computer" in a terminal yourself, because its link is private.');
+  if (args.includes('add')) {
+    const ask = createInterface({ input: process.stdin, output: process.stdout }), text = (await ask.question('On the other computer, run "toktok computer". Paste its link here: ')).trim(); ask.close(); if (!text) stop('No link, so nothing changed.');
+    const r = await link().json('computers', { link: text }, 40000).catch((e) => stop(e.message)); return console.log(`${r.computers.at(-1).name} is connected. Its agents are in your feed now.`);
+  }
+  const t = link(), was = await t.json('phone').catch((e) => stop(e.message)), mode = has('--tailscale') ? 'tailscale' : has('--wifi') ? 'wifi' : was.state === 'on' ? null : 'auto';   // if phones have access already, their way stays
+  const r = await t.json('phone', { ...(mode && { mode }), invite: true }).catch((e) => stop(e.message)); if (!r.url) stop('This computer has no network now.');
+  console.log(`On the other computer, open Settings in TokTok, then Other computers, and paste this link. Or run there: toktok computer add\n\n${r.url}\n\nThe link is for one computer and works for 10 minutes. It can type into your terminals, so do not share it.${r.mode === 'wifi' ? '\nThis way works only in this Wi-Fi, and it is not encrypted. With Tailscale on both, it works from any place.' : ''}${r.firewall ? '\nThe firewall of this Mac is on. If macOS asks about "node", allow it.' : ''}`);
+  for (let i = 0; i < 400; i++) { await wait(1500); const d = (await t.json('phone').catch(() => ({}))).devices?.find((x) => x.id === r.invite); if (d) return console.log(`\n${d.name.replace(' (computer)', '')} shows the agents of this computer now. To end this: toktok, Settings, Your phone.`); }
+  console.log('The link has ended. Run "toktok computer" again for a new one.');
 }
 
 async function phone() {

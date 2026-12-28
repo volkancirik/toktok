@@ -48,3 +48,7 @@ test('stop: only while the agent works, and each agent with its own keys', async
   typed.length = 0; a.kind = 'opencode'; busy = true; left = 2; await c.stop('k'); assert.deepEqual(typed, ['\x1b', '\x1b']);
   typed.length = 0; busy = true; left = 1; await assert.rejects(c.stop('k'), { code: 'idle' }); assert.deepEqual(typed, ['\x1b'], 'it stopped after one key, so the second key stays away');
 });
+test('a message that came too late is not typed', async () => {
+  const { c, typed } = await agent('All 12 tests pass.'); await assert.rejects(c.say('k', 'too late', null, null, null, Date.now() - 1), { code: 'late' }); await assert.rejects(c.key('k', 'enter', Date.now() - 1), { code: 'late' }); assert.deepEqual(typed, []);
+  assert.deepEqual(await c.say('k', 'in time', null, null, null, Date.now() + 60000), { ok: true }); assert.equal(typed[0], 'in time');
+});

@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { query, release } from './sqlite.js';
+import { rough } from '../history.js';
 import * as F from '../facts.js';
 
 const CHATS = path.join(os.homedir(), '.cursor', 'chats');
@@ -58,6 +59,13 @@ export default class CursorLog {
     if (name === 'StrReplace' || name === 'Edit') return F.edit(i.path, i.old_string, i.new_string, x);
     if (name === 'ApplyPatch') return F.editFromDiff(String(i.patch || i.input || '').match(/\*\*\* (?:Add|Update) File: (.+)/)?.[1] || 'patch', String(i.patch || i.input || '').replace(/^\*\*\*.*$/gm, ''), x);
     return F.look(`${name} ${i.path || i.pattern || i.query || i.url || ''}`.trim(), x);
+  }
+
+  static old() { return readdirSync(CHATS).flatMap((d) => { try { return readdirSync(path.join(CHATS, d)).map((id) => ({ id, m: meta(path.join(CHATS, d, id)), file: path.join(CHATS, d, id, 'store.db') })); } catch { return []; } }).filter((x) => x.m.cwd && existsSync(x.file)).map(({ id, m, file }) => ({ id, file, cwd: m.cwd, title: m.title || 'No title', t: m.updatedAtMs || 0 })); }
+  static async found(o, words) {
+    const l = new CursorLog({ files: [] }), part = words.map(() => 'instr(lower(cast(data as text)), ?) > 0').join(' or ');
+    try { for (const r of query(o.file, `select data from blobs where ${part} order by rowid`, ...words.map(rough))) if (r.data[0] === 123) try { l.#add(JSON.parse(Buffer.from(r.data).toString('utf8')), null); } catch { /* not a message */ } } finally { release(o.file); }
+    return l.steps;
   }
 
   static closed(cwd) {
