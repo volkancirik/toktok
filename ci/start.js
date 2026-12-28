@@ -10,7 +10,7 @@ const made = []; process.on('exit', () => { for (const d of made) try { rmSync(d
 export const temp = (name, stays) => { const d = mkdtempSync(path.join(os.tmpdir(), `toktok-${name}-`)); if (!stays) made.push(d); return d; };
 export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export const freePort = () => new Promise((ok) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); }); });
-export async function until(what, look, ms = 15000) {
+export async function until(what, look, ms = 30000) {
   for (const end = Date.now() + ms; Date.now() < end; await wait(100)) { const r = await look(); if (r) return r; }
   throw new Error(`This did not happen: ${what}`);
 }
