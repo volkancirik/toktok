@@ -194,7 +194,8 @@ a.item { color: inherit; text-decoration: none; } .item > svg { flex: none; }
 .phone.wide { transform: rotate(-90deg) scale(var(--k, 1)); }
 .term { position: absolute; z-index: 10; width: 850px; height: 396px; left: 50%; top: 50%; transform: translate(-50%, -50%) rotate(90deg); background: var(--bg); display: flex; flex-direction: column; animation: show .3s .15s both; padding: 12px 40px 10px 52px; }
 .term pre { flex: 1; min-height: 0; overflow: auto; font-family: var(--mono); line-height: 1.24; letter-spacing: 0; white-space: pre; scrollbar-width: none; color: var(--fg); }
-.tbar { flex: none; display: flex; gap: 6px; align-items: center; padding-top: 7px; font-size: 12px; } .tbar button { background: var(--field); border-radius: 7px; padding: 5px 10px; font-weight: 600; } .tbar input { flex: 1; min-width: 0; background: var(--field); border-radius: 7px; padding: 5px 10px; font: 12px var(--mono); } .tbar .t { color: var(--dim); max-width: 210px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .tbar .back { background: var(--strong); color: var(--on-strong); }
+/* The text box has a row of its own, as wide as the terminal. The keys and the title share the row below it. */
+.tbar { flex: none; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding-top: 7px; font-size: 12px; } .tbar button { background: var(--field); border-radius: 7px; padding: 5px 10px; font-weight: 600; } .tbar input { order: -1; flex: 1 0 100%; min-width: 0; background: var(--field); border-radius: 8px; padding: 7px 12px; font: 13px/18px var(--mono); } .tbar .t { flex: 1; min-width: 0; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .tbar .back { background: var(--strong); color: var(--on-strong); }
 
 /* on a real phone there is no drawn phone */
 @media (max-width: 520px) and (hover: none) {
@@ -207,6 +208,7 @@ a.item { color: inherit; text-decoration: none; } .item > svg { flex: none; }
   .demo { top: calc(46px + env(safe-area-inset-top)); }
   .status { height: env(safe-area-inset-top, 0px); padding: 0; visibility: hidden; } .tabs { padding-top: 12px; } .col { top: calc(66px + env(safe-area-inset-top)); } .page { padding-top: calc(14px + env(safe-area-inset-top)); } .banner { top: calc(10px + env(safe-area-inset-top)); }
   @media (max-height: 740px) { .needs .cap p, .needs .full { display: none; } }
+  .tbar input { font-size: 16px; line-height: 20px; } /* a smaller text makes the iPhone zoom in */
   .phone.wide { transform: none; } .term { width: 100dvh; height: 100dvw; padding: 10px 24px 10px calc(16px + env(safe-area-inset-top)); }
 }
 /* Code has no tighter letters: each character of a command must stand clear. */
