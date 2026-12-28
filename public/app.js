@@ -8,6 +8,7 @@ import { pick, scene, approvalScene } from './clip.js';
 import { fileLines, fileRows } from './files.js';
 import { Link } from './link.js';
 import { detail, headline, needs } from './words.js';
+import { holdWhileDown } from './hold.js';
 
 const S = { agents: [], byKey: new Map(), tab: 'foryou', trail: [], at: 0, visited: new Map(), config: null, kinds: [], known: null, ends: 0, page: null, drafts: new Map() };
 const feed = $('feed'), cards = new Map();
@@ -592,7 +593,7 @@ function removeCopy(c, on, then) {
 const PAGES = { inbox: inboxPage, projects: projectsPage, me: mePage, limits: limitsPage };
 function openPage(name, arg) { closeSheet(); $('screen').classList.add('paged'); S.page = { name, arg, was: '' }; $('page').hidden = false; $('page').scrollTop = 0; drawPage(true); drawNav(); activate(); }
 function closePage() { if (!S.page) return; S.page = null; $('screen').classList.remove('paged'); $('page').hidden = true; $('page').replaceChildren(); drawNav(); activate(); }
-function drawPage(force) { if (S.page && (force || S.page.name !== 'me')) PAGES[S.page.name](S.page.arg, force); }
+const drawPage = holdWhileDown(window, (t) => $('page').contains(t), (force) => { if (S.page && (force || S.page.name !== 'me')) PAGES[S.page.name](S.page.arg, force); });
 
 function inboxPage(focus) {
   const p = $('page'), q = (S.page.q || '').toLowerCase(), hit = (a) => !q || [a.title, place(a), a.label, ...a.steps.map((s) => s.text || s.cmd || s.file || '')].join(' ').toLowerCase().includes(q);
@@ -634,7 +635,7 @@ function projectsPage(first) {
   const lone = S.copies.filter((c) => !S.agents.some((a) => a.copy?.path === c.path && hostOf(a) === hostOf(c)));
   // Two computers can have a folder with the same path.
   const id = (d, on) => `${on}:${d}`, dirs = [...new Map([first, ...S.agents.map((a) => ({ dir: a.home, on: hostOf(a) })), ...lone.map((c) => ({ dir: c.from, on: hostOf(c) }))].filter((x) => x?.dir).map((x) => [id(x.dir, x.on), x])).values()];
-  const load = (d, on) => attempt(api(`closed?cwd=${encodeURIComponent(d)}${onHost(on)}`)).then((r) => { if (r && S.page?.closed) { S.page.closed[id(d, on)] = r.sessions; projectsPage(first); } });
+  const load = (d, on) => attempt(api(`closed?cwd=${encodeURIComponent(d)}${onHost(on)}`)).then((r) => { if (r && S.page?.closed) { S.page.closed[id(d, on)] = r.sessions; drawPage(); } });
   $('page').replaceChildren(el('h2', {}, 'Projects'), ...dirs.map(({ dir: d, on }) => {
     const open = S.agents.filter((a) => a.home === d && hostOf(a) === on), old = S.page.closed[id(d, on)];
     return el('div', {}, el('div.fold', {}, el('b', {}, d.split('/').pop()), el('p', {}, `${d.replace(/^\/(Users|home)\/[^/]+/, '~')}${on ? ` on ${nameOf(on)}` : ''}`), el('p', {}, `${open.length} open${old ? `, ${old.length} closed` : ''}`)),
@@ -657,9 +658,9 @@ function costList(r) {
 }
 function limitsPage() {
   const open = S.agents.map((a) => a.key).join(), fresh = S.page.cost?.open === open && Date.now() - S.page.cost.at < 60000;
-  if (!fresh && !S.page.counts) { const page = S.page; page.counts = true; const more = elsewhere().filter((c) => c.agents).map((c) => api(`cost?computer=${c.id}`, undefined, 60000).catch(() => ({ agents: [] }))); Promise.all([api('cost', undefined, 60000), ...more]).then(([r, ...rest]) => { page.cost = { ...r, agents: [...r.agents, ...rest.flatMap((x) => x.agents)], open, at: Date.now() }; }, (e) => { page.cost = { error: e.message, open, at: Date.now() }; }).finally(() => { page.counts = false; if (S.page === page) limitsPage(); }); }
+  if (!fresh && !S.page.counts) { const page = S.page; page.counts = true; const more = elsewhere().filter((c) => c.agents).map((c) => api(`cost?computer=${c.id}`, undefined, 60000).catch(() => ({ agents: [] }))); Promise.all([api('cost', undefined, 60000), ...more]).then(([r, ...rest]) => { page.cost = { ...r, agents: [...r.agents, ...rest.flatMap((x) => x.agents)], open, at: Date.now() }; }, (e) => { page.cost = { error: e.message, open, at: Date.now() }; }).finally(() => { page.counts = false; if (S.page === page) drawPage(); }); }
   const stamp = JSON.stringify([S.limits, S.page.cost, Math.floor(Date.now() / 60000)]); if (stamp === S.page.was) return; S.page.was = stamp;
-  const ask = (l) => el('button.do', { onclick: async (e) => { const b = e.target; b.disabled = true; b.textContent = 'Asks…'; await attempt(api('limits', { kind: l.kind }, 60000)); if (S.page?.name === 'limits') { S.page.was = ''; limitsPage(); } } }, 'Check now');
+  const ask = (l) => el('button.do', { onclick: async (e) => { const b = e.target; b.disabled = true; b.textContent = 'Asks…'; await attempt(api('limits', { kind: l.kind }, 60000)); if (S.page?.name === 'limits') { S.page.was = ''; drawPage(); } } }, 'Check now');
   const bar = (x) => { const over = x.resets && x.resets <= Date.now(); return el('div.bar', {}, el('span', {}, x.name), el('span', {}, over ? 'Started again' : `${x.used}% used`), el('i', {}, el(`b${!over && x.used >= 90 ? '.full' : ''}`, { style: { width: `${over ? 0 : Math.max(1, x.used)}%` } })), x.resets && !over && el('small', {}, `Starts again ${dayTime(x.resets)}, in ${wait(x.resets)}`)); };
   $('page').replaceChildren(el('h2', {}, 'Limits and cost'), ...(S.limits ?? []).map((l) => el('div.limits', {}, el('div.item', {}, avatar(l.logo, l.label), el('div', {}, el('b', {}, l.label), el('span', {}, l.at ? `Checked ${ago(l.at) === 'now' ? 'now' : `${ago(l.at)} ago`}` : l.ask ? 'Not checked yet' : l.kind === 'codex' ? 'No numbers yet. They come with its next answer' : 'This agent shows no limits')), l.ask && ask(l)), l.list.map(bar))),
     ...(S.page.cost?.agents ? costList(S.page.cost) : [el('p.dim', {}, S.page.cost?.error ?? 'Counts the tokens of the open agents…')]),
