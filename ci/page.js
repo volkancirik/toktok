@@ -94,6 +94,12 @@ async function use(name, size, url) {
   await p.tap('a result', button('Use this one', "document.getElementById('sheet')")); await p.see('the command', "document.querySelector('.sheet .cmdline').textContent.startsWith('git merge toktok/')"); await p.picture('use'); await p.press('Escape');
   await p.press('t'); await p.see('the terminal', "!document.getElementById('term').hidden"); await p.press('Escape'); await p.see('the terminal closes', "document.getElementById('term').hidden");
   for (const page of ['Projects', 'Inbox', 'Settings']) { await p.tap(page, button(page, "document.getElementById('nav')")); await p.see(`the page ${page}`, `document.querySelector('#page h2')?.textContent.includes('${page}')`); }
+  // The look: the font of TokTok, a theme that stays after a reload, and back to the colors of the system.
+  await p.see('the font of TokTok', "document.fonts.ready.then(() => [...document.fonts].some((f) => f.family.includes('JetBrains Mono') && f.status === 'loaded'))");
+  const pick = (v) => p.js(`(() => { const s = [...document.querySelectorAll('#page .set')].find((x) => x.textContent.includes('Colors')).querySelector('select'); s.value = '${v}'; s.dispatchEvent(new Event('change')); return 1; })()`), ground = "getComputedStyle(document.documentElement).getPropertyValue('--ground').trim()";
+  await pick('nord'); await p.see('the theme Nord', `document.documentElement.dataset.theme === 'nord' && ${ground} === '#272c36'`); await p.picture('nord');
+  await p.js('setTimeout(() => location.reload()), 1'); await p.see('Nord after a reload', "document.readyState === 'complete' && document.documentElement.dataset.theme === 'nord' && document.querySelector('.card')");
+  await p.tap('Settings', button('Settings', "document.getElementById('nav')")); await pick(''); await p.see('the colors of the system', "!document.documentElement.dataset.theme && !localStorage.getItem('toktok-theme')");
   await p.end();
 }
 // The parts around the feed: old chats, the files of an agent, a drawing on a picture, and tasks for the agent.

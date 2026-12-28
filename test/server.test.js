@@ -88,6 +88,13 @@ test('one device cannot send many large bodies at the same time, and the others 
   assert.equal((await post(await signed())).status, 200, 'small ones go on'); for (const r of slow) r.destroy(); assert.ok(await until(403), 'free again: now only the key is missing');
   assert.equal((await ask('/api/say', { method: 'POST', body: 'x'.repeat(15e6) })).status, 413, 'too large, and it still gets an answer');
 });
+test('the page may load its own font and themes, and only its own', async () => {
+  const font = await ask('/fonts/jetbrains-mono-latin.woff2'); assert.equal(font.status, 200); assert.equal(font.headers['content-type'], 'font/woff2'); assert.equal(font.headers['cache-control'], 'max-age=604800');
+  assert.match((await ask('/fonts/OFL.txt')).headers['content-type'], /^text\/plain/);
+  const css = await ask('/themes.css'); assert.match(css.headers['content-type'], /^text\/css/); assert.equal(css.headers['cache-control'], 'no-store', 'the code of the page is never old');
+  const policy = (await ask('/')).headers['content-security-policy'];
+  assert.match(policy, /font-src 'self';/); assert.match(policy, /default-src 'none'/);
+});
 test('no file outside the public folder', async () => {
   for (const p of ['/../package.json', '/..%2fpackage.json', '/%2e%2e/src/server.js', '/.DS_Store']) assert.notEqual((await ask(p)).status, 200, p);
 });

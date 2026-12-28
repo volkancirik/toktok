@@ -12,8 +12,8 @@ import { firewall, tailHelp } from './phone.js';
 import { qr } from './qr.js';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json' };
-const policy = (more = '') => `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'${more}; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
+const policy = (more = '') => `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'${more}; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 const HEADERS = {
   'Content-Security-Policy': policy(),
   'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store',
@@ -178,7 +178,8 @@ export function createServer({ apps = null, computers = null, collector, auth, g
     if (req.method !== 'GET') return send(404, { error: 'Not found.' });
     const file = path.join(PUBLIC, url.pathname === '/' ? 'index.html' : path.normalize(decodeURIComponent(url.pathname)));
     if (!file.startsWith(PUBLIC + path.sep) || !existsSync(file) || !statSync(file).isFile()) return send(404, { error: 'Not found.' });
-    const nice = !home && phone?.nice(), head = { ...HEADERS, ...(nice && { 'Content-Security-Policy': policy(` ${nice}`) }), 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream' };
+    // A font never changes under its name, so a phone keeps it for a week.
+    const nice = !home && phone?.nice(), head = { ...HEADERS, ...(nice && { 'Content-Security-Policy': policy(` ${nice}`) }), ...(file.endsWith('.woff2') && { 'Cache-Control': 'max-age=604800' }), 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream' };
     res.writeHead(200, head);
     // A home screen icon opens the address of the page. This manifest would replace it with one that has no key. So a phone gets one without an address, and only where it can get notifications.
     if (file.endsWith('index.html') && !home) return res.end(readFileSync(file, 'utf8').replace(/<link rel="manifest"[^>]*>\n?/, req.socket.encrypted ? '<link rel="manifest" href="/phone.json">\n' : ''));

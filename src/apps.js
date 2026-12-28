@@ -27,7 +27,7 @@ export const probe = ({ host, port }) => new Promise((ok) => {
   const late = setTimeout(() => r.destroy(), 2500); r.on('close', () => clearTimeout(late)); r.on('error', () => ok(null));
 });
 
-const PAGE = (text) => `<!doctype html><meta name="viewport" content="width=device-width"><title>TokTok</title><body style="font:17px/25px system-ui;margin:40px 24px;background:#0b0b0c;color:#fff">${text}`;
+const PAGE = (text) => `<!doctype html><meta name="viewport" content="width=device-width"><title>TokTok</title><body style="font:17px/25px system-ui;margin:40px 24px;background:#131416;color:#dad9d4">${text}`;
 const cookies = (h) => String(h ?? '').split(/;\s*/).filter(Boolean);
 
 export class Apps {

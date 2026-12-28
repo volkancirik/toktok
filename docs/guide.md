@@ -8,7 +8,7 @@ Each card is one agent. The clip plays its real last steps again: the edits, the
 
 The bars at the bottom are the session. One bar is one step. A taller bar is a larger step. Drag over the bars to go back.
 
-Yellow has one meaning: an agent needs you.
+The frame of a card has the color of its agent. The width of the frame is the state: a thick frame needs you, a thin frame works, and a finished agent has no frame. No other part of the page has a color of its own.
 
 ## The order
 
@@ -338,5 +338,7 @@ The Settings page changes most of them. The file is `~/.toktok/config.json`. Cha
 | `onlyFolders`, `hideFolders` | empty | which projects TokTok shows |
 | `unsetEnv` | empty | names of variables to remove when TokTok starts an agent, for example an API key |
 | `port` | 4747 | the port |
+
+The colors are not in this file: each browser keeps its own choice. **Settings > Look** has 14 themes, or the colors of the system (dark or light).
 
 More options for one run: `toktok --only <folder>`, `toktok --port <number>`, `toktok --no-open`. See `toktok --help`.

@@ -24,6 +24,7 @@ S.want = hash.get('a');                                      // a tap on a notif
 if (HOME || who) history.replaceState(null, '', HOME ? '/' : `/#k=${who}`);
 addEventListener('hashchange', () => location.reload());
 S.link = new Link(who);
+paintBar(); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paintBar);
 // S.sending: requests that change something and have no answer yet. A new version of the page waits for them.
 const api = (path, body, ms) => { if (!body) return S.link.json(path, body, ms); S.sending = (S.sending ?? 0) + 1; return S.link.json(path, body, ms).finally(() => { S.sending--; }); };
 const pictures = new Map();
@@ -143,7 +144,7 @@ function endCard(key) {
       const none = !all.length;
       if (none && S.loading) return root.replaceChildren(el('div.big', {}, 'Looks for your agents'));
       if (none && problem) return root.replaceChildren(el('div.big', {}, 'TokTok cannot see your agents'), el('p', {}, problem));
-      root.replaceChildren(...[!none && svg(74, 74, [['circle', { cx: 37, cy: 37, r: 34, fill: 'none', stroke: '#fff', 'stroke-width': 2.5 }], ['path', { d: 'M22 38l10.500 10.500L53 27', fill: 'none', stroke: '#fff', 'stroke-width': 3.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }]]),
+      root.replaceChildren(...[!none && svg(74, 74, [['circle', { cx: 37, cy: 37, r: 34, fill: 'none', stroke: 'currentColor', 'stroke-width': 2.5 }], ['path', { d: 'M22 38l10.500 10.500L53 27', fill: 'none', stroke: 'currentColor', 'stroke-width': 3.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }]]),
         el('div.big', {}, none ? (S.tab === 'following' ? 'No pinned agents' : 'No agents are open') : need ? 'That was the last card' : 'You are all caught up'),
         el('p', {}, none ? (S.tab === 'following' ? 'Tap the + on a profile picture to pin an agent.' : 'Start one with the + button, or open one in your terminal.') : need ? `${count(need, 'agent')} still ${need === 1 ? 'waits' : 'wait'} for you.` : busy ? `${count(busy, 'agent')} ${busy === 1 ? 'works' : 'work'} now. TokTok tells you when one needs you.` : 'No agent needs you.'),
         !none && el('button.main', { onclick: restart }, 'Watch again'),
@@ -180,6 +181,8 @@ class Card {
     const old = this.a; this.a = a;
     const put = (n, t) => { if (n.textContent !== t) n.textContent = t; n.hidden = !t; };
     const need = a.group === 'waiting' || a.group === 'trouble';
+    // The frame of the card: the color of the agent, and a width for the state.
+    this.root.dataset.agent = a.label; this.root.dataset.state = need ? 'needs-you' : a.group === 'working' ? 'working' : 'finished';
     put(this.why, S.config?.why === false ? '' : a.why); this.why.className = `why${need ? ' need' : ''}${a.group === 'working' ? ' live' : ''}`;
     if (old?.label !== a.label || !old || place(old) !== place(a)) this.name.replaceChildren(a.label, el('span', {}, `  ${place(a)}`));
     put(this.text, a.title || ''); put(this.fact, a.error && a.group === 'trouble' ? a.error : a.facts);
@@ -234,14 +237,14 @@ class Card {
     } else this.ask.replaceChildren(el('button.opt', { onclick: () => openChat(this.a) }, el('span', {}, 'Write a reply')));
   }
 
-  // The progress bar is the session: one bar for each step, a taller bar for more lines. Yellow: the wait.
+  // The progress bar is the session: one bar for each step, a taller bar for more lines. A line in the color of the agent: the wait.
   #bars() {
     const a = this.a, st = a.steps.slice(-64), need = a.group === 'waiting', W = 366, tail = need ? W * Math.min(.38, .07 + .05 * Math.log2(1 + (Date.now() - a.since) / 60000)) : 0;
     const now = this.held ? this.held.n : this.scenes?.[this.index]?.n ?? Infinity, stamp = `${st.length}|${st.at(-1)?.size}|${st.at(-1)?.n}|${now}|${Math.round(tail)}`;
     if (stamp === this.barsWas) return; this.barsWas = stamp;
     const dx = (W - tail) / Math.max(st.length, 24);
     this.barSteps = st; this.barDx = dx;
-    this.scrub.replaceChildren(svg(W, 24, [...st.map((s, i) => { const h = s.kind === 'user' ? 23 : 2.5 + 19 * Math.min(1, Math.log2(1 + s.size) / 8); return ['rect', { x: (i * dx + (s.kind === 'user' ? dx / 2 - .75 : 0)).toFixed(1), y: (23 - h).toFixed(1), width: s.kind === 'user' ? 1 : Math.max(1, Math.min(dx, 14) - 1.6).toFixed(1), height: h.toFixed(1), fill: '#fff', opacity: s.kind === 'user' ? .35 : s.n <= now ? .92 : .32 }]; }), ...(need ? [['rect', { x: W - tail, y: 21, width: tail, height: 2, fill: '#FFC400' }]] : [])]));
+    this.scrub.replaceChildren(svg(W, 24, [...st.map((s, i) => { const h = s.kind === 'user' ? 23 : 2.5 + 19 * Math.min(1, Math.log2(1 + s.size) / 8); return ['rect', { x: (i * dx + (s.kind === 'user' ? dx / 2 - .75 : 0)).toFixed(1), y: (23 - h).toFixed(1), width: s.kind === 'user' ? 1 : Math.max(1, Math.min(dx, 14) - 1.6).toFixed(1), height: h.toFixed(1), fill: 'currentColor', opacity: s.kind === 'user' ? .35 : s.n <= now ? .92 : .32 }]; }), ...(need ? [['rect', { x: W - tail, y: 21, width: tail, height: 2, style: 'fill: var(--agent)' }]] : [])]));
   }
 
   #scrubbing() {
@@ -685,6 +688,7 @@ function mePage() {
     ...(S.own ? [el('h4', {}, 'Your phone'), row('Use TokTok on my phone', S.phoneState === 'away' ? 'Closed, because this computer is in another network' : S.phones ? `${count(S.phones, 'device')} with access` : 'In the same Wi-Fi, or over Tailscale', el('button.do', { onclick: openPhone }, S.phones ? 'Change' : 'Set up')), ...(S.awake ? [sw('awake', 'Keep this Mac awake', 'While a phone has access. Keep the lid open. Without the power cable, it stops at 20% battery')] : []), ...(S.demo ? [] : [row('Key', 'A new key ends the access of all phones, of other computers, and of all other open pages', renew)])] : []),
     ...(S.own || S.computers.length ? [el('h4', {}, 'Other computers'), S.own ? row('Agents of my other computers', S.computers.length ? S.computers.map((c) => c.name).join(', ') : 'All in one feed, also on your phone', el('button.do', { onclick: openComputers }, S.computers.length ? 'Change' : 'Set up')) : el('div', {}, S.computers.map((c) => row(c.name, computerState(c))))] : []),
     ...(canNotify ? [el('h4', {}, 'Notifications'), ...(perm === 'granted' ? [sw('notify', 'Mac notifications', 'When an agent needs you and you do not look at this page. Keep it open in a tab'), sw('notifyDone', 'Also when an agent finishes')] : [row('Mac notifications', perm === 'denied' ? 'Your browser blocks them. Change this in its settings for 127.0.0.1' : 'When an agent needs you and you do not look at this page', perm === 'default' ? el('button.do', { onclick: allowNotify }, 'Turn on') : '')])] : HOME ? [] : [el('h4', {}, 'This phone'), ...pushRows(row, toggle)]),
+    el('h4', {}, 'Look'), row('Colors', 'Only in this browser', sel(theme(), THEMES, useTheme)), el('p.note', {}, 'Solarized, Nord, Gruvbox, Tokyo Night, Catppuccin, Dracula, Rosé Pine, One Light and GitHub are the colors of their own projects.'),
     el('h4', {}, 'Buttons'), ...[['heart', 'Heart'], ['doubleTap', 'Double tap'], ['comment', 'Comment'], ['save', 'Bookmark'], ['share', 'Share'], ['picture', 'Profile picture']].map(([k, t]) => row(t, '', sel(c.buttons[k], every, (v) => save({ buttons: { ...S.config.buttons, [k]: v } })))),
     row('Thumbs up sends', '', txt('thumbsText')), row('Continue sends', '', txt('continueText')), lines('savedReplies', 'Saved replies', 'One on each line. In Chat, one tap sends one'),
     el('h4', {}, 'Order of the feed'), order, row('Agents that wait', 'Which one comes first', sel(c.waitingFirst, [['oldest', 'Longest wait'], ['newest', 'Newest']], (v) => save({ waitingFirst: v }))),
@@ -695,6 +699,17 @@ function mePage() {
     el('h4', {}, 'GitHub'), sw('pullRequests', 'Pull requests and checks', 'On the card of each agent, and issues for a new agent. TokTok asks GitHub with your program gh, each minute while somebody looks at TokTok. It never merges and never pushes'),
     el('h4', {}, 'Folders'), lines('hideFolders', 'Never show', 'One folder on each line'), lines('onlyFolders', 'Show only', 'Empty: show all'), lines('unsetEnv', 'Remove from new agents', 'Names of environment values, one on each line'));
 }
+
+// The themes of themes.css. Each browser keeps its own choice.
+const THEMES = [['', 'System'], ['toktok-dark', 'TokTok Dark'], ['toktok-light', 'TokTok Light'], ['solarized-dark', 'Solarized Dark'], ['solarized-light', 'Solarized Light'], ['nord', 'Nord'], ['gruvbox-dark', 'Gruvbox Dark'], ['gruvbox-light', 'Gruvbox Light'], ['tokyo-night', 'Tokyo Night'], ['catppuccin-mocha', 'Catppuccin Mocha'], ['catppuccin-latte', 'Catppuccin Latte'], ['dracula', 'Dracula'], ['rose-pine-dawn', 'Rosé Pine Dawn'], ['one-light', 'One Light'], ['github-light', 'GitHub Light']];
+const theme = () => { const t = document.documentElement.dataset.theme; return THEMES.some(([v]) => v && v === t) ? t : ''; };
+function useTheme(t) {
+  if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
+  try { if (t) localStorage.setItem('toktok-theme', t); else localStorage.removeItem('toktok-theme'); } catch { /* no storage */ }
+  paintBar();
+}
+// The bar of the phone takes the color of the page.
+function paintBar() { const c = getComputedStyle(document.documentElement).getPropertyValue('--ground').trim(); if (c) document.querySelector('meta[name=theme-color]')?.setAttribute('content', c); }
 
 /* ---------- the real terminal ---------- */
 function fit() { const w = Math.min(innerWidth - 40, 1500), h = innerHeight - 40, z = Math.min(1.2, (innerHeight - 36) / 862); $('phone').style.setProperty('--fit', z); $('phone').style.setProperty('--k', Math.max(.5, Math.min(w / 862, h / 408) / z)); }
@@ -903,7 +918,7 @@ async function settlePhone(nice) {
 $('find').append(icon('find', 24)); $('find').onclick = () => openPage('inbox', true);
 for (const b of document.querySelectorAll('.tabs [data-tab]')) b.onclick = () => { closePage(); setTab(b.dataset.tab); };
 const clock = () => { $('clock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }); }; clock(); setInterval(clock, 5000);
-navigator.getBattery?.().then((b) => { const d = () => $('battery').replaceChildren(svg(27, 13, [['rect', { x: .5, y: .5, width: 22, height: 12, rx: 3.5, fill: 'none', stroke: '#fff', opacity: .5 }], ['rect', { x: 2, y: 2, width: 19 * b.level, height: 9, rx: 2, fill: '#fff' }], ['rect', { x: 24, y: 4.5, width: 1.6, height: 4, rx: .8, fill: '#fff', opacity: .5 }]])); d(); b.onlevelchange = d; });
+navigator.getBattery?.().then((b) => { const d = () => $('battery').replaceChildren(svg(27, 13, [['rect', { x: .5, y: .5, width: 22, height: 12, rx: 3.5, fill: 'none', stroke: 'currentColor', opacity: .5 }], ['rect', { x: 2, y: 2, width: 19 * b.level, height: 9, rx: 2, fill: 'currentColor' }], ['rect', { x: 24, y: 4.5, width: 1.6, height: 4, rx: .8, fill: 'currentColor', opacity: .5 }]])); d(); b.onlevelchange = d; });
 addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
   if (e.key === 'Escape') { S.term ? closeTerm() : !$('sheet').hidden ? closeSheet() : closePage(); return; }

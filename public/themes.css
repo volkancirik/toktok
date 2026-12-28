@@ -1,0 +1,339 @@
+/* TokTok themes, from the TokTok brand. With no choice the page follows the system (dark or light). The Me page sets data-theme on <html>.
+   Other themes take their colors from their own projects: Solarized, Nord, Gruvbox, Tokyo Night, Catppuccin, Dracula, Rose Pine, One Light and GitHub. */
+:root {
+  color-scheme: dark light;
+  --ground: #131416;
+  --card: #1b1c1f;
+  --panel: #292b2f;
+  --line: #34363b;
+  --edge: #666769;
+  --text: #dad9d4;
+  --text-quiet: #9b9b9e;
+  --added: #8fbf92;
+  --removed: #dc938a;
+  --warning: #dc938a;
+  --command: #93b1d8;
+  --step-later: #454647;
+  --agent-claude-code: #d97757;
+  --agent-codex: #abca8c;
+  --agent-cursor: #8677ce;
+  --agent-antigravity: #7aabfc;
+  --agent-grok: #bd8eac;
+  --agent-opencode: #82dfeb;
+}
+@media (prefers-color-scheme: light) {
+:root {
+  --ground: #eceae4;
+  --card: #faf9f6;
+  --panel: #e0ded8;
+  --line: #dbd9d2;
+  --edge: #878581;
+  --text: #2b2b2a;
+  --text-quiet: #65655f;
+  --added: #39703f;
+  --removed: #a8443a;
+  --warning: #a14138;
+  --command: #2f5f9c;
+  --step-later: #ccccc9;
+  --agent-claude-code: #c15f3c;
+  --agent-codex: #40552a;
+  --agent-cursor: #956ed2;
+  --agent-antigravity: #1957bb;
+  --agent-grok: #97297b;
+  --agent-opencode: #2e918c;
+}
+}
+[data-theme="toktok-dark"] {
+  color-scheme: dark;
+  --ground: #131416;
+  --card: #1b1c1f;
+  --panel: #292b2f;
+  --line: #34363b;
+  --edge: #666769;
+  --text: #dad9d4;
+  --text-quiet: #9b9b9e;
+  --added: #8fbf92;
+  --removed: #dc938a;
+  --warning: #dc938a;
+  --command: #93b1d8;
+  --step-later: #454647;
+  --agent-claude-code: #d97757;
+  --agent-codex: #abca8c;
+  --agent-cursor: #8677ce;
+  --agent-antigravity: #7aabfc;
+  --agent-grok: #bd8eac;
+  --agent-opencode: #82dfeb;
+}
+[data-theme="solarized-dark"] {
+  color-scheme: dark;
+  --ground: #00212b;
+  --card: #002b36;
+  --panel: #073642;
+  --line: #17505d;
+  --edge: #4e767e;
+  --text: #a9b5b5;
+  --text-quiet: #839496;
+  --added: #859900;
+  --removed: #e56563;
+  --warning: #e87775;
+  --command: #3794d6;
+  --step-later: #254952;
+  --agent-claude-code: #d97757;
+  --agent-codex: #abca8c;
+  --agent-cursor: #8677ce;
+  --agent-antigravity: #7aabfc;
+  --agent-grok: #bd8eac;
+  --agent-opencode: #82dfeb;
+}
+[data-theme="nord"] {
+  color-scheme: dark;
+  --ground: #272c36;
+  --card: #2e3440;
+  --panel: #3b4252;
+  --line: #4c566a;
+  --edge: #767f90;
+  --text: #d8dee9;
+  --text-quiet: #9aa5b8;
+  --added: #a3be8c;
+  --removed: #cf888f;
+  --warning: #dba2a7;
+  --command: #81a1c1;
+  --step-later: #535965;
+  --agent-claude-code: #d97757;
+  --agent-codex: #abca8c;
+  --agent-cursor: #8677ce;
+  --agent-antigravity: #7aabfc;
+  --agent-grok: #bd8eac;
+  --agent-opencode: #82dfeb;
+}
+[data-theme="gruvbox-dark"] {
+  color-scheme: dark;
+  --ground: #1d2021;
+  --card: #282828;
+  --panel: #3c3836;
+  --line: #504945;
+  --edge: #7b7264;
+  --text: #ebdbb2;
+  --text-quiet: #a89984;
+  --added: #98971a;
+  --removed: #dd6c68;
+  --warning: #e38c89;
+  --command: #63999b;
+  --step-later: #534f46;
+  --agent-claude-code: #d97757;
+  --agent-codex: #abca8c;
+  --agent-cursor: #8677ce;
+  --agent-antigravity: #7aabfc;
+  --agent-grok: #bd8eac;
+  --agent-opencode: #82dfeb;
+}
+[data-theme="tokyo-night"] {
+  color-scheme: dark;
+  --ground: #16161e;
+  --card: #1a1b26;
+  --panel: #24283b;
+  --line: #363b54;
+  --edge: #5f6684;
+  --text: #c0caf5;
+  --text-quiet: #7f839e;
+  --added: #73daca;
+  --removed: #f7768e;
+  --warning: #f7768e;
+  --command: #7aa2f7;
+  --step-later: #3f4254;
+  --agent-claude-code: #d97757;
+  --agent-codex: #abca8c;
+  --agent-cursor: #8677ce;
+  --agent-antigravity: #7aabfc;
+  --agent-grok: #bd8eac;
+  --agent-opencode: #82dfeb;
+}
+[data-theme="catppuccin-mocha"] {
+  color-scheme: dark;
+  --ground: #181825;
+  --card: #1e1e2e;
+  --panel: #313244;
+  --line: #45475a;
+  --edge: #66697f;
+  --text: #cdd6f4;
+  --text-quiet: #9399b2;
+  --added: #a6e3a1;
+  --removed: #f38ba8;
+  --warning: #f38ba8;
+  --command: #89b4fa;
+  --step-later: #44465a;
+  --agent-claude-code: #d97757;
+  --agent-codex: #abca8c;
+  --agent-cursor: #8677ce;
+  --agent-antigravity: #7aabfc;
+  --agent-grok: #bd8eac;
+  --agent-opencode: #82dfeb;
+}
+[data-theme="dracula"] {
+  color-scheme: dark;
+  --ground: #21222c;
+  --card: #282a36;
+  --panel: #343746;
+  --line: #44475a;
+  --edge: #737582;
+  --text: #f8f8f2;
+  --text-quiet: #8390b7;
+  --added: #50fa7b;
+  --removed: #ff5555;
+  --warning: #ff7575;
+  --command: #8be9fd;
+  --step-later: #56575f;
+  --agent-claude-code: #d97757;
+  --agent-codex: #abca8c;
+  --agent-cursor: #8677ce;
+  --agent-antigravity: #7aabfc;
+  --agent-grok: #bd8eac;
+  --agent-opencode: #82dfeb;
+}
+[data-theme="toktok-light"] {
+  color-scheme: light;
+  --ground: #eceae4;
+  --card: #faf9f6;
+  --panel: #e0ded8;
+  --line: #dbd9d2;
+  --edge: #878581;
+  --text: #2b2b2a;
+  --text-quiet: #65655f;
+  --added: #39703f;
+  --removed: #a8443a;
+  --warning: #a14138;
+  --command: #2f5f9c;
+  --step-later: #ccccc9;
+  --agent-claude-code: #c15f3c;
+  --agent-codex: #40552a;
+  --agent-cursor: #956ed2;
+  --agent-antigravity: #1957bb;
+  --agent-grok: #97297b;
+  --agent-opencode: #2e918c;
+}
+[data-theme="solarized-light"] {
+  color-scheme: light;
+  --ground: #eee8d5;
+  --card: #fdf6e3;
+  --panel: #e3decb;
+  --line: #ddd6c1;
+  --edge: #7a8684;
+  --text: #50646a;
+  --text-quiet: #586b72;
+  --added: #687700;
+  --removed: #d5302e;
+  --warning: #b42826;
+  --command: #2076b2;
+  --step-later: #d7d6c8;
+  --agent-claude-code: #c15f3c;
+  --agent-codex: #40552a;
+  --agent-cursor: #956ed2;
+  --agent-antigravity: #1957bb;
+  --agent-grok: #97297b;
+  --agent-opencode: #2e918c;
+}
+[data-theme="gruvbox-light"] {
+  color-scheme: light;
+  --ground: #ebdbb2;
+  --card: #fbf1c7;
+  --panel: #ded1b2;
+  --line: #d5c4a1;
+  --edge: #857b69;
+  --text: #3c3836;
+  --text-quiet: #6b5f56;
+  --added: #727114;
+  --removed: #cc241d;
+  --warning: #ad2019;
+  --command: #3d7679;
+  --step-later: #d1c8a7;
+  --agent-claude-code: #c15f3c;
+  --agent-codex: #40552a;
+  --agent-cursor: #956ed2;
+  --agent-antigravity: #1957bb;
+  --agent-grok: #97297b;
+  --agent-opencode: #2e918c;
+}
+[data-theme="catppuccin-latte"] {
+  color-scheme: light;
+  --ground: #e6e9ef;
+  --card: #eff1f5;
+  --panel: #dadee6;
+  --line: #ccd0da;
+  --edge: #7f8396;
+  --text: #4c4f69;
+  --text-quiet: #666879;
+  --added: #327d22;
+  --removed: #d20f39;
+  --warning: #c20d35;
+  --command: #1d63ee;
+  --step-later: #cbcdd6;
+  --agent-claude-code: #c15f3c;
+  --agent-codex: #40552a;
+  --agent-cursor: #956ed2;
+  --agent-antigravity: #1957bb;
+  --agent-grok: #97297b;
+  --agent-opencode: #2e918c;
+}
+[data-theme="rose-pine-dawn"] {
+  color-scheme: light;
+  --ground: #f2e9e1;
+  --card: #faf4ed;
+  --panel: #e6dfd8;
+  --line: #dfdad9;
+  --edge: #88839c;
+  --text: #575279;
+  --text-quiet: #6a6781;
+  --added: #467881;
+  --removed: #a45a6f;
+  --warning: #915063;
+  --command: #286983;
+  --step-later: #d6d0d3;
+  --agent-claude-code: #c15f3c;
+  --agent-codex: #40552a;
+  --agent-cursor: #956ed2;
+  --agent-antigravity: #1957bb;
+  --agent-grok: #97297b;
+  --agent-opencode: #2e918c;
+}
+[data-theme="one-light"] {
+  color-scheme: light;
+  --ground: #eaeaeb;
+  --card: #fafafa;
+  --panel: #dededf;
+  --line: #dbdbdc;
+  --edge: #838489;
+  --text: #383a42;
+  --text-quiet: #68696d;
+  --added: #40813f;
+  --removed: #c44a3f;
+  --warning: #a63e36;
+  --command: #3a6ddc;
+  --step-later: #cfd0d2;
+  --agent-claude-code: #c15f3c;
+  --agent-codex: #40552a;
+  --agent-cursor: #956ed2;
+  --agent-antigravity: #1957bb;
+  --agent-grok: #97297b;
+  --agent-opencode: #2e918c;
+}
+[data-theme="github-light"] {
+  color-scheme: light;
+  --ground: #f0f2f5;
+  --card: #ffffff;
+  --panel: #e4e7ea;
+  --line: #d9dde2;
+  --edge: #868a8f;
+  --text: #24292e;
+  --text-quiet: #666e78;
+  --added: #208738;
+  --removed: #d73a49;
+  --warning: #be3440;
+  --command: #0366d6;
+  --step-later: #cfd0d1;
+  --agent-claude-code: #c15f3c;
+  --agent-codex: #40552a;
+  --agent-cursor: #956ed2;
+  --agent-antigravity: #1957bb;
+  --agent-grok: #97297b;
+  --agent-opencode: #2e918c;
+}
