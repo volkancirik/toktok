@@ -16,7 +16,16 @@ const RE = new RegExp(`(?<![\\w-])(?:${WORDS.join('|')})(?![\\w-])`, 'gi');
 // Code is not prose: a ```block``` or an `inline` name such as navigate() can stay. Spaces keep the place of each line.
 const blank = (s) => s.replace(/[^\n]/g, ' ');
 export const prose = (md) => md.replace(/```[\s\S]*?```/g, blank).replace(/`[^`\n]*`/g, blank);
-// The text that a reader sees on a page: no scripts, styles, code or tags.
-export const pageText = (html) => html.replace(/<(script|style|code|pre)\b[\s\S]*?<\/\1>/gi, blank).replace(/<[^>]*>/g, blank);
+// The words that a reader sees on a page: no tags, and nothing in a script, a style or code. The text is only read, never shown.
+export function pageText(html) {
+  let out = '', skip = null;
+  for (let i = 0; i < html.length; i++) {
+    if (html[i] !== '<') { out += html[i] === '\n' ? '\n' : skip ? ' ' : html[i]; continue; }
+    const end = html.indexOf('>', i), m = /^(\/?)([a-z][\w-]*)/i.exec(html.slice(i + 1, end < 0 ? html.length : end)), name = m ? m[1] + m[2].toLowerCase() : '';
+    if (!skip && ['script', 'style', 'code', 'pre'].includes(name)) skip = name; else if (skip && name === `/${skip}`) skip = null;
+    out += blank(html.slice(i, end < 0 ? html.length : end + 1)); i = end < 0 ? html.length : end;
+  }
+  return out;
+}
 
 export const badWords = (text) => [...text.matchAll(RE)].map((m) => ({ index: m.index, word: m[0] }));

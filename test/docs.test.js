@@ -30,3 +30,9 @@ test('the docs use short, plain words (ASD-STE100)', () => {
   }
   assert.deepEqual(bad, []);
 });
+test('the word check reads the words of a page, but not its tags, styles, scripts or code', () => {
+  const html = '<p>one <b>robust</b></p>\n<STYLE>.anchor{}</STYLE><script>navigate()</script><pre>surface</pre>\n<code>gate</code> end <a href="x">pivotal</a> last';
+  const t = pageText(html);
+  assert.equal(t.length, html.length); assert.equal(t.split('\n').length, 3);
+  assert.deepEqual(badWords(t).map((b) => b.word), ['robust', 'pivotal']); assert.match(t, /end +pivotal +last$/);
+});
