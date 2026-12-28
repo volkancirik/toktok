@@ -5,7 +5,7 @@ import http from 'node:http';
 import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createServer } from '../src/server.js';
+import { API, V1, createServer } from '../src/server.js';
 import { Auth } from '../src/auth.js';
 import { Link, sign } from '../public/link.js';
 import { clean } from '../src/config.js';
@@ -14,7 +14,7 @@ const calls = [], saved = [], auth = new Auth({ key: 'a'.repeat(48), save: (k) =
 let server, port, web;
 const phone = { at: null, state: 'off', allows: () => Boolean(phone.at), hosts: () => [], nice: () => null, address: () => 'http://192.168.1.9:4747', find: { tailscale: async () => null }, set: async (m) => { phone.state = m === 'off' ? 'off' : 'on'; phone.at = m === 'off' ? null : { ip: '192.168.1.9' }; } };
 before(async () => {
-  const collector = Object.assign(new EventEmitter(), { snapshot: { agents: [], errors: [] }, poll: async () => {}, publish() {}, answer: async (...a) => { calls.push(a); return { ok: true }; } });
+  const collector = Object.assign(new EventEmitter(), { agents: new Map(), snapshot: { agents: [], errors: [] }, poll: async () => {}, publish() {}, answer: async (...a) => { calls.push(a); return { ok: true }; } });
   port = 20000 + (process.pid % 20000);
   web = createServer({ collector, auth, port, getConfig: () => clean(), setConfig: (c) => c, phone, build: 'b1' }); server = web.make();
   await new Promise((ok) => server.listen(port, '127.0.0.1', ok));
@@ -44,6 +44,22 @@ test('typing into a terminal needs the key, the right host and the right origin'
   assert.equal((await post({ ...await signed(), host: 'evil.example' })).status, 403);
   assert.equal((await post({ ...await signed(), origin: 'https://evil.example' })).status, 403);
   assert.equal(calls.length, 1, 'no refused request may reach an agent');
+});
+test('the app asks under /api/v1/, and gets only the jobs of that version', async () => {
+  const h = JSON.parse((await ask('/api/v1/hello', { method: 'POST' })).body); assert.equal(h.api, API); assert.match(h.session, /^[0-9a-f]{24}$/);
+  assert.equal(JSON.parse((await ask('/api/hello', { method: 'POST' })).body).api, API);
+  assert.equal((await me().json('v1/config')).own, true);
+  calls.length = 0; await me().json('v1/answer', { key: 'k', sig: 's', index: 0 }); assert.equal(calls.length, 1);
+  for (const [p, b] of [['v1/old?q=x'], ['v1/quit', {}], ['v1/v1/config'], ['v1/', {}]]) await assert.rejects(me().json(p, b), { message: 'Not found.' }, p);
+  assert.equal((await ask('/api/v1/hello')).status, 404);
+  // The signature covers the address that the app sent. One for /api/answer does nothing under /api/v1/answer.
+  assert.equal((await post(await signed({ path: '/api/answer' }), tap, '/api/v1/answer')).status, 403); assert.equal(calls.length, 1);
+  let snap; const l = me(); await l.stream(() => {}, (x) => { snap = x; l.cut(); }, 'v1/stream'); assert.deepEqual(snap.agents, []);
+  // Each job of the version exists. A name that nobody knows gets the same answer as an address outside the version.
+  for (const name of V1.filter((x) => !['POST /api/hello', 'GET /api/stream'].includes(x))) {
+    const [method, path] = name.split(' '), at = `/api/v1/${path.slice(5)}`, body = method === 'POST' ? '{}' : '', r = await ask(at, { method, headers: await signed({ method, path: at, body }), body });
+    assert.notEqual(r.status === 404 && JSON.parse(r.body).error, 'Not found.', name);
+  }
 });
 test('a recorded request is of no use: not again, not changed, not for another job', async () => {
   calls.length = 0; const h = await signed();
