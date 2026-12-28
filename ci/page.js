@@ -10,7 +10,8 @@ import { demo, freePort, temp, until, wait } from './start.js';
 const chrome = [process.env.CHROME, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find((f) => f && existsSync(f));
 if (!chrome) { console.error('This check needs Google Chrome. Set CHROME to its path.'); process.exit(1); }
 const pictures = process.env.PICTURES || temp('pictures', true); mkdirSync(pictures, { recursive: true });
-const browser = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', '--no-first-run', '--mute-audio', '--ignore-certificate-errors', ...(process.env.CI ? ['--no-sandbox'] : []), `--user-data-dir=${temp('chrome')}`, 'about:blank']);
+// The pages run at the same time. Chrome must not slow down the ones behind, because a touch ends only when its page draws.
+const browser = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', '--no-first-run', '--mute-audio', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--ignore-certificate-errors', ...(process.env.CI ? ['--no-sandbox'] : []), `--user-data-dir=${temp('chrome')}`, 'about:blank']);
 let log = ''; browser.stderr.on('data', (d) => (log += d));
 const wsUrl = await until('Chrome starts', () => log.match(/listening on (ws:\S+)/)?.[1], 60000).catch((e) => { console.error(e.message, log.slice(-1500)); process.exit(1); }), ws = new WebSocket(wsUrl);
 await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no; });
@@ -31,7 +32,7 @@ await send('Target.createTarget', { url: 'about:blank' });
 const SIZES = { computer: { width: 1280, height: 900 }, phone: { width: 390, height: 844, mobile: true } };
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1', ANDROID = 'Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Mobile Safari/537.36';
 async function visit(name, size, url, { allowed = null, agent = IPHONE, first = '', permissions } = {}) {
-  const { browserContextId } = await send('Target.createBrowserContext'), { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId }), { sessionId: s } = await send('Target.attachToTarget', { targetId, flatten: true }), errors = [];
+  const { browserContextId } = await send('Target.createBrowserContext'), { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId, newWindow: true }), { sessionId: s } = await send('Target.attachToTarget', { targetId, flatten: true }), errors = [];
   pages.set(s, errors); for (const d of ['Runtime', 'Log', 'Page']) await send(`${d}.enable`, {}, s);
   await send('Emulation.setDeviceMetricsOverride', { deviceScaleFactor: 1, mobile: false, ...SIZES[size] }, s);
   if (size === 'phone') { await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 }, s); await send('Emulation.setUserAgentOverride', { userAgent: agent }, s); await send('Emulation.setEmulatedMedia', { features: [{ name: 'hover', value: 'none' }, { name: 'pointer', value: 'coarse' }] }, s); }
