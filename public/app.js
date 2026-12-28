@@ -217,9 +217,9 @@ class Card {
     const send = (button, job) => { if (this.ask.classList.contains('sent')) return; this.ask.classList.add('sent'); button.classList.add('pick'); job().then(() => { S.quiet = Date.now(); }, (e) => { toast(e.message); this.ask.classList.remove('sent'); button.classList.remove('pick'); }); };
     const opt = (label, key, alt, note, job) => { const b = el(`button.opt${alt ? '.alt' : ''}`, { onclick: () => send(b, job) }, key && el('i', {}, key), el('span', {}, label, note && el('em', {}, note))); return b; };
     if (m) {
-      const alts = m.kind !== 'question', few = m.options.length <= 3;
+      const alts = m.kind !== 'question', few = m.options.filter((o) => !o.free).length <= 3;
       const yes = m.options.findIndex((o) => !/^(no\b|reject|deny|refuse|quit|skip|cancel|exit)/i.test(o.label));
-      const list = m.options.map((o, i) => opt((o.checked === undefined ? '' : o.checked ? '☑ ' : '☐ ') + o.label, String(i + 1), alts && i !== yes, few && !alts && o.note, () => api('answer', { key: a.key, sig: m.sig, index: i })));
+      const list = m.options.map((o, i) => (o.free ? el('button.opt.alt', { onclick: () => openOwn(this.a, m, i) }, el('i', {}, String(i + 1)), el('span', {}, o.label)) : opt((o.checked === undefined ? '' : o.checked ? '☑ ' : '☐ ') + o.label, String(i + 1), alts && i !== yes, few && !alts && o.note, () => api('answer', { key: a.key, sig: m.sig, index: i }))));
       const brief = m.options.length === 2 && m.options.every((o) => o.label.length < 16);
       this.ask.replaceChildren(...[!(m.kind === 'approval' && m.command) && el('h4', {}, m.title), brief ? el('div.pair', {}, list) : list].flat().filter(Boolean));
     } else if (a.panel) this.ask.replaceChildren(el('button.opt', { onclick: () => openChat(this.a) }, el('span', {}, `See the window "${a.panel.title}"`)));
@@ -349,6 +349,22 @@ try { for (const [k, t] of JSON.parse(sessionStorage.getItem('toktok-drafts') ||
 $('shade').addEventListener('click', closeSheet);
 
 const grow = (t) => { t.style.height = '38px'; t.style.height = `${Math.min(120, t.scrollHeight)}px`; };
+// The Return key of a phone. iOS can send it while it still holds a word for its suggestions, and then the keydown says "composing". A pasted line break is no Return key.
+const returnKey = (e) => /^insert(LineBreak|Paragraph)$/.test(e.inputType);
+// "Type something else": your own answer to a question of the agent. TokTok types it into the field of the menu, and then presses Enter.
+function openOwn(a, m, index) {
+  let busy = false;
+  const box = el('textarea', { rows: 1, placeholder: 'Your answer', enterKeyHint: 'send', spellcheck: true, onbeforeinput: (e) => { if (returnKey(e)) { e.preventDefault(); post(); } }, oninput: () => { grow(box); go.disabled = busy || !box.value.trim(); }, onkeydown: (e) => { e.stopPropagation(); if (e.key === 'Escape') return closeSheet(); if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); post(); } } });
+  const go = el('button.go', { disabled: true, 'aria-label': 'Send', onclick: () => post() }, icon('up', 20));
+  const post = async () => {
+    const text = box.value.trim(); if (busy || !text) return;
+    busy = true; go.disabled = true; box.disabled = true;
+    try { await api('answer', { key: a.key, sig: m.sig, index, text }, 30000); S.quiet = Date.now(); if (S.sheet?.own === box) closeSheet(); } catch (e) { toast(e.message); }
+    busy = false; box.disabled = false; go.disabled = !box.value.trim();
+  };
+  openSheet(m.title, false, el('div.write.own', {}, el('div.field', {}, box), go)); S.sheet.own = box;
+  box.focus();
+}
 function openChat(a, words = '') {
   const list = el('div.chat'), note = el('div.note', { hidden: true }), keys = el('div.wkeys', { hidden: true });
   const pic = el('div.photo', { hidden: true }); let photo = null, making = null;
@@ -720,21 +736,30 @@ function openTerm(a) {
   const pre = el('pre', { tabIndex: 0 }), key = (n, t) => el('button', { onclick: () => attempt(api('key', { key: a.key, name: n })).then(tick) }, t);
   // A long text wraps, and the box grows until all its lines show, up to almost half of the terminal. A line break in a terminal is Enter, so a pasted one becomes a space: the box shows what TokTok types.
   const fitLine = () => { line.style.height = 'auto'; line.style.height = `${Math.min(line.scrollHeight, $('term').clientHeight * .45)}px`; };
-  const line = el('textarea', { rows: 1, placeholder: 'Type into the real terminal', spellcheck: false, autocapitalize: 'off', oninput: () => { if (/[\r\n]/.test(line.value)) { const at = line.selectionStart; line.value = line.value.replace(/\r?\n|\r/g, ' '); line.setSelectionRange(at, at); } fitLine(); }, onkeydown: async (e) => { e.stopPropagation(); if (e.key === 'Escape') return closeTerm(); if (e.key !== 'Enter' || e.isComposing) return; e.preventDefault(); const t = line.value; line.value = ''; fitLine(); if (t) { if (!(await attempt(api('type', { key: a.key, text: t })))) { line.value = t; fitLine(); return; } await new Promise((r) => setTimeout(r, 200)); } await attempt(api('key', { key: a.key, name: 'enter' })); tick(); } });
+  const enter = async () => { const t = line.value; line.value = ''; fitLine(); if (t) { if (!(await attempt(api('type', { key: a.key, text: t })))) { line.value = t; fitLine(); return; } await new Promise((r) => setTimeout(r, 200)); } await attempt(api('key', { key: a.key, name: 'enter' })); tick(); };
+  const line = el('textarea', { rows: 1, enterKeyHint: 'send', placeholder: 'Type into the real terminal', spellcheck: false, autocapitalize: 'off', autocorrect: 'off', onfocus: () => $('term').classList.add('typing'), onblur: () => $('term').classList.remove('typing'), onbeforeinput: (e) => { if (returnKey(e)) { e.preventDefault(); enter(); } }, oninput: () => { if (/[\r\n]/.test(line.value)) { const at = line.selectionStart; line.value = line.value.replace(/\r?\n|\r/g, ' '); line.setSelectionRange(at, at); } fitLine(); }, onkeydown: async (e) => { e.stopPropagation(); if (e.key === 'Escape') return closeTerm(); if (e.key !== 'Enter' || e.isComposing) return; e.preventDefault(); enter(); } });
   $('term').replaceChildren(pre, el('div.tbar', {}, el('button.back', { onclick: closeTerm }, 'Turn back'), el('span.t', {}, `${a.label}  ${a.title}`), line, key('up', '↑'), key('down', '↓'), key('enter', 'Enter'), key('tab', 'Tab'), key('esc', 'Esc'), el('button', { onclick: (e) => { S.term.big = !S.term.big; e.target.textContent = S.term.big ? 'Fit' : 'A+'; S.term.was = ''; tick(); } }, 'A+')));
-  $('term').hidden = false;
+  $('term').hidden = false; seenPart();
   const mine = S.term;
   async function tick() {
     if (S.term !== mine) return; clearTimeout(mine.timer);
     try {
       const r = await api(`screen?key=${encodeURIComponent(a.key)}`), text = r.screen.replace(/\s+$/, '');
       if (S.term !== mine) return;
-      if (text !== mine.was) { const low = !mine.was || pre.scrollHeight - pre.scrollTop - pre.clientHeight < 40; mine.was = text; const room = pre.clientWidth || 750; pre.style.fontSize = `${mine.big ? 12 : Math.min(12, room / (r.cols * .6022))}px`; pre.textContent = text; if (low) pre.scrollTop = 1e9; }
+      // A phone that stands up has room for few characters. Below 6 px the lines scroll to the side, and a turned phone has bigger text.
+      if (text !== mine.was) { const low = !mine.was || pre.scrollHeight - pre.scrollTop - pre.clientHeight < 40; mine.was = text; const room = pre.clientWidth || 750; pre.style.fontSize = `${mine.big ? 12 : Math.max(6, Math.min(12, room / (r.cols * .6022)))}px`; pre.textContent = text; if (low) pre.scrollTop = 1e9; }
     } catch (e) { toast(e.message); return closeTerm(); }
     mine.timer = setTimeout(tick, 600);
   }
   tick();
 }
+// The keyboard of a phone covers the lower part of the page. The terminal takes the part that you can see, and fits its text again when you turn the phone.
+function seenPart() { const t = $('term'), v = visualViewport; if (!v || t.hidden) return; t.style.setProperty('--seen-h', `${Math.round(v.height)}px`); t.style.setProperty('--seen-top', `${Math.round(v.offsetTop)}px`); }
+// After a turn, iOS can give the size of the keyboard some moments late, so the terminal measures again for a while.
+const seenSoon = () => { for (const ms of [0, 150, 400, 800, 1500]) setTimeout(seenPart, ms); };
+visualViewport?.addEventListener('resize', seenPart); visualViewport?.addEventListener('scroll', seenPart);
+addEventListener('resize', () => { if (S.term) { S.term.was = ''; seenSoon(); } });
+addEventListener('focusin', (e) => { if (S.term && $('term').contains(e.target)) seenSoon(); });
 function closeTerm() { if (!S.term) return; clearTimeout(S.term.timer); S.term = null; $('term').hidden = true; $('phone').classList.remove('wide'); activate(); }
 
 /* ---------- sound, banner, nav ---------- */

@@ -10,8 +10,16 @@ const labels = (m) => m.options.map((o) => o.label), keys = (m) => m.options.map
 test('Claude Code: a question with notes', () => {
   const m = parseMenu(`❯ Ask me one question.\n\n${rule}\n  Ask · Colour\n\n  Which colour is the most useless?\n\n  ❯ 1. Beige\n       The colour of old office computers and plain walls.\n    2. Grey\n       The colour of rain clouds and concrete.\n    3. Brown\n       The colour of mud and cardboard.\n    4. Type something else\n\n  ↑/↓ to … · enter to select · esc to cancel\n`);
   assert.equal(m.kind, 'question'); assert.equal(m.title, 'Which colour is the most useless?');
-  assert.deepEqual(labels(m), ['Beige', 'Grey', 'Brown', 'Type something else']); assert.deepEqual(keys(m), [['1'], ['2'], ['3'], ['4']]);
+  assert.deepEqual(labels(m), ['Beige', 'Grey', 'Brown', 'Type something else']); assert.deepEqual(keys(m), [['1'], ['2'], ['3'], [KEY.down, KEY.down, KEY.down]]);
   assert.equal(m.options[1].note, 'The colour of rain clouds and concrete.');
+});
+// The real screen. The digit 4 picks nothing here, because "Type something else" is a field.
+const colours = (at = 1) => `❯ Ask me one question.\n\n${rule}\n  Ask · Colour\n\n  Which colour is the most useless?\n\n${['Beige', 'Grey', 'Brown', 'Type something else'].map((l, i) => `  ${i + 1 === at ? '❯' : ' '} ${i + 1}. ${l}`).join('\n')}\n\n  ↑/↓ to … · enter to select · esc to cancel\n`;
+test('Claude Code: "Type something else" is a field, and the arrows take the cursor there', () => {
+  const m = parseMenu(colours());
+  assert.equal(m.cursor, 0); assert.equal(m.options[3].free, true); assert.deepEqual(m.options[3].keys, [KEY.down, KEY.down, KEY.down]);
+  assert.equal(m.options[0].free, undefined, 'only that line is a field');
+  const up = parseMenu(colours(4)); assert.equal(up.cursor, 3); assert.deepEqual(up.options[3].keys, [], 'the cursor is there already'); assert.equal(up.sig, m.sig, 'the cursor is no part of the menu');
 });
 test('Claude Code: approval of a command', () => {
   const m = parseMenu(`❯ Run: rm -r old3.\n${rule}\n Bash command\n\n Delete the old3 folder and its contents\n\n${dash}\n rm -r old3\n${dash}\n Runs in ~/probe\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and always allow access to /probe/old3 from this project\n   3. Yes, and switch to auto mode\n   4. No\n\n tab to amend · ctrl+x r to report unwanted prompt · esc to cancel\n`);

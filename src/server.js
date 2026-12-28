@@ -50,7 +50,7 @@ export function createServer({ apps = null, computers = null, collector, auth, g
     'GET /api/commands': (b, q) => collector.commands(q.get('key')),
     'POST /api/panel': (b) => collector.panel(b.key, b.name),
     // until: the end time of the request. A message can wait behind another one, and it must not go out after the page gave up.
-    'POST /api/answer': (b, q) => collector.answer(b.key, b.sig, b.index, end(q)),
+    'POST /api/answer': (b, q) => collector.answer(b.key, b.sig, b.index, b.text, end(q)),
     'POST /api/say': (b, q) => collector.say(b.key, b.text, b.photo, null, b.file, end(q)),
     'POST /api/heart': (b, q) => { const c = getConfig(), what = b.double ? c.buttons.doubleTap : c.buttons.heart; return collector.heart(b.key, what === 'continue' ? c.continueText : what === 'thumbs' ? c.thumbsText : '', what === 'continue', end(q)); },
     'POST /api/continue': (b, q) => collector.say(b.key, getConfig().continueText, null, null, null, end(q)),

@@ -197,8 +197,8 @@ a.item { color: inherit; text-decoration: none; } .item > svg { flex: none; }
 /* The text box has a row of its own, as wide as the terminal. The keys and the title share the row below it. */
 .tbar { flex: none; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding-top: 7px; font-size: 12px; } .tbar button { background: var(--field); border-radius: 7px; padding: 5px 10px; font-weight: 600; } .tbar textarea { order: -1; flex: 1 0 100%; min-width: 0; display: block; resize: none; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: none; background: var(--field); border-radius: 8px; padding: 7px 12px; font: 13px/18px var(--mono); } .tbar .t { flex: 1; min-width: 0; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .tbar .back { background: var(--strong); color: var(--on-strong); }
 
-/* on a real phone there is no drawn phone */
-@media (max-width: 520px) and (hover: none) {
+/* on a real phone there is no drawn phone, also when you turn it on its side */
+@media (max-width: 520px) and (hover: none), (max-height: 520px) and (hover: none) and (pointer: coarse) {
   :root { --navh: calc(56px + env(safe-area-inset-bottom)); }
   body { background: var(--bg); display: block; }
   .card::after { inset: 3px; border-radius: 24px; } @media (display-mode: standalone) { .card::after { border-radius: 50px; } }
@@ -209,7 +209,20 @@ a.item { color: inherit; text-decoration: none; } .item > svg { flex: none; }
   .status { height: env(safe-area-inset-top, 0px); padding: 0; visibility: hidden; } .tabs { padding-top: 12px; } .col { top: calc(66px + env(safe-area-inset-top)); } .page { padding-top: calc(14px + env(safe-area-inset-top)); } .banner { top: calc(10px + env(safe-area-inset-top)); }
   @media (max-height: 740px) { .needs .cap p, .needs .full { display: none; } }
   .tbar textarea { font-size: 16px; line-height: 20px; } /* a smaller text makes the iPhone zoom in */
-  .phone.wide { transform: none; } .term { width: 100dvh; height: 100dvw; padding: 10px 24px 10px calc(16px + env(safe-area-inset-top)); }
+  /* The terminal stands as the phone stands. It takes only the part above the keyboard, so the text box stays in view. */
+  .phone.wide { transform: none; } .term { left: 0; top: 0; width: 100%; height: var(--seen-h, 100%); transform: translateY(var(--seen-top, 0px)); animation: none; padding: calc(8px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left)); }
+}
+/* A turned phone is low, and its camera is at one side. Smaller parts keep clear of each other and of the camera. */
+@media (orientation: landscape) and (max-height: 520px) and (hover: none) and (pointer: coarse) {
+  .col { left: calc(18px + env(safe-area-inset-left)); right: calc(70px + env(safe-area-inset-right)); top: 58px; bottom: 14px; }
+  .rail { right: calc(6px + env(safe-area-inset-right)); bottom: 10px; transform: scale(.7); transform-origin: 100% 100%; }
+  /* The card needs all the height, because a command must show in full before you approve it. The bar of pages comes back when you turn the phone up. */
+  :root { --navh: 0px; } .nav { display: none; } .tabs .find { right: calc(14px + env(safe-area-inset-right)); } .demo { top: 38px; }
+  .big { font-size: 24px; } .big.m { font-size: 20px; line-height: 25px; } .big.s { font-size: 17px; }
+  .cap { padding-top: 6px; font-size: 13px; line-height: 17px; } .cap h3 { font-size: 14px; margin: 0; } .cap p, .cap .fact { display: none; }
+  .ask { padding-top: 6px; } .ask h4 { margin-bottom: 6px; -webkit-line-clamp: 2; } .opt { padding: 7px 12px; }
+  /* iOS tells the page nothing about the keyboard of a turned phone, and the keyboard covers the lower half. So the text box is at the top, and while you type, the newest lines are just below it. */
+  .term .tbar { order: -1; padding: 0 0 6px; } .term.typing pre { flex: none; height: 20vh; }
 }
 /* Code has no tighter letters: each character of a command must stand clear. */
 .pane, .msg pre, .msg code, .line, .bars, .path, .cmdline, .suggest b, .tbar textarea, .set textarea, .form textarea.few { letter-spacing: 0; }

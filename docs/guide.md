@@ -25,12 +25,13 @@ The card that you watch does not move. If a different agent needs you, a banner 
 | You do | The agent gets |
 | --- | --- |
 | Tap a choice | that answer |
+| Tap "Type something else", then write | your own words in the field of the menu, then Enter. TokTok presses Enter only after the screen of the agent shows your words |
 | Tap two times, or tap the heart | 👍 as a message, with the words that it is not an approval. If the agent asks you something, TokTok sends no heart |
 | Comment | your message |
 | Snooze | nothing. The card goes away for 30 minutes, or until it needs you |
 | Share | nothing. You send its last answer to a different agent |
 | Stop, two taps | the key that stops its work. The agent stays open |
-| Full terminal | nothing. You see the real screen, and you can type into it |
+| Full terminal | nothing. You see the real screen, and you can type into it. On a phone, turn the phone for bigger text |
 | + on the picture | nothing. You pin the agent to Following |
 | + at the bottom | a new agent starts in a new tab |
 

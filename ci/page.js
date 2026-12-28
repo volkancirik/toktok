@@ -34,7 +34,7 @@ async function visit(name, size, url, { allowed = null, agent = IPHONE, first = 
   const { browserContextId } = await send('Target.createBrowserContext'), { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId }), { sessionId: s } = await send('Target.attachToTarget', { targetId, flatten: true }), errors = [];
   pages.set(s, errors); for (const d of ['Runtime', 'Log', 'Page']) await send(`${d}.enable`, {}, s);
   await send('Emulation.setDeviceMetricsOverride', { deviceScaleFactor: 1, mobile: false, ...SIZES[size] }, s);
-  if (size === 'phone') { await send('Emulation.setUserAgentOverride', { userAgent: agent }, s); await send('Emulation.setEmulatedMedia', { features: [{ name: 'hover', value: 'none' }, { name: 'pointer', value: 'coarse' }] }, s); }
+  if (size === 'phone') { await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 }, s); await send('Emulation.setUserAgentOverride', { userAgent: agent }, s); await send('Emulation.setEmulatedMedia', { features: [{ name: 'hover', value: 'none' }, { name: 'pointer', value: 'coarse' }] }, s); }
   if (first) await send('Page.addScriptToEvaluateOnNewDocument', { source: first }, s);
   if (permissions) { await send('Browser.grantPermissions', { origin: new URL(url).origin, permissions, browserContextId }); await send('ServiceWorker.enable', {}, s); }
   await send('Page.navigate', { url }, s);
@@ -44,7 +44,9 @@ async function visit(name, size, url, { allowed = null, agent = IPHONE, first = 
     // A real press at the middle of the element, so a thing that lies over it also fails the check. It waits until the element stands still.
     async tap(what, find) {
       const at = await p.see(what, `(() => { const e = ${find}; if (!e || document.getAnimations().some((m) => m.playState === 'running' && m.effect.getTiming().iterations !== Infinity && m.effect.target?.contains(e))) return; const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2; return e.contains(document.elementFromPoint(x, y)) && { x, y }; })()`);
-      for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 }, s);
+      // A phone gets a finger, not a mouse.
+      if (size === 'phone') { await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] }, s); await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }, s); }
+      else for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 }, s);
     },
     async press(key) { for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, ...(key.length === 1 && type === 'keyDown' && { text: key }) }, s); },
     async picture(what) { await js("Promise.race([new Promise((r) => setTimeout(r, 1500)), Promise.all(document.getAnimations().filter((m) => m.effect.getTiming().iterations !== Infinity).map((m) => m.finished))]).then(() => 1, () => 1)"); assert.doesNotMatch(await js('document.body.innerText'), /^\s*(false|undefined|null|NaN)\s*$|\[object /m, `${name}: a value that is no text for people`); const { data } = await send('Page.captureScreenshot', {}, s); writeFileSync(path.join(pictures, `${[name, what].join(' ').trim().replaceAll(' ', '-')}.png`), Buffer.from(data, 'base64')); },
@@ -59,7 +61,7 @@ async function visit(name, size, url, { allowed = null, agent = IPHONE, first = 
 const button = (text, inside = 'document') => `[...${inside}.querySelectorAll('button')].find((b) => b.textContent.includes('${text}') && b.offsetParent)`;
 const badge = "+(document.querySelector('.badge')?.textContent || 0)";
 
-const [t, u, v] = await Promise.all([demo(), demo(), demo()]), web = (name) => pathToFileURL(path.resolve('docs', name)).href;
+const [t, u, v, w] = await Promise.all([demo(), demo(), demo(), demo()]), web = (name) => pathToFileURL(path.resolve('docs', name)).href;
 async function use(name, size, url) {
   const p = await visit(name, size, url);
   await p.see('a card with choices', "document.querySelector('.card .opt')");
@@ -104,6 +106,33 @@ async function use(name, size, url) {
   await pick('nord'); await p.see('the theme Nord', `document.documentElement.dataset.theme === 'nord' && ${ground} === '#272c36'`); await p.picture('nord');
   await p.js('setTimeout(() => location.reload()), 1'); await p.see('Nord after a reload', "document.readyState === 'complete' && document.documentElement.dataset.theme === 'nord' && document.querySelector('.card')");
   await p.tap('Settings', button('Settings', "document.getElementById('nav')")); await pick(''); await p.see('the colors of the system', "!document.documentElement.dataset.theme && !localStorage.getItem('toktok-theme')");
+  await p.end();
+}
+// A phone in the hand: your own answer to a question, and the terminal while the phone stands and when you turn it.
+async function byTouch(name, url) {
+  const p = await visit(name, 'phone', url), sheet = "document.getElementById('sheet')", nav = "document.getElementById('nav')", page = "document.getElementById('page')", term = "document.getElementById('term')", box = `${term}.querySelector('textarea')`;
+  const inView = (css) => `[...document.querySelectorAll('${css}')].find((e) => { const r = e.getBoundingClientRect(); return r.width && r.top >= 0 && r.bottom <= innerHeight; })`, type = (text) => send('Input.insertText', { text }, p.session);
+  await p.see('a card with choices', "document.querySelector('.card .opt')");
+  await p.tap('Inbox', button('Inbox', nav)); await p.tap('the weather card', button('weather-app', page)); await wait(400);
+  await p.tap('Type something else', button('Type something else')); await p.see('a text box for your own answer, with the keyboard', `document.activeElement === ${sheet}.querySelector('textarea')`);
+  await type('Dots for each hour'); await p.picture('own-answer'); await p.press('Enter');
+  await p.see('the answer went out', `${sheet}.hidden && ![...document.querySelectorAll('.card .opt')].some((b) => b.textContent.includes('Type something else'))`);
+  // The terminal has no turn of its own on a phone. You turn the phone, and the terminal follows.
+  const fills = `(() => { const t = ${term}, r = t.getBoundingClientRect(), m = new DOMMatrix(getComputedStyle(t).transform); return !t.hidden && m.b === 0 && m.c === 0 && Math.round(r.width) === innerWidth && r.height <= innerHeight + 1 && r.height > innerHeight * .9; })()`;
+  await p.tap('Share', inView('.card [aria-label=Share]')); await p.tap('Full terminal', button('Full terminal', sheet));
+  await p.see('the terminal stands as the phone stands, and fills the screen', fills);
+  await p.tap('the text box of the terminal', box); await p.see('the text box has the keyboard', `document.activeElement === ${box}`);
+  await type('ls -la'); await p.see('the words in the text box', `${box}.value === 'ls -la'`); await p.picture('terminal');
+  const font = "parseFloat(document.querySelector('#term pre').style.fontSize)", small = await p.js(font);
+  await send('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 1, mobile: true, screenOrientation: { type: 'landscapePrimary', angle: 90 } }, p.session);
+  await p.see('the turned terminal fills the turned screen', fills); await p.see('bigger text in the turned terminal', `${font} > ${small}`);
+  await p.see('the words stay, in a wide text box', `${box}.value === 'ls -la' && ${box}.offsetWidth > innerWidth * .7`); await p.picture('terminal-turned');
+  await p.tap('Turn back', button('Turn back', term));
+  // A command must show in full before you approve it, also in the low screen of a turned phone.
+  await p.js("document.querySelector('.card[data-key=\"demo-1\"]').scrollIntoView(); 1"); await wait(700);
+  await p.see('the whole command of an approval in the turned phone', "(() => { const c = document.querySelector('.card[data-key=\"demo-1\"] .cmd'), r = c?.getBoundingClientRect(), q = c?.closest('.scene').getBoundingClientRect(); return r && r.height > 10 && r.top >= q.top - 1 && r.bottom <= q.bottom + 1 && c.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })()"); await p.picture('approval-turned');
+  await p.see('the turned feed fills the screen', "(() => { const r = document.getElementById('phone').getBoundingClientRect(); return document.getElementById('term').hidden && Math.round(r.width) === innerWidth && Math.round(r.height) === innerHeight; })()"); await p.picture('feed-turned');
+  await send('Emulation.setDeviceMetricsOverride', { ...SIZES.phone, deviceScaleFactor: 1, screenOrientation: { type: 'portraitPrimary', angle: 0 } }, p.session);
   await p.end();
 }
 // The parts around the feed: old chats, the files of an agent, a drawing on a picture, and tasks for the agent.
@@ -173,7 +202,7 @@ const part = async (name, job) => { if (name.includes(process.env.ONLY ?? '')) a
 try {
   await Promise.all([
     part('notifications', notifications),
-    part('TokTok on a computer', (n) => use(n, 'computer', `${t.base}/#k=${t.key}`)), part('More of TokTok on a computer', (n) => around(n, 'computer', `${u.base}/#k=${u.key}`)), part('More of TokTok on a phone', (n) => around(n, 'phone', `${v.base}/#k=${v.key}`)),
+    part('TokTok on a computer', (n) => use(n, 'computer', `${t.base}/#k=${t.key}`)), part('More of TokTok on a computer', (n) => around(n, 'computer', `${u.base}/#k=${u.key}`)), part('More of TokTok on a phone', (n) => around(n, 'phone', `${v.base}/#k=${v.key}`)), part('TokTok on a phone, by touch', (n) => byTouch(n, `${w.base}/#k=${w.key}`)),
     part('TokTok with a wrong key', async () => { const p = await visit('TokTok with a wrong key', 'computer', `${t.base}/#k=mac.${'0'.repeat(48)}`, { allowed: /403/ }); await p.see('no access', "document.body.textContent.includes('Open TokTok from a terminal')"); await p.end(); }),
     ...['computer', 'phone'].map((size) => part(`landing page on a ${size}`, async (name) => {
       const p = await visit(name, size, web('index.html'));
@@ -186,5 +215,5 @@ try {
     await use('TokTok on a phone', 'phone', url);
   } else await use('TokTok on a phone', 'phone', `${t.base}/#k=${t.key}`); });
   assert.doesNotMatch(t.text(), /Error/); console.log(`Pictures: ${pictures}`);
-} catch (e) { console.error(e.message, t.text()); process.exitCode = 1; } finally { for (const x of [t, u, v]) x.stop(); browser.kill(); ws.close(); }
+} catch (e) { console.error(e.message, t.text()); process.exitCode = 1; } finally { for (const x of [t, u, v, w]) x.stop(); browser.kill(); ws.close(); }
 process.exit();                                                // the server for the notifications runs in this program
