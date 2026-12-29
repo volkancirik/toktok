@@ -5,6 +5,9 @@ node_modules
 temp/
 
 # The iPhone app: what Xcode makes on one computer
+ios/*.xcodeproj/
+.build/
+.swiftpm/
 xcuserdata/
 *.xcuserstate
 DerivedData/

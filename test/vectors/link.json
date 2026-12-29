@@ -1,0 +1,185 @@
+{
+ "about": "Cases that the server and each app must agree on. test/vectors.test.js checks them against the server, and each app checks them against its own code. The keys are made up.",
+ "cases": [
+  {
+   "about": "the same Wi-Fi",
+   "link": "http://192.168.1.20:4747/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef",
+   "ok": true,
+   "id": "0a1b2c3d",
+   "k": "deadbeefdeadbeefdeadbeefdeadbeef",
+   "base": "http://192.168.1.20:4747"
+  },
+  {
+   "about": "Tailscale with a certificate",
+   "link": "https://mac.example.ts.net:4747/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef",
+   "ok": true,
+   "id": "0a1b2c3d",
+   "k": "deadbeefdeadbeefdeadbeefdeadbeef",
+   "base": "https://mac.example.ts.net:4747"
+  },
+  {
+   "about": "a Tailscale address",
+   "link": "http://100.101.102.103:4747/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef",
+   "ok": true,
+   "id": "0a1b2c3d",
+   "k": "deadbeefdeadbeefdeadbeefdeadbeef",
+   "base": "http://100.101.102.103:4747"
+  },
+  {
+   "about": "no port",
+   "link": "http://10.0.0.5/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef",
+   "ok": true,
+   "id": "0a1b2c3d",
+   "k": "deadbeefdeadbeefdeadbeefdeadbeef",
+   "base": "http://10.0.0.5"
+  },
+  {
+   "about": "the default port of http goes away",
+   "link": "http://10.0.0.5:80/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef",
+   "ok": true,
+   "id": "0a1b2c3d",
+   "k": "deadbeefdeadbeefdeadbeefdeadbeef",
+   "base": "http://10.0.0.5"
+  },
+  {
+   "about": "the default port of https goes away",
+   "link": "https://192.168.1.20:443/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef",
+   "ok": true,
+   "id": "0a1b2c3d",
+   "k": "deadbeefdeadbeefdeadbeefdeadbeef",
+   "base": "https://192.168.1.20"
+  },
+  {
+   "about": "this computer",
+   "link": "http://localhost:4747/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef",
+   "ok": true,
+   "id": "0a1b2c3d",
+   "k": "deadbeefdeadbeefdeadbeefdeadbeef",
+   "base": "http://localhost:4747"
+  },
+  {
+   "about": "this computer by number",
+   "link": "http://127.0.0.1:4747/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef",
+   "ok": true,
+   "id": "0a1b2c3d",
+   "k": "deadbeefdeadbeefdeadbeefdeadbeef",
+   "base": "http://127.0.0.1:4747"
+  },
+  {
+   "about": "spaces around the link go away",
+   "link": "  http://172.16.0.9:4747/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef  \n",
+   "ok": true,
+   "id": "0a1b2c3d",
+   "k": "deadbeefdeadbeefdeadbeefdeadbeef",
+   "base": "http://172.16.0.9:4747"
+  },
+  {
+   "about": "the last address of 172.16.0.0/12",
+   "link": "http://172.31.255.255:4747/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef",
+   "ok": true,
+   "id": "0a1b2c3d",
+   "k": "deadbeefdeadbeefdeadbeefdeadbeef",
+   "base": "http://172.31.255.255:4747"
+  },
+  {
+   "about": "capital letters in the scheme",
+   "link": "HTTP://192.168.1.20:4747/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef",
+   "ok": true,
+   "id": "0a1b2c3d",
+   "k": "deadbeefdeadbeefdeadbeefdeadbeef",
+   "base": "http://192.168.1.20:4747"
+  },
+  {
+   "about": "a path and a query before the key",
+   "link": "http://192.168.1.20:4747/some/path?x=1#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef",
+   "ok": true,
+   "id": "0a1b2c3d",
+   "k": "deadbeefdeadbeefdeadbeefdeadbeef",
+   "base": "http://192.168.1.20:4747"
+  },
+  {
+   "about": "not http",
+   "link": "ftp://192.168.1.20/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef",
+   "ok": false,
+   "why": "link"
+  },
+  {
+   "about": "no key",
+   "link": "http://192.168.1.20:4747/",
+   "ok": false,
+   "why": "link"
+  },
+  {
+   "about": "capital letters in the key",
+   "link": "http://192.168.1.20:4747/#k=0A1B2C3D.DEADBEEFDEADBEEFDEADBEEFDEADBEEF",
+   "ok": false,
+   "why": "link"
+  },
+  {
+   "about": "a short key",
+   "link": "http://192.168.1.20:4747/#k=0a1b2c3d.deadbeef",
+   "ok": false,
+   "why": "link"
+  },
+  {
+   "about": "more after the key",
+   "link": "http://192.168.1.20:4747/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef&x=1",
+   "ok": false,
+   "why": "link"
+  },
+  {
+   "about": "a user name in the address",
+   "link": "http://me@192.168.1.20:4747/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef",
+   "ok": false,
+   "why": "link"
+  },
+  {
+   "about": "no link",
+   "link": "not a link",
+   "ok": false,
+   "why": "link"
+  },
+  {
+   "about": "an address on the internet",
+   "link": "http://8.8.8.8:4747/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef",
+   "ok": false,
+   "why": "near"
+  },
+  {
+   "about": "a Tailscale name without https",
+   "link": "http://mac.example.ts.net:4747/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef",
+   "ok": false,
+   "why": "near"
+  },
+  {
+   "about": "a name on the internet",
+   "link": "https://example.com/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef",
+   "ok": false,
+   "why": "near"
+  },
+  {
+   "about": "after 172.16.0.0/12",
+   "link": "http://172.32.0.1/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef",
+   "ok": false,
+   "why": "near"
+  },
+  {
+   "about": "after 100.64.0.0/10",
+   "link": "http://100.128.0.1/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef",
+   "ok": false,
+   "why": "near"
+  },
+  {
+   "about": "an IPv6 address",
+   "link": "http://[::1]:4747/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef",
+   "ok": false,
+   "why": "near"
+  },
+  {
+   "about": "a name that starts with a local address",
+   "link": "http://192.168.1.20.example.com/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef",
+   "ok": false,
+   "why": "near"
+  }
+ ]
+}

@@ -1,0 +1,65 @@
+{
+ "about": "Cases that the server and each app must agree on. test/vectors.test.js checks them against the server, and each app checks them against its own code. The keys are made up.",
+ "cases": [
+  {
+   "about": "a GET has an empty body",
+   "k": "deadbeefdeadbeefdeadbeefdeadbeef",
+   "id": "0a1b2c3d",
+   "session": "0a1b2c3d4e5f0a1b2c3d4e5f",
+   "n": 1,
+   "method": "GET",
+   "path": "/api/v1/config",
+   "body": "",
+   "sig": "e97de80b1309aef55fd64bfe94d967707121da795473e02881cf7dc411ffce72",
+   "header": "0a1b2c3d:0a1b2c3d4e5f0a1b2c3d4e5f:1:e97de80b1309aef55fd64bfe94d967707121da795473e02881cf7dc411ffce72"
+  },
+  {
+   "about": "a POST signs the path with its query, and the exact body",
+   "k": "c0ffee00c0ffee00c0ffee00c0ffee00",
+   "id": "0a1b2c3d",
+   "session": "0a1b2c3d4e5f0a1b2c3d4e5f",
+   "n": 2,
+   "method": "POST",
+   "path": "/api/v1/answer?until=1798450000000",
+   "body": "{\"key\":\"claude:1\",\"sig\":\"x\",\"index\":0}",
+   "sig": "6f4c0a562463c322f4a90457b31d4ca1c15f97a1b8726e420d930a9c5bf9c04a",
+   "header": "0a1b2c3d:0a1b2c3d4e5f0a1b2c3d4e5f:2:6f4c0a562463c322f4a90457b31d4ca1c15f97a1b8726e420d930a9c5bf9c04a"
+  },
+  {
+   "about": "the body is UTF-8",
+   "k": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "id": "0a1b2c3d",
+   "session": "f00df00df00df00df00df00d",
+   "n": 7,
+   "method": "POST",
+   "path": "/api/v1/say",
+   "body": "{\"key\":\"codex:2\",\"text\":\"Testleri çalıştır 🙂\"}",
+   "sig": "fd3c8b627b09eb752eda5b45118bbced4f30d421aeb0087c3d21645f30161176",
+   "header": "0a1b2c3d:f00df00df00df00df00df00d:7:fd3c8b627b09eb752eda5b45118bbced4f30d421aeb0087c3d21645f30161176"
+  },
+  {
+   "about": "the number can have 12 digits",
+   "k": "12345678123456781234567812345678",
+   "id": "0a1b2c3d",
+   "session": "f00df00df00df00df00df00d",
+   "n": 123456789012,
+   "method": "GET",
+   "path": "/api/v1/image?key=claude%3A1&n=3",
+   "body": "",
+   "sig": "961f92b4020225119b7f35de24f34957ddfdd8fc921dfbeb1c6fbcaa5d0d1a07",
+   "header": "0a1b2c3d:f00df00df00df00df00df00d:123456789012:961f92b4020225119b7f35de24f34957ddfdd8fc921dfbeb1c6fbcaa5d0d1a07"
+  },
+  {
+   "about": "the event stream",
+   "k": "deadbeefdeadbeefdeadbeefdeadbeef",
+   "id": "0a1b2c3d",
+   "session": "f00df00df00df00df00df00d",
+   "n": 3,
+   "method": "GET",
+   "path": "/api/v1/stream?parts=1",
+   "body": "",
+   "sig": "de374b8b7bd2b3460f63488904396f9196fb6868673c26a55e2933b2415e5e5f",
+   "header": "0a1b2c3d:f00df00df00df00df00df00d:3:de374b8b7bd2b3460f63488904396f9196fb6868673c26a55e2933b2415e5e5f"
+  }
+ ]
+}

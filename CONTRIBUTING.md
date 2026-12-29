@@ -32,6 +32,7 @@ Send your change as a pull request. Nobody can push to `main` directly. GitHub r
 | `npm run test:cover` | the tests, and how much of the code they reach. Less than 88% of the lines fails |
 | `npm run test:package` | installs TokTok in a new folder, and runs the command |
 | `npm run test:page` | uses the page in Chrome, as a computer and as a phone |
+| `npm run test:ios` | the iPhone app: the format of the Swift code, the tests of the shared code, and the app on an iPhone simulator. It needs a Mac with Xcode and `xcodegen`. GitHub does not run it, so run it before you push a change in `ios/` |
 
 GitHub also looks for keys and private text in all commits, and for unsafe code (CodeQL). The repo is public, so these checks cost nothing. The Mac job runs only for a pull request, because each account gets only 5 macOS runners at a time.
 
@@ -42,6 +43,20 @@ GitHub also looks for keys and private text in all commits, and for unsafe code 
 | `public/` | the page |
 | `test/` | the tests |
 | `ci/` | the checks that need an installed package or a browser. `node ci/prices.js` gets the new list prices of the models |
+| `ios/` | the iPhone app. `ios/Kit` is the code that the app and its extensions share |
+| `test/vectors/` | cases that the server and each app must agree on, such as the signature of a request |
+
+### The iPhone app
+
+The app is in SwiftUI, for iOS 18 or later. Git keeps `ios/project.yml`, not the Xcode project. To work in Xcode:
+
+```sh
+brew install xcodegen
+xcodegen --spec ios/project.yml
+open ios/TokTok.xcodeproj
+```
+
+The simulator needs no Apple account. A real iPhone needs your team ID in `ios/Local.xcconfig` (see [The Apple account](#the-apple-account)).
 
 ## Add an agent
 
