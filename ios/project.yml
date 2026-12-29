@@ -1,4 +1,4 @@
-# The iPhone app. `npm run test:ios` makes the Xcode project ios/TokTok.xcodeproj from this file, and builds and tests it. Git ignores that folder.
+# The iPhone app. `npm run test:ios` makes the Xcode project ios/TokTok.xcodeproj from this file, builds the app, and tests it with the Maestro flows in ios/maestro. Git ignores the project.
 # To work in Xcode: xcodegen --spec ios/project.yml, then open ios/TokTok.xcodeproj.
 # The team ID of the Apple account never goes in here: it is in ios/Local.xcconfig, which git ignores (see CONTRIBUTING.md).
 name: TokTok
@@ -39,8 +39,7 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: TokTok
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
-    scheme:
-      testTargets: [TokTokUITests]
+    scheme: {}
   # Opens the encrypted message of an agent on the phone. Empty for now: the push relay comes in a later step.
   TokTokNotify:
     type: app-extension
@@ -71,13 +70,3 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.volkancirik.toktok.share
         INFOPLIST_FILE: Share/Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: TokTok
-  TokTokUITests:
-    type: bundle.ui-testing
-    platform: iOS
-    sources: [UITests]
-    dependencies:
-      - target: TokTok
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.volkancirik.toktok.uitests
-        TEST_TARGET_NAME: TokTok

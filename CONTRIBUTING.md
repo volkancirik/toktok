@@ -32,7 +32,7 @@ Send your change as a pull request. Nobody can push to `main` directly. GitHub r
 | `npm run test:cover` | the tests, and how much of the code they reach. Less than 88% of the lines fails |
 | `npm run test:package` | installs TokTok in a new folder, and runs the command |
 | `npm run test:page` | uses the page in Chrome, as a computer and as a phone |
-| `npm run test:ios` | the iPhone app: the format of the Swift code, the tests of the shared code, and the app on an iPhone simulator. It needs a Mac with Xcode and `xcodegen`. GitHub does not run it, so run it before you push a change in `ios/` |
+| `npm run test:ios` | the iPhone app: the format of the Swift code, the tests of the shared code, and the app on an iPhone simulator with the [Maestro](https://maestro.dev) flows of `ios/maestro`. It needs a Mac with Xcode, `xcodegen` and Maestro. GitHub does not run it, so run it before you push a change in `ios/` |
 
 GitHub also looks for keys and private text in all commits, and for unsafe code (CodeQL). The repo is public, so these checks cost nothing. The Mac job runs only for a pull request, because each account gets only 5 macOS runners at a time.
 
