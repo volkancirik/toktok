@@ -108,6 +108,11 @@ final class PhoneTests: XCTestCase {
     for (what, e) in [("the text box", box.frame), ("Turn back", back.frame), ("Tab", tab.frame)] where !bar.isNull {
       XCTAssertFalse(e.intersects(bar), "the bar of iOS over the keyboard covers \(what)")
     }
+    // A key of the terminal keeps the keyboard up, and the row stays where it is. The demo refuses the key itself, because it has no real agent.
+    tab.tap()
+    RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+    XCTAssert(keyboard.exists, "a key of the terminal closes the keyboard")
+    XCTAssertEqual(tab.frame.midY, box.frame.midY, accuracy: 6, "the row moves after a key")
     box.typeText(" /tmp")
     XCTAssertEqual(box.value as? String, "ls -la /tmp", "the turned terminal does not take the words")
 
