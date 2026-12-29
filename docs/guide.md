@@ -31,7 +31,7 @@ The card that you watch does not move. If a different agent needs you, a banner 
 | Snooze | nothing. The card goes away for 30 minutes, or until it needs you |
 | Share | nothing. You send its last answer to a different agent |
 | Stop, two taps | the key that stops its work. The agent stays open |
-| Full terminal | nothing. You see the real screen, and you can type into it. On a phone, turn the phone for bigger text |
+| Full terminal | nothing. You see the real screen, and you can type into it. On a phone, turn the phone for bigger text. While you type in a turned phone, the keys are in the row of the text box, and the Return key is Enter |
 | + on the picture | nothing. You pin the agent to Following |
 | + at the bottom | a new agent starts in a new tab |
 

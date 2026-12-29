@@ -96,24 +96,37 @@ final class PhoneTests: XCTestCase {
 
     turn(.landscapeLeft)
     shot("6-terminal-turned")
-    print("TOKTOK frames: window \(screen) web \(web.frame) box \(box.frame) back \(back.frame) keyboard \(keyboard.frame)")
     XCTAssertGreaterThan(screen.width, screen.height, "the phone did not turn")
-    XCTAssertGreaterThan(box.frame.width, screen.width * 0.7, "the turned terminal does not take the whole width")
     XCTAssertGreaterThan(back.frame.width, back.frame.height, "the terminal is on its side in the turned phone")
     aboveKeyboard(box, "the terminal, phone turned")
+    // While you type in a turned phone, the bar of iOS above the keyboard leaves only a low strip of the page. The text box and the keys share one row there.
+    let tab = shown(web.buttons.matching(label("Tab")), "the Tab key of the turned terminal")
+    let bar = ["Done", "Previous", "Next"].map { safari.buttons[$0] }.filter { $0.exists }.map(\.frame).reduce(CGRect.null) { $0.union($1) }
+    print("TOKTOK turned: window \(screen) box \(box.frame) back \(back.frame) tab \(tab.frame) bar of iOS \(bar) keyboard \(keyboard.frame)")
+    XCTAssertEqual(tab.frame.midY, box.frame.midY, accuracy: 6, "the keys are not in the row of the text box")
+    XCTAssertGreaterThan(box.frame.width, screen.width * 0.4, "the text box of the turned terminal is too narrow")
+    for (what, e) in [("the text box", box.frame), ("Turn back", back.frame), ("Tab", tab.frame)] where !bar.isNull {
+      XCTAssertFalse(e.intersects(bar), "the bar of iOS over the keyboard covers \(what)")
+    }
     box.typeText(" /tmp")
     XCTAssertEqual(box.value as? String, "ls -la /tmp", "the turned terminal does not take the words")
 
-    // The feed of a turned phone takes the whole screen. A small drawn phone in the middle would have its buttons far from the edge.
+    // You can leave the terminal while the keyboard is up.
     back.tap()
+    XCTAssert(back.waitForNonExistence(timeout: 5), "Turn back does not close the terminal while the keyboard is up")
+    RunLoop.current.run(until: Date().addingTimeInterval(1))
+    shot("7-feed-turned")
+    // The feed of a turned phone takes the whole screen. A small drawn phone in the middle would have its buttons far from the edge.
     let share = shown(web.buttons.matching(label("Share")), "the feed in the turned phone")
     XCTAssertGreaterThan(share.frame.maxX, screen.width * 0.85, "the turned feed is a small drawn phone, not the whole screen")
     // A command must show in full before you approve it. The bars of Safari leave a low page, so the choices go to the right of the command.
     let yes = shown(web.buttons.matching(label("Yes")), "the choices of the approval in the turned phone")
     XCTAssertGreaterThan(yes.frame.minX, screen.width * 0.4, "the choices are under the command in the turned phone, so the command has almost no room")
-    let command = web.staticTexts.matching(label("rm -r src/old-prices")).firstMatch
-    print("TOKTOK command: exists \(command.exists) frame \(command.frame) yes \(yes.frame)")
-    if command.exists { XCTAssertLessThanOrEqual(command.frame.maxX, yes.frame.minX + 1, "the command is not at the left of the choices") }
-    shot("7-feed-turned")
+    // The page draws the command one letter at a time, so the test finds the lines above and below it: "Wants to run" and "This deletes 3 files".
+    let above = shown(web.staticTexts.matching(label("Wants to run")), "the line above the command"), below = shown(web.staticTexts.matching(label("This deletes")), "the line below the command")
+    print("TOKTOK command: above \(above.frame) below \(below.frame) yes \(yes.frame)")
+    XCTAssertGreaterThan(below.frame.minY, above.frame.maxY + 20, "no room for the command between its lines")
+    XCTAssertLessThanOrEqual(below.frame.maxY, screen.maxY, "the end of the command is below the screen")
+    XCTAssertLessThanOrEqual(max(above.frame.maxX, below.frame.maxX), yes.frame.minX + 1, "the command is not at the left of the choices")
   }
 }

@@ -111,7 +111,8 @@ async function use(name, size, url) {
 }
 // A phone in the hand: your own answer to a question, and the terminal while the phone stands and when you turn it.
 async function byTouch(name, url) {
-  const p = await visit(name, 'phone', url), sheet = "document.getElementById('sheet')", nav = "document.getElementById('nav')", page = "document.getElementById('page')", term = "document.getElementById('term')", box = `${term}.querySelector('textarea')`;
+  // The demo refuses the keys of the terminal, because it has no real agent. Only that refusal is no fault here.
+  const p = await visit(name, 'phone', url, { allowed: /status of 409 \(Conflict\) \S+\/api\/key\?/ }), sheet = "document.getElementById('sheet')", nav = "document.getElementById('nav')", page = "document.getElementById('page')", term = "document.getElementById('term')", box = `${term}.querySelector('textarea')`;
   const inView = (css) => `[...document.querySelectorAll('${css}')].find((e) => { const r = e.getBoundingClientRect(); return r.width && r.top >= 0 && r.bottom <= innerHeight; })`, type = (text) => send('Input.insertText', { text }, p.session);
   await p.see('a card with choices', "document.querySelector('.card .opt')");
   await p.tap('Inbox', button('Inbox', nav)); await p.tap('the weather card', button('weather-app', page)); await wait(400);
@@ -135,8 +136,11 @@ async function byTouch(name, url) {
   const font = "parseFloat(document.querySelector('#term pre').style.fontSize)", small = await p.js(font);
   await send('Emulation.setDeviceMetricsOverride', turned, p.session);
   await p.see('the turned terminal fills the turned screen', fills); await p.see('bigger text in the turned terminal', `${font} > ${small}`);
-  await p.see('the words stay, in a wide text box', `${box}.value === 'ls -la' && ${box}.offsetWidth > innerWidth * .7`); await p.picture('terminal-turned');
-  await p.tap('Turn back', button('Turn back', term));
+  // While you type in a turned phone, the bar of iOS above the keyboard leaves a low strip. The text box and the keys share one row there.
+  const row = `(() => { const b = ${box}.getBoundingClientRect(), k = [...${term}.querySelectorAll('.tbar button')].filter((x) => x.offsetParent), mid = (r) => r.top + r.height / 2; return k.length >= 5 && k.every((x) => Math.abs(mid(x.getBoundingClientRect()) - mid(b)) < 6) && b.width > innerWidth * .4; })()`;
+  await p.see('the words stay, and the text box and the keys are in one row', `${box}.value === 'ls -la' && ${row}`); await p.picture('terminal-turned');
+  await p.tap('Tab', button('Tab', term)); await p.see('a key of the terminal keeps the keyboard up, and the row stays', `document.activeElement === ${box} && ${row}`);
+  await p.tap('Turn back', button('Turn back', term)); await p.see('Turn back closes the terminal and the keyboard', `${term}.hidden && document.activeElement === document.body`);
   // A command must show in full before you approve it, also in the low screen of a turned phone.
   await p.js("document.querySelector('.card[data-key=\"demo-1\"]').scrollIntoView(); 1"); await wait(700);
   await p.see('the whole command of an approval in the turned phone', "(() => { const c = document.querySelector('.card[data-key=\"demo-1\"] .cmd'), r = c?.getBoundingClientRect(), q = c?.closest('.scene').getBoundingClientRect(); return r && r.height > 10 && r.top >= q.top - 1 && r.bottom <= q.bottom + 1 && c.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })()"); await p.see('the choices of the approval are at the right of its command', choices('demo-1')); await p.picture('approval-turned');

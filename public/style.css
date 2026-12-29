@@ -228,6 +228,10 @@ a.item { color: inherit; text-decoration: none; } .item > svg { flex: none; }
   .col:has(> .ask:not([hidden])) > .ask { grid-area: 1 / 2 / 3 / 3; padding-top: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
   /* iOS tells the page nothing about the keyboard of a turned phone, and the keyboard covers the lower half. So the text box is at the top, and while you type, the newest lines are just below it. */
   .term .tbar { order: -1; padding: 0 0 6px; } .term.typing pre { flex: none; height: 20vh; }
+  /* While you type, the bar of iOS above the keyboard covers all but a strip at the top of the page, about 34 points high when Safari shows its tabs. So the text box and the keys share one low row there.
+     The Return key of the keyboard is Enter, and A+ comes back when the keyboard closes. */
+  .term.typing { padding-top: env(safe-area-inset-top); } .term.typing .tbar { flex-wrap: nowrap; padding-bottom: 4px; } .term.typing .tbar .t, .term.typing .tbar .spare { display: none; }
+  .term.typing .tbar button { padding-block: 3px; } .term.typing .tbar textarea { order: 0; flex: 1 1 auto; box-sizing: border-box; max-height: 30px; padding: 3px 10px; } /* one line: a long text scrolls in the box */
 }
 /* Code has no tighter letters: each character of a command must stand clear. */
 .pane, .msg pre, .msg code, .line, .bars, .path, .cmdline, .suggest b, .tbar textarea, .set textarea, .form textarea.few { letter-spacing: 0; }

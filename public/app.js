@@ -740,12 +740,13 @@ addEventListener('resize', () => { fit(); feed.scrollTop = [...feed.children].fi
 
 function openTerm(a) {
   closeSheet(); S.term = { key: a.key, big: false }; $('phone').classList.add('wide'); activate();
-  const pre = el('pre', { tabIndex: 0 }), key = (n, t) => el('button', { onclick: () => attempt(api('key', { key: a.key, name: n })).then(tick) }, t);
+  const pre = el('pre', { tabIndex: 0 }), key = (n, t, c = '') => el(`button${c}`, { onclick: () => attempt(api('key', { key: a.key, name: n })).then(tick) }, t);
   // A long text wraps, and the box grows until all its lines show, up to almost half of the terminal. A line break in a terminal is Enter, so a pasted one becomes a space: the box shows what TokTok types.
   const fitLine = () => { line.style.height = 'auto'; line.style.height = `${Math.min(line.scrollHeight, $('term').clientHeight * .45)}px`; };
   const enter = async () => { const t = line.value; line.value = ''; fitLine(); if (t) { if (!(await attempt(api('type', { key: a.key, text: t })))) { line.value = t; fitLine(); return; } await new Promise((r) => setTimeout(r, 200)); } await attempt(api('key', { key: a.key, name: 'enter' })); tick(); };
   const line = el('textarea', { rows: 1, enterKeyHint: 'send', placeholder: 'Type into the real terminal', spellcheck: false, autocapitalize: 'off', autocorrect: 'off', onfocus: () => $('term').classList.add('typing'), onblur: () => $('term').classList.remove('typing'), onbeforeinput: (e) => { if (returnKey(e)) { e.preventDefault(); enter(); } }, oninput: () => { if (/[\r\n]/.test(line.value)) { const at = line.selectionStart; line.value = line.value.replace(/\r?\n|\r/g, ' '); line.setSelectionRange(at, at); } fitLine(); }, onkeydown: async (e) => { e.stopPropagation(); if (e.key === 'Escape') return closeTerm(); if (e.key !== 'Enter' || e.isComposing) return; e.preventDefault(); enter(); } });
-  $('term').replaceChildren(pre, el('div.tbar', {}, el('button.back', { onclick: closeTerm }, 'Turn back'), el('span.t', {}, `${a.label}  ${a.title}`), line, key('up', '↑'), key('down', '↓'), key('enter', 'Enter'), key('tab', 'Tab'), key('esc', 'Esc'), el('button', { onclick: (e) => { S.term.big = !S.term.big; e.target.textContent = S.term.big ? 'Fit' : 'A+'; S.term.was = ''; tick(); } }, 'A+')));
+  // A key of the bar does not take the focus from the text box. So the keyboard stays up, and the row of the turned phone does not move under your finger.
+  $('term').replaceChildren(pre, el('div.tbar', { onmousedown: (e) => { if (e.target.closest('button')) e.preventDefault(); } }, el('button.back', { onclick: closeTerm }, 'Turn back'), el('span.t', {}, `${a.label}  ${a.title}`), line, key('up', '↑'), key('down', '↓'), key('enter', 'Enter', '.spare'), key('tab', 'Tab'), key('esc', 'Esc'), el('button.spare', { onclick: (e) => { S.term.big = !S.term.big; e.target.textContent = S.term.big ? 'Fit' : 'A+'; S.term.was = ''; tick(); } }, 'A+')));
   $('term').hidden = false; seenPart();
   const mine = S.term;
   async function tick() {
@@ -767,7 +768,7 @@ const seenSoon = () => { for (const ms of [0, 150, 400, 800, 1500]) setTimeout(s
 visualViewport?.addEventListener('resize', seenPart); visualViewport?.addEventListener('scroll', seenPart);
 addEventListener('resize', () => { if (S.term) { S.term.was = ''; seenSoon(); } });
 addEventListener('focusin', (e) => { if (S.term && $('term').contains(e.target)) seenSoon(); });
-function closeTerm() { if (!S.term) return; clearTimeout(S.term.timer); S.term = null; $('term').hidden = true; $('phone').classList.remove('wide'); activate(); }
+function closeTerm() { if (!S.term) return; clearTimeout(S.term.timer); S.term = null; if ($('term').contains(document.activeElement)) document.activeElement.blur(); $('term').hidden = true; $('phone').classList.remove('wide'); activate(); }
 
 /* ---------- sound, banner, nav ---------- */
 let audio;
