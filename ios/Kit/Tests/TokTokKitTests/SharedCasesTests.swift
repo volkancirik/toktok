@@ -64,6 +64,9 @@ struct SharedCasesTests {
 
   @Test func aNameIsNotAnAddress() {
     #expect(Pairing.ipv4("192.168.1.20") == [192, 168, 1, 20])
-    for host in ["192.168.1", "192.168.1.256", "1.2.3.4.5", "a.b.c.d", "192.168.1.", "１.2.3.4"] { #expect(Pairing.ipv4(host) == nil, "\(host)") }
+    #expect(Pairing.ipv4("10.0.0.0") == [10, 0, 0, 0])
+    for host in ["192.168.1", "192.168.1.256", "1.2.3.4.5", "a.b.c.d", "192.168.1.", "１.2.3.4", "010.0.0.1", "192.168.01.20", "0x0a.0.0.1"] {
+      #expect(Pairing.ipv4(host) == nil, "\(host)")
+    }
   }
 }

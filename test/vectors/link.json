@@ -176,6 +176,12 @@
    "why": "near"
   },
   {
+   "about": "a number with a leading zero, which can be an address on the internet",
+   "link": "http://010.0.0.1:4747/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef",
+   "ok": false,
+   "why": "near"
+  },
+  {
    "about": "a name that starts with a local address",
    "link": "http://192.168.1.20.example.com/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef",
    "ok": false,

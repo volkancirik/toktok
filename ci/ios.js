@@ -2,6 +2,7 @@
 // It needs a Mac with Xcode and xcodegen (brew install xcodegen). "npm run test:ios -- --kit" checks only the format and the shared code, without a simulator.
 // It uses its own simulator, "toktok-check". Nothing is signed or sent to Apple. The build goes in a temporary folder, and the project in ios/TokTok.xcodeproj, which git ignores.
 import { execFileSync, spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { temp } from './start.js';
@@ -9,7 +10,7 @@ import { temp } from './start.js';
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url))), ios = path.join(root, 'ios'), NAME = 'toktok-check', kitOnly = process.argv.includes('--kit');
 const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...opts });
 // The builds of Xcode take all cores. Other work on this computer goes first.
-const low = (args, env = process.env) => new Promise((ok) => spawn('nice', ['-n', '15', ...args], { stdio: 'inherit', env }).on('exit', (code) => ok(code === 0)));
+const low = (args) => new Promise((ok) => spawn('nice', ['-n', '15', ...args], { stdio: 'inherit' }).on('exit', (code) => ok(code === 0)));
 if (process.platform !== 'darwin') { console.log('The iPhone app needs a Mac with Xcode.'); process.exit(0); }
 for (const [tool, args] of [['xcrun', ['swift-format', '--version']], ...(kitOnly ? [] : [['xcodegen', ['--version']]])]) {
   try { run(tool, args); } catch { console.error(`The iPhone app needs ${tool}.${tool === 'xcodegen' ? ' Install it with: brew install xcodegen' : ' Install Xcode.'}`); process.exit(1); }
@@ -41,8 +42,8 @@ try {
   console.log(`\n== the app and its UI test on the simulator ${NAME}`);
   ok = await low(['xcrun', 'xcodebuild', 'test', '-project', path.join(ios, 'TokTok.xcodeproj'), '-scheme', 'TokTok', '-destination', `id=${sim.udid}`,
     '-derivedDataPath', path.join(work, 'build'), '-jobs', '2', 'CODE_SIGNING_ALLOWED=NO', '-resultBundlePath', path.join(work, 'result.xcresult'), ...(process.env.VERBOSE ? [] : ['-quiet'])]);
-  // xcodebuild says only which test failed, and says nothing when no test ran. The result file says both.
-  const tests = JSON.parse(run('xcrun', ['xcresulttool', 'get', 'test-results', 'tests', '--path', path.join(work, 'result.xcresult')])).testNodes;
+  // xcodebuild says only which test failed, and says nothing when no test ran. The result file says both. A failed build makes no result file.
+  const result = path.join(work, 'result.xcresult'), tests = existsSync(result) ? JSON.parse(run('xcrun', ['xcresulttool', 'get', 'test-results', 'tests', '--path', result])).testNodes : [];
   const all = (n) => [n, ...(n.children ?? []).flatMap(all)], cases = tests.flatMap(all).filter((n) => n.nodeType === 'Test Case');
   for (const n of tests.flatMap(all).filter((x) => x.nodeType === 'Failure Message')) console.error(`  ${n.name}`);
   console.log(`UI tests: ${cases.filter((c) => c.result === 'Passed').length} of ${cases.length} passed`);

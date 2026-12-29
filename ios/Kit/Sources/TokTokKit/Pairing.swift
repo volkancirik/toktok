@@ -35,11 +35,16 @@ public struct Pairing: Equatable, Sendable {
     return Pairing(id: String(match.1), key: String(match.2), base: "\(scheme)://\(host)\(port)")
   }
 
-  /// The four numbers of an IPv4 address, or nil for a name.
+  /// The four numbers of an IPv4 address, or nil for anything else.
+  ///
+  /// A number with a leading zero is not a number here: the system and the server can read `010` as 8, so the address could be one on the internet.
+  /// A link of TokTok never has one.
   static func ipv4(_ host: String) -> [UInt8]? {
     let parts = host.split(separator: ".", omittingEmptySubsequences: false)
     guard parts.count == 4 else { return nil }
-    let numbers = parts.compactMap { part in part.count <= 3 && part.allSatisfy(\.isASCII) && part.allSatisfy(\.isNumber) ? UInt8(part) : nil }
+    let numbers = parts.compactMap { part in
+      part.count <= 3 && part.allSatisfy(\.isASCII) && part.allSatisfy(\.isNumber) && (part == "0" || part.first != "0") ? UInt8(part) : nil
+    }
     return numbers.count == 4 ? numbers : nil
   }
 

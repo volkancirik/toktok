@@ -28,7 +28,7 @@ struct StartView: View {
     }
   }
 
-  /// What the app says about a link. The words are the same as on the computer.
+  /// What the app says about a link. The words are close to the ones of the computer.
   static func check(_ text: String) -> String {
     do throws(Pairing.Refusal) {
       return "Good: \(try Pairing.parse(text).base)"
