@@ -1,10 +1,11 @@
 # Finds keys (the default rules) and private text of the person who works on the code.
+# ci/private.js reads the same rules for the git hooks. It knows only this part of TOML: keep each value on one line.
 [extend]
 useDefault = true
 
 [[rules]]
 id = "home-folder"
-description = "The home folder of a person. Use /Users/me or /Users/Shared."
+description = "The home folder of a person. Write /Users/me in its place."
 regex = '''/(?:Users|home)/([A-Za-z0-9._-]+)'''
 secretGroup = 1
 [[rules.allowlists]]
@@ -17,7 +18,7 @@ description = "An email address."
 regex = '''[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}'''
 [[rules.allowlists]]
 regexTarget = "match"
-regexes = ['''@(?:users\.)?noreply\.github\.com$''', '''@(?:[A-Za-z0-9-]+\.)*example(?:\.com|\.org)?$''']
+regexes = ['''@(?:users\.)?noreply\.github\.com$''', '''@(?:[A-Za-z0-9-]+\.)*example(?:\.com|\.org)?$''', '''^noreply@anthropic\.com$''', '''^(?:noreply|support)@github\.com$''']
 
 [[rules]]
 id = "tailscale-name"
@@ -26,3 +27,95 @@ regex = '''[A-Za-z0-9-]+\.[A-Za-z0-9-]+\.ts\.net'''
 [[rules.allowlists]]
 regexTarget = "match"
 regexes = ['''\.example\.ts\.net$''']
+
+[[rules]]
+id = "machine-name"
+description = "The name of a computer or a phone, with the name of its owner in it."
+regex = '''\b[A-Z][a-z]+(?:s-(?:MacBook|iMac|Mac-mini|Mac-Studio|Mac-Pro)|['’]s (?:iPhone|iPad|MacBook|iMac|Mac mini|Apple Watch))\b'''
+[[rules.allowlists]]
+regexTarget = "match"
+regexes = ['''^Apple''']
+
+# The Apple account. Each of these lives outside the repo: see "Keep private data out" in CONTRIBUTING.md.
+[[rules]]
+id = "apple-team-id"
+description = "The ID of an Apple developer team. Put it in ios/Local.xcconfig, which git ignores."
+regex = '''(?:DEVELOPMENT_TEAM(?:\[[^\]]*\])?|DevelopmentTeam|[Tt]eam_?I[Dd]|TeamIdentifier|APPLE_TEAM_ID|team-identifier)["'\s]*(?:=|:|</key>\s*<string>)\s*["']?([A-Z0-9]{10})\b'''
+secretGroup = 1
+[[rules.allowlists]]
+regexTarget = "secret"
+regexes = ['''^(?:X{10}|ABCDE12345|A1B2C3D4E5)$''']
+
+[[rules]]
+id = "apple-app-id-prefix"
+description = "An App ID with the team ID in front of it. Write $(AppIdentifierPrefix) or $(DEVELOPMENT_TEAM) in its place."
+regex = '''\b([A-Z0-9]{10})\.(?:com|net|org|io|app|dev|me|co|group)\.[A-Za-z0-9-]+'''
+secretGroup = 1
+[[rules.allowlists]]
+regexTarget = "secret"
+regexes = ['''^(?:X{10}|ABCDE12345|A1B2C3D4E5)$''']
+
+[[rules]]
+id = "apple-signing-name"
+description = "The name of an Apple signing certificate: it holds the name of a person and an ID."
+regex = '''(?:Apple|iPhone|Mac) (?:Development|Distribution|Developer)[^"\n]*\(([A-Z0-9]{10})\)'''
+secretGroup = 1
+[[rules.allowlists]]
+regexTarget = "secret"
+regexes = ['''^(?:X{10}|ABCDE12345|A1B2C3D4E5)$''']
+
+[[rules]]
+id = "apple-key-id"
+description = "The ID of an App Store Connect or push key of Apple. Keep it in the keychain or in the settings of the relay."
+regex = '''(?:AuthKey_|(?:ASC|APNS|APPLE)_KEY_ID["'\s]*[:=]\s*["']?)([A-Z0-9]{10})\b'''
+secretGroup = 1
+[[rules.allowlists]]
+regexTarget = "secret"
+regexes = ['''^(?:X{10}|ABCDE12345|A1B2C3D4E5)$''']
+
+[[rules]]
+id = "apple-issuer-id"
+description = "The issuer ID of App Store Connect. Keep it in the keychain."
+regex = '''(?i)issuer_?id["'\s]*[:=]\s*["']?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})'''
+secretGroup = 1
+
+[[rules]]
+id = "apple-profile-id"
+description = "The ID of a provisioning profile. Let Xcode choose the profile."
+regex = '''PROVISIONING_PROFILE(?:_SPECIFIER)?(?:\[[^\]]*\])?\s*=\s*"?([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})'''
+secretGroup = 1
+
+[[rules]]
+id = "apple-device-id"
+description = "The ID (UDID) of a real iPhone, iPad or Mac."
+regex = '''\b[0-9A-F]{8}-[0-9A-F]{16}\b'''
+
+[[rules]]
+id = "push-token"
+description = "The push token of a real device."
+regex = '''(?i)(?:device_?token|apns_?token|push_?token)["'\s]*[:=]\s*["']?([0-9a-f]{64})\b'''
+secretGroup = 1
+
+[[rules]]
+id = "cloudflare-account-id"
+description = "The ID of a Cloudflare account. Give it to wrangler in the CLOUDFLARE_ACCOUNT_ID variable."
+regex = '''(?i)account_id\s*=\s*["']([0-9a-f]{32})["']'''
+secretGroup = 1
+
+# Files that never go into the repo. .gitignore names them too; these rules find them also after `git add -f`.
+[[rules]]
+id = "apple-signing-file"
+description = "A key, a certificate or a profile of Apple. Keep it in the keychain, or in a folder outside the repo."
+path = '''(?i)\.(?:p8|p12|pfx|cer|certSigningRequest|mobileprovision|provisionprofile|keychain|keychain-db)$'''
+
+[[rules]]
+id = "private-settings-file"
+description = "A file with private settings. Commit an example file (such as Local.example.xcconfig) in its place."
+path = '''(?:^|/)(?:Local\.xcconfig|\.env(?:\.[\w-]+)?|\.dev\.vars|ExportOptions\.plist)$'''
+[[rules.allowlists]]
+paths = ['''\.example$''']
+
+[[rules]]
+id = "xcode-output"
+description = "A file that Xcode makes on one computer: user data, builds, archives."
+path = '''(?:^|/)(?:xcuserdata|DerivedData|[^/]+\.xcarchive|[^/]+\.dSYM)/|\.(?:xcuserstate|ipa)$'''

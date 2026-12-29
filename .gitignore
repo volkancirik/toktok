@@ -1,3 +1,29 @@
 node_modules
 .demo
 .DS_Store
+# Your own files next to the code, such as a zip of the brand
+temp/
+
+# The iPhone app: what Xcode makes on one computer
+xcuserdata/
+*.xcuserstate
+DerivedData/
+*.ipa
+*.xcarchive
+*.dSYM
+*.dSYM.zip
+
+# Private data of the Apple account, and of the relay. CONTRIBUTING.md tells where each one lives.
+ios/Local.xcconfig
+ExportOptions.plist
+*.p8
+*.p12
+*.cer
+*.certSigningRequest
+*.mobileprovision
+*.provisionprofile
+.env
+.env.*
+!.env.example
+.dev.vars
+.wrangler/

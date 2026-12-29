@@ -1,0 +1,3 @@
+#!/bin/sh
+# The message of each commit: no private text, and plain words.
+exec node ci/private.js --message "$1"

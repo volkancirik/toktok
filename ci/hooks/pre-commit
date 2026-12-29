@@ -1,0 +1,11 @@
+#!/bin/sh
+# Before each commit: no keys, no private text, and no lint errors in the files that change. It takes a second, so it runs every time.
+set -e
+node ci/private.js --staged
+git diff --cached --check
+if command -v gitleaks >/dev/null 2>&1; then gitleaks git --pre-commit --staged --redact --no-banner .; fi
+files=$(git diff --cached --name-only --diff-filter=ACMR -- '*.js')
+if [ -n "$files" ]; then
+  if [ -x node_modules/.bin/oxlint ]; then echo "$files" | xargs node_modules/.bin/oxlint --quiet
+  else echo "pre-commit: run 'npm install' once, so that the hook can lint the code."; fi
+fi

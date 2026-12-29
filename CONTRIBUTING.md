@@ -29,10 +29,11 @@ Send your change as a pull request. Nobody can push to `main` directly. GitHub r
 | --- | --- |
 | `npm install && npm run lint` | unknown names, unused code |
 | `npm test` | the rules of TokTok, with a real tmux |
+| `npm run test:cover` | the tests, and how much of the code they reach. Less than 88% of the lines fails |
 | `npm run test:package` | installs TokTok in a new folder, and runs the command |
 | `npm run test:page` | uses the page in Chrome, as a computer and as a phone |
 
-GitHub also looks for keys and private text in all commits, and for unsafe code (CodeQL).
+GitHub also looks for keys and private text in all commits, and for unsafe code (CodeQL). The repo is public, so these checks cost nothing. The Mac job runs only for a pull request, because each account gets only 5 macOS runners at a time.
 
 | Folder | What is in it |
 | --- | --- |
@@ -55,3 +56,35 @@ If an agent gets a new command, add it to `src/commands.json`.
 ## Words
 
 Write short sentences and simple words in the page and in the docs. We follow [ASD-STE100 Simplified Technical English](https://www.asd-ste100.org).
+
+## Keep private data out
+
+The repo is public. A commit stays in it, also after you remove the line later. Turn on the git hooks one time:
+
+```sh
+npm run hooks
+```
+
+| Hook | What it checks |
+| --- | --- |
+| `pre-commit` | the new lines and files: keys, home folders, email addresses, names of machines, IDs of the Apple account. Also lint errors |
+| `commit-msg` | the message: private text, and plain words |
+| `pre-push` | the branch name, and the authors, messages and new lines of each new commit |
+
+The hooks use the rules in `.gitleaks.toml`, which GitHub uses too. Put the words that only you know, such as the names of your other projects, in `~/.config/toktok/private-words`: one regex on each line. That file is never in the repo. If [gitleaks](https://github.com/gitleaks/gitleaks) is on your computer, the hooks also run all of its rules.
+
+Check the text of a pull request before you send it: `node ci/private.js pr.md`.
+
+### The Apple account
+
+The iPhone app needs an Apple developer account. No data of that account goes into the repo:
+
+| What | Where it lives |
+| --- | --- |
+| team ID | `ios/Local.xcconfig`, which git ignores. In the files of the repo, write `$(DEVELOPMENT_TEAM)` and `$(AppIdentifierPrefix)` |
+| signing certificates and profiles | the keychain of the Mac. Xcode makes them |
+| App Store Connect key (`.p8`), its key ID and issuer ID | `~/.appstoreconnect/private_keys/` and the keychain |
+| push key of Apple (`.p8`) | a secret of the relay, set with `wrangler secret put` |
+| Cloudflare account ID | the `CLOUDFLARE_ACCOUNT_ID` variable |
+| Apple ID, phone number, address | App Store Connect only |
+| pictures for the App Store | the demo only (`--demo`), never your own agents |

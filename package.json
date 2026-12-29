@@ -28,7 +28,9 @@
     "test": "node --test",
     "lint": "oxlint",
     "test:page": "node ci/page.js",
-    "test:package": "node ci/package.js"
+    "test:package": "node ci/package.js",
+    "test:cover": "node --test --experimental-test-coverage '--test-coverage-exclude=test/**' --test-coverage-lines=88 --test-coverage-branches=85 --test-coverage-functions=80",
+    "hooks": "git config core.hooksPath ci/hooks"
   },
   "engines": {
     "node": ">=22.13"

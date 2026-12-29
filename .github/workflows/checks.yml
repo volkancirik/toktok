@@ -9,6 +9,8 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.sha }}
   cancel-in-progress: true
 
+# The repo is public, so the standard runners of GitHub cost nothing. macOS runners are few (5 at a time for each account),
+# so one job only uses one, and only for a pull request. test/ci.test.js checks these rules.
 # Each action has a fixed commit, so nobody can change it later without a pull request. Dependabot proposes the updates.
 jobs:
   lint:
@@ -47,14 +49,23 @@ jobs:
           echo "$GITLEAKS_SHA  /tmp/g.tgz" | sha256sum -c -
           tar xzf /tmp/g.tgz -C /tmp gitleaks
           /tmp/gitleaks git . --log-opts=HEAD --redact --no-banner -v
+      - name: Look for private text in the branch name, and in the authors and messages of the new commits
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.base_ref }}
+          BRANCH: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node ci/private.js --range "origin/$BASE..$HEAD_SHA" --name "$BRANCH"
 
   test:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        node: [22.13, 24]
-    runs-on: ${{ matrix.os }}
+        include:
+          - { node: 22.13, run: test }
+          # This run also counts the lines that the tests reach. A change with much new code and no tests fails here.
+          - { node: 24, run: test:cover }
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,10 +73,25 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y tmux lsof
-      - if: runner.os == 'macOS'
-        run: brew install tmux
+      - run: sudo apt-get update && sudo apt-get install -y tmux lsof
+      - run: npm run ${{ matrix.run }}
+      - name: Install the package and run it
+        run: npm run test:package
+
+  # TokTok runs on macOS (iTerm2 and the tools of macOS), so each pull request runs the tests there one time.
+  mac:
+    if: github.event_name == 'pull_request'
+    runs-on: macos-latest
+    timeout-minutes: 10
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - run: brew install tmux
       - run: npm test
       - name: Install the package and run it
         run: npm run test:package
@@ -90,12 +116,16 @@ jobs:
   all-checks:
     name: all checks
     if: always()
-    needs: [lint, secrets, test, page]
+    needs: [lint, secrets, test, mac, page]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
+          MAC: ${{ needs.mac.result }}
+          EVENT: ${{ github.event_name }}
         run: |
           echo "$RESULTS"
+          # The Mac job runs only for a pull request. On main it can be left out, and no other job can.
+          if [ "$EVENT" = push ] && [ "$MAC" = skipped ]; then RESULTS=${RESULTS/skipped/}; fi
           for r in $RESULTS; do [ "$r" = success ] || exit 1; done
