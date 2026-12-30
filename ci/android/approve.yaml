@@ -1,0 +1,15 @@
+# Two notifications are open: a question with Approve, and a step that deletes files, with Refuse alone.
+appId: com.android.chrome
+name: Approve in a notification of Android
+---
+- assertVisible: "claude-code needs you"
+# Android shows the buttons of a notification only when it is open.
+- runFlow:
+    when:
+      notVisible: "Approve"
+    commands:
+      - tapOn:
+          id: "android:id/expand_button"
+          index: 0
+- takeScreenshot: ${SHOTS}/notifications
+- tapOn: "Approve"

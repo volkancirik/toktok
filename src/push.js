@@ -2,7 +2,7 @@
 // The message goes through the server of Apple, Google or Mozilla. It is encrypted for your phone, so they cannot read it.
 import { createCipheriv, createECDH, createHash, createPrivateKey, generateKeyPairSync, hkdfSync, randomBytes, sign } from 'node:crypto';
 import { Refused } from './collector.js';
-import { detail, headline, needs } from '../public/words.js';
+import { SHOWN, buttons, detail, headline, needs } from '../public/words.js';
 
 const HOUR = 3600, b64 = (t) => Buffer.from(String(t), 'base64url'), curve = 'prime256v1';
 // Only these servers get a request, so a phone cannot make this computer call another address.
@@ -58,11 +58,12 @@ export class Push {
 
   get wanted() { return this.on() && this.auth.devices.some((d) => d.push); }
   #device(id) { const d = this.auth.devices.find((x) => x.id === id); if (!d) throw new Refused('Open TokTok on your phone to do this.', 'push'); return d; }
-  now(id) { const p = this.auth.devices.find((d) => d.id === id)?.push; return { key: this.keys().open, on: Boolean(p), done: Boolean(p?.done), endpoint: p?.endpoint ?? '' }; }
+  // approve: the Approve button in a notification. It is on until you turn it off on that phone.
+  now(id) { const p = this.auth.devices.find((d) => d.id === id)?.push; return { key: this.keys().open, on: Boolean(p), done: Boolean(p?.done), approve: p?.approve !== false, endpoint: p?.endpoint ?? '' }; }
 
-  set(id, { sub, done, off }) {
+  set(id, { sub, done, approve, off }) {
     const d = this.#device(id);
-    if (off) delete d.push; else { if (!sub && !d.push) throw new Refused('Notifications are off on this phone.', 'push'); d.push = { ...(sub ? address(sub) : d.push), done: Boolean(done ?? d.push?.done) }; }
+    if (off) delete d.push; else { if (!sub && !d.push) throw new Refused('Notifications are off on this phone.', 'push'); d.push = { ...(sub ? address(sub) : d.push), done: Boolean(done ?? d.push?.done), ...((approve ?? d.push?.approve) === false && { approve: false }) }; }
     // A phone that scanned a second code is there two times, but it must get each message one time.
     if (d.push) for (const x of this.auth.devices) if (x !== d && x.push?.endpoint === d.push.endpoint) delete x.push;
     this.auth.save(); return this.now(id);
@@ -94,13 +95,16 @@ export class Push {
   async #tell(w, key, tries, only) {
     const a = this.agents.find((x) => x.key === key); if (!a || !this.on()) return;
     const all = (only ?? this.auth.devices).filter((d) => d.push && this.auth.devices.includes(d) && (needs(a) || d.push.done)), busy = all.filter((d) => this.open(d.id)), to = all.filter((d) => !busy.includes(d));
-    const message = { title: cut(headline(a), 80), body: `${cut(a.folder, 40)}${a.computer ? ` on ${cut(a.computer.name, 30)}` : ''}: ${cut(detail(a), 180)}`, key, count: this.#count() };
+    const message = { title: cut(headline(a), 80), body: `${cut(a.folder, 40)}${a.computer ? ` on ${cut(a.computer.name, 30)}` : ''}: ${cut(detail(a), SHOWN + 20)}`, key, count: this.#count(), ask: needs(a) ? buttons(a.menu) : null };
     const failed = (await Promise.all(to.map(async (d) => { const s = await this.#deliver(d, message); return (!s || s === 429 || s > 499) && d; }))).filter(Boolean); if (failure(a) && to.length > failed.length) this.told.add(failure(a));
     // A phone that shows TokTok gets no message now. But it can lose its line, so TokTok looks at it again while the agent waits.
     const again = failed.length && tries.length; if ((again || busy.length) && this.waits.get(key) === w) this.#later(w, key, again ? tries[0] : this.wait, again ? tries.slice(1) : tries, [...(again ? failed : []), ...busy]);
   }
-  async #deliver(d, message) {
-    const p = d.push, status = await this.send(p, this.keys(), message);
+  // Each phone gets only the buttons that it allows. Without one, the message has none.
+  async #deliver(d, { ask, ...message }) {
+    const yes = d.push.approve === false ? -1 : ask?.yes ?? -1, p = d.push;
+    if (ask && (yes >= 0 || ask.no >= 0)) message.ask = { sig: ask.sig, yes, no: ask.no };
+    const status = await this.send(p, this.keys(), message);
     if ((status === 404 || status === 410) && d.push === p) { delete d.push; this.auth.save(); } else if (status < 200 || status > 299) console.error(`A message to ${d.name} failed: ${status || 'no connection'}`);
     return status;
   }

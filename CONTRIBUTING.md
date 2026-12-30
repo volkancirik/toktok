@@ -33,6 +33,7 @@ Send your change as a pull request. Nobody can push to `main` directly. GitHub r
 | `npm run test:package` | installs TokTok in a new folder, and runs the command |
 | `npm run test:page` | uses the page in Chrome, as a computer and as a phone |
 | `npm run test:ios-app` | the iPhone app: the format of the Swift code, the tests of the shared code, and the app on an iPhone simulator with the [Maestro](https://maestro.dev) flows of `ios/maestro`. It needs a Mac with Xcode, `xcodegen` and Maestro. GitHub does not run it, so run it before you push a change in `ios/` |
+| `npm run test:android` | the page in Chrome on an Android emulator, with the [Maestro](https://maestro.dev) flows of `ci/android`: turn on the notifications, then Approve and Refuse in a notification. It needs the Android SDK with an emulator, and Maestro. Set `TOKTOK_AVD` to the name of the emulator (the default is `toktok-check`). It clears Chrome on that emulator, so use one for tests only. GitHub does not run it, so run it before you push a change in `public/sw.js` or in the buttons of a notification |
 
 GitHub also looks for keys and private text in all commits, and for unsafe code (CodeQL). The repo is public, so these checks cost nothing. The Mac job runs only for a pull request, because each account gets only 5 macOS runners at a time.
 

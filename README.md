@@ -57,7 +57,7 @@ Keep the computer on and its lid open. TokTok keeps a Mac awake while a phone ha
 2. Scan the code. On an iPhone, tap Share, then "Add to Home Screen", and open TokTok from there.
 3. Tap **Turn on**.
 
-This needs Tailscale. Read [how notifications work](docs/guide.md#notifications).
+On Android, you can tap **Approve** or **Refuse** in the message. Approve is not there for a step that deletes or overwrites files or lines. This needs Tailscale. Read [how notifications work](docs/guide.md#notifications).
 
 ### In the same Wi-Fi, without Tailscale
 

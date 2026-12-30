@@ -19,6 +19,13 @@ const mark = (a) => `${a.group === 'idle' ? 'done' : a.group}|${a.since}|${a.men
 const HOME = ['127.0.0.1', 'localhost'].includes(location.hostname), FAR = /^100\./.test(location.hostname) || location.protocol === 'https:', hash = new URLSearchParams(location.hash.slice(1)), given = hash.get('k')?.match(/^\w+\.[0-9a-f]+$/)?.[0], who = given || localStorage.getItem('toktok-key') || '';
 const PHONE = !HOME && matchMedia('(pointer: coarse)').matches, ICON = Boolean(navigator.standalone) || matchMedia('(display-mode: standalone)').matches, APPLE = /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 if (given) localStorage.setItem('toktok-key', given);
+// The service worker answers from a notification without this page, so it needs the key too. The key stays in this browser, as in localStorage.
+function keep(key) {
+  if (HOME || !('indexedDB' in self)) return;
+  const db = indexedDB.open('toktok', 1); db.onupgradeneeded = () => db.result.createObjectStore('keys');
+  db.onsuccess = () => { const s = db.result.transaction('keys', 'readwrite').objectStore('keys'); if (key) s.put(key, 'who'); else s.delete('who'); };
+}
+keep(who);
 S.want = hash.get('a');                                      // a tap on a notification opens the page with the name of an agent
 // On a phone the key stays in the address, because a home screen icon keeps only the address.
 if (HOME || who) history.replaceState(null, '', HOME ? '/' : `/#k=${who}`);
@@ -829,7 +836,7 @@ async function connect() {
   }
 }
 function locked() {
-  localStorage.removeItem('toktok-key'); S.reload = false; closeTerm(); closeSheet(); closePage(); S.drafts.clear(); sessionStorage.removeItem('toktok-drafts'); $('screen').classList.add('locked'); $('toast').hidden = true; for (const c of cards.values()) c.stop(); cards.clear(); S.agents = [];      // no old text stays on a phone without access
+  localStorage.removeItem('toktok-key'); keep(''); S.reload = false; closeTerm(); closeSheet(); closePage(); S.drafts.clear(); sessionStorage.removeItem('toktok-drafts'); $('screen').classList.add('locked'); $('toast').hidden = true; for (const c of cards.values()) c.stop(); cards.clear(); S.agents = [];      // no old text stays on a phone without access
   const say = (t, ...p) => feed.replaceChildren(el('section.card.end', {}, el('div.big', {}, t), p));
   if (HOME) say('Open TokTok from a terminal', el('p', {}, 'Run this command. It opens the page with your key.'), el('code.cmdline', {}, 'toktok')); else say('This phone has no access', el('p', {}, 'Run this command on your computer, and scan the code with the camera of the phone.'), el('code.cmdline', {}, 'toktok phone'));
 }
@@ -885,8 +892,10 @@ function pushRows(row, toggle) {
   if (Notification.permission === 'denied') return off('Your phone blocks them. Change this in the settings of the phone');
   if (!S.push?.on) return [row('Notifications', 'A message when an agent needs you, also when this phone is locked', el('button.do', { onclick: change(pushOn) }, 'Turn on'))];
   const set = (b) => api('push', b).then((r) => (S.push = r));
+  // Android shows the buttons of a notification. An iPhone does not, so it gets no switch for them.
+  const buttons = (Notification.maxActions ?? 0) > 0 && toggle(S.push.approve, 'Approve from a notification', 'Approve and Refuse are in the notification. Approve is not there for a step that deletes or overwrites files or lines. A person who holds this phone can maybe tap Approve, also when it is locked', (approve) => attempt(set({ approve })));
   return [row('Notifications', 'You get a message when an agent waits for more than 10 seconds and TokTok is not open here', el('button.do', { onclick: change(() => set({ off: true })) }, 'Turn off')), toggle(S.push.done, 'Also when an agent finishes', '', (done) => attempt(set({ done }))),
-    row('Test', '', el('button.do', { onclick: change(testPush) }, 'Send'))];
+    buttons, row('Test', '', el('button.do', { onclick: change(testPush) }, 'Send'))].filter(Boolean);
 }
 
 /* ---------- your other computers ---------- */

@@ -1,0 +1,16 @@
+# npm run test:android runs this in Chrome on the virtual phone. The demo page is open; nothing has asked for notifications yet.
+appId: com.android.chrome
+name: Turn on the notifications, as a person does
+---
+# A tip comes first on some phones.
+- tapOn:
+    text: "OK"
+    optional: true
+- tapOn: "Turn on"
+# Chrome asks for the page, then Android asks for Chrome. Android asks only the first time.
+- tapOn: "(?i)allow"
+- tapOn:
+    text: "(?i)allow"
+    optional: true
+# The check then waits until the computer sent the test message.
+- takeScreenshot: ${SHOTS}/turned-on
