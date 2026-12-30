@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { badWords, pageText, prose } from '../ci/style.js';
 import { DEFAULTS } from '../src/config.js';
+import { V1 } from '../src/server.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url)), read = (f) => readFileSync(path.join(root, f), 'utf8');
 
@@ -35,4 +36,8 @@ test('the word check reads the words of a page, but not its tags, styles, script
   const t = pageText(html);
   assert.equal(t.length, html.length); assert.equal(t.split('\n').length, 3);
   assert.deepEqual(badWords(t).map((b) => b.word), ['robust', 'pivotal']); assert.match(t, /end +pivotal +last$/);
+});
+test('the plan of the iPhone app lists each address of version 1, and only those', () => {
+  const table = [...read('docs/ios.md').matchAll(/^\| `(GET|POST) \/api\/v1\/([a-z/]+)` \|/gm)].map((m) => `${m[1]} /api/${m[2]}`);
+  assert.deepEqual(table.toSorted(), V1.toSorted());
 });

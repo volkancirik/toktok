@@ -60,6 +60,10 @@ open ios/TokTok.xcodeproj
 
 The simulator needs no Apple account. A real iPhone needs your team ID in `ios/Local.xcconfig` (see [The Apple account](#the-apple-account)).
 
+## The iPhone app
+
+The plan for the iPhone app, and version 1 of the API that it uses, are in [docs/ios.md](docs/ios.md). An address under `/api/v1/` keeps its fields and what it does. If you change one of them, keep the old way too, or make version 2.
+
 ## Add an agent
 
 1. Add one entry in `src/kinds.js`.

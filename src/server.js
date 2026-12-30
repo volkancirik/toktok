@@ -23,6 +23,11 @@ const pour = (file, res) => createReadStream(file).on('error', () => res.destroy
 const end = (q) => Number(q.get('until')) || Infinity;
 const isLocal = (ip) => /^(::1|127\.|::ffff:127\.)/.test(ip || '');
 
+// The iPhone app asks under /api/v1/. These names and their answers stay the same for a long time, also when the page changes. docs/ios.md lists them.
+export const API = 1;
+export const V1 = ['POST /api/hello', 'GET /api/stream', 'GET /api/config', 'GET /api/image', 'GET /api/picture', 'GET /api/commands', 'POST /api/answer', 'POST /api/say', 'POST /api/continue',
+  'POST /api/heart', 'POST /api/later', 'POST /api/snooze', 'POST /api/seen', 'POST /api/pin', 'POST /api/stop', 'GET /api/push', 'POST /api/push', 'POST /api/here'];
+
 export function createServer({ apps = null, computers = null, collector, auth, getConfig, setConfig, port, phone = null, push = null, awake = null, quit = () => {}, build = '', demo = false, only = '' }) {
   // far: lines to other computers with TokTok. They get only the agents of this one. slow: they wait for messages, and nobody looks there now.
   const clients = new Map(), far = new Set(), slow = new Set(), sent = new WeakMap(), hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
@@ -122,12 +127,15 @@ export function createServer({ apps = null, computers = null, collector, auth, g
     // Three checks: who connects, which name the browser used (stops DNS tricks), and the signature.
     if (!isLocal(ip) && !phone?.allows(ip)) return req.socket.destroy();
     if (![...hosts, ...(phone?.hosts() ?? [])].includes(String(req.headers.host).toLowerCase())) return send(403, { error: 'Unknown host name.' });
-    const origin = `${req.socket.encrypted ? 'https' : 'http'}://${req.headers.host}`, url = new URL(req.url, origin);
+    const origin = `${req.socket.encrypted ? 'https' : 'http'}://${req.headers.host}`, url = new URL(req.url, origin), v1 = url.pathname.startsWith('/api/v1/');
+    // The signature covers the address that the app sent. Only the name of the job loses the version.
+    if (v1) url.pathname = `/api${url.pathname.slice(7)}`;
     if (!url.pathname.startsWith('/api/')) return page(req, res, url, home, send);
     if (req.headers.origin && req.headers.origin !== origin) return send(403, { error: 'Wrong origin.' });
+    if (v1 && !V1.includes(`${req.method} ${url.pathname}`)) return send(404, { error: 'Not found.' });
     if (url.pathname === '/api/hello') {
       if (req.method !== 'POST') return send(404, { error: 'Not found.' }); let t = ''; for await (const c of req) if ((t += c).length > 1000) return req.destroy();
-      let b; try { b = JSON.parse(t); } catch { b = null; } return send(200, { ...auth.hello(b ?? {}), build });
+      let b; try { b = JSON.parse(t); } catch { b = null; } return send(200, { ...auth.hello(b ?? {}), build, api: API });
     }
 
     const most = url.pathname === '/api/say' ? 14e6 : 200000;      // a message can carry a picture or a file
