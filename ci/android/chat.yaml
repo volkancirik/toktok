@@ -1,0 +1,11 @@
+# The chat of the weather agent is open, with the keyboard.
+appId: com.android.chrome
+name: Write in the chat
+---
+- inputText: "Use blue for the rain"
+- tapOn: "Send"
+# The demo answers each message.
+- assertVisible: "This is a demo, so I only play a part.*"
+- assertVisible: "Use blue for the rain"
+- takeScreenshot: ${SHOTS}/touch-9-chat
+- tapOn: "Close"

@@ -1,0 +1,14 @@
+# The text box for your own answer is open, with the keyboard.
+appId: com.android.chrome
+name: Send your own answer, and find it in the chat
+---
+- inputText: "Dots for each hour"
+- pressKey: Enter
+- assertNotVisible: ".*Type something else"
+# Your answer is in the chat of the agent, as if you had typed it in the terminal.
+- tapOn:
+    text: "Chat"
+    below: "For You"
+- assertVisible: "Dots for each hour"
+- takeScreenshot: ${SHOTS}/touch-8-answer-in-chat
+- tapOn: "Add a comment…"

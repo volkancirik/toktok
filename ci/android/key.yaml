@@ -1,0 +1,9 @@
+# The phone is turned, and the keyboard is up.
+appId: com.android.chrome
+name: A key of the terminal, then more words
+---
+# The demo has no real agent, so it refuses the key and says so. The message comes over the terminal.
+- tapOn: "Tab"
+- assertVisible: ".*This is a demo.*"
+- takeScreenshot: ${SHOTS}/touch-4-terminal-key
+- inputText: " /tmp"

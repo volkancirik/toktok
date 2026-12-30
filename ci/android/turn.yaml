@@ -1,0 +1,12 @@
+# The terminal is open, with "ls -la" in its text box.
+appId: com.android.chrome
+name: Turn the phone while the terminal is open
+---
+- setOrientation: LANDSCAPE_LEFT
+# The page fits itself to the turned screen for a moment.
+- waitForAnimationToEnd:
+    timeout: 2000
+- assertVisible: "Turn back"
+# Android closes the keyboard when the phone turns. A tap on the text box opens it again.
+- tapOn: "ls -la"
+- takeScreenshot: ${SHOTS}/touch-3-terminal-turned
