@@ -1,28 +1,16 @@
-# The first screen: the app reads a link of toktok phone as the computer does. Each case starts the app again, with no old text.
-# The keys are made up. npm run test:ios-app runs this file on the simulator toktok-check.
+# The first screen: the app reads a link of toktok phone as the computer does, and keeps no link that is not good. Each case starts the app again, with no old text.
+# The keys are made up. npm run test:ios-app runs this file on the simulator toktok-check. feed.yaml pairs with a good link.
 appId: com.volkancirik.toktok
-name: The app reads a link as the computer does
+name: The app refuses a link that is not good
 ---
 - launchApp:
     clearState: true
 - assertVisible: "TokTok"
 - tapOn:
     id: "link"
-- inputText: "http://192.168.1.20:4747/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef"
-- tapOn:
-    id: "check"
-- assertVisible:
-    id: "result"
-    text: "Good: http://192.168.1.20:4747"
-
-- launchApp:
-    clearState: true
-    stopApp: true
-- tapOn:
-    id: "link"
 - inputText: "http://8.8.8.8:4747/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef"
 - tapOn:
-    id: "check"
+    id: "connect"
 - assertVisible:
     id: "result"
     text: "This address is not in your own network and not in Tailscale."
@@ -34,7 +22,7 @@ name: The app reads a link as the computer does
     id: "link"
 - inputText: "http://192.168.1.20:4747/"
 - tapOn:
-    id: "check"
+    id: "connect"
 - assertVisible:
     id: "result"
     text: "This is not a link of TokTok. On your computer, run toktok phone."

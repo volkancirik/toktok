@@ -1,0 +1,62 @@
+# The app pairs with the demo computer of npm run test:ios-app, shows its agents in the order of need, and sends answers.
+# LINK is a new phone link of that computer. The agents are made up (src/demo.js). After the flows, the check asks the computer what it got.
+appId: com.volkancirik.toktok
+name: The app pairs, shows the agents, sends answers and keeps the link
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: "link"
+- inputText: ${LINK}
+- tapOn:
+    id: "connect"
+# The agent that needs you most comes first: an approval of the bakery shop.
+- extendedWaitUntil:
+    visible: "Do you want to proceed\\?"
+    timeout: 20000
+- assertVisible: "rm -r src/old-prices"
+- assertNotVisible: "This phone could not keep the key.*"
+- takeScreenshot: feed-approval
+- assertVisible:
+    id: "line"
+    text: "Live"
+- tapOn:
+    id: "demo-1 option 0"
+# The approval is gone, and the card of the agent stays on the screen while it works.
+- extendedWaitUntil:
+    notVisible: "Do you want to proceed\\?"
+    timeout: 15000
+- assertVisible: "Remove the old price tables"
+# The next agent that needs you: a question with your own answer.
+- swipe:
+    direction: UP
+- extendedWaitUntil:
+    visible: "How do you want to see the rain\\?"
+    timeout: 10000
+- takeScreenshot: feed-question
+- tapOn:
+    id: "demo-2 option 3"
+- tapOn:
+    id: "own"
+- inputText: "Dots for each hour"
+- tapOn:
+    id: "send"
+- extendedWaitUntil:
+    notVisible: "How do you want to see the rain\\?"
+    timeout: 15000
+# The app keeps the link: after a new start it shows the feed, not the first screen.
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: "line"
+      text: "Live"
+    timeout: 20000
+- assertNotVisible:
+    id: "link"
+# Forget the computer: the first screen comes back.
+- tapOn:
+    id: "more"
+- tapOn: "Forget this computer"
+- assertVisible:
+    id: "link"

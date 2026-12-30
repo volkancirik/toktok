@@ -1,0 +1,29 @@
+{
+ "about": "The answer of hello when the app asks the computer to show that it knows the key. test/vectors.test.js checks them against the server, and each app checks them against its own code. The keys are made up.",
+ "cases": [
+  {
+   "about": "the proof of a hello with a question",
+   "k": "deadbeefdeadbeefdeadbeefdeadbeef",
+   "ask": "abababababababababababababababab",
+   "session": "0a1b2c3d4e5f0a1b2c3d4e5f",
+   "now": 1798450000000,
+   "proof": "d8e715dd1d4d02887a959374fe24a57f3d188b452325980fd5b5d14dc200b29c"
+  },
+  {
+   "about": "another key gives another proof",
+   "k": "c0ffee00c0ffee00c0ffee00c0ffee00",
+   "ask": "abababababababababababababababab",
+   "session": "0a1b2c3d4e5f0a1b2c3d4e5f",
+   "now": 1798450000000,
+   "proof": "c412a6ea2aac181c5c16abf2a15e3d10d7ade94677149b1eff9d059494da1cef"
+  },
+  {
+   "about": "another time gives another proof",
+   "k": "deadbeefdeadbeefdeadbeefdeadbeef",
+   "ask": "abababababababababababababababab",
+   "session": "0a1b2c3d4e5f0a1b2c3d4e5f",
+   "now": 1798450000001,
+   "proof": "7295bd1ec8d8dc2e9c9b88527d1f81a0909ba2fc2fa65ca5baa6cf134b0aec03"
+  }
+ ]
+}
