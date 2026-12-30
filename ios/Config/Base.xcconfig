@@ -1,0 +1,5 @@
+// The settings of all targets. The team ID of your Apple account goes in ios/Local.xcconfig, which git ignores:
+//   DEVELOPMENT_TEAM = <the 10 characters of your team ID>
+// Without it, Xcode can build for the simulator, but not for a real iPhone.
+CODE_SIGN_STYLE = Automatic
+#include? "../Local.xcconfig"

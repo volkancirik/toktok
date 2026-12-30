@@ -1,0 +1,72 @@
+# The iPhone app. `npm run test:ios-app` makes the Xcode project ios/TokTok.xcodeproj from this file, builds the app, and tests it with the Maestro flows in ios/maestro. Git ignores the project.
+# To work in Xcode: xcodegen --spec ios/project.yml, then open ios/TokTok.xcodeproj.
+# The team ID of the Apple account never goes in here: it is in ios/Local.xcconfig, which git ignores (see CONTRIBUTING.md).
+name: TokTok
+options:
+  bundleIdPrefix: com.volkancirik
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+configFiles:
+  Debug: Config/Base.xcconfig
+  Release: Config/Base.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    GENERATE_INFOPLIST_FILE: YES
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    DEAD_CODE_STRIPPING: YES
+packages:
+  TokTokKit:
+    path: Kit
+targets:
+  TokTok:
+    type: application
+    platform: iOS
+    sources: [App]
+    dependencies:
+      - package: TokTokKit
+      - target: TokTokNotify
+      - target: TokTokWidget
+      - target: TokTokShare
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.volkancirik.toktok
+        INFOPLIST_KEY_CFBundleDisplayName: TokTok
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+    scheme: {}
+  # Opens the encrypted message of an agent on the phone. Empty for now: the push relay comes in a later step.
+  TokTokNotify:
+    type: app-extension
+    platform: iOS
+    sources: [Notify]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.volkancirik.toktok.notify
+        INFOPLIST_FILE: Notify/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: TokTok
+  # The widgets and the Live Activity. Empty for now.
+  TokTokWidget:
+    type: app-extension
+    platform: iOS
+    sources: [Widget]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.volkancirik.toktok.widget
+        INFOPLIST_FILE: Widget/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: TokTok
+  # Sends a picture or a file from another app to an agent. Empty for now.
+  TokTokShare:
+    type: app-extension
+    platform: iOS
+    sources: [Share]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.volkancirik.toktok.share
+        INFOPLIST_FILE: Share/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: TokTok
