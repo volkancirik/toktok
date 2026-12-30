@@ -24,7 +24,7 @@ export function pick(a) {
 export function scene(s, a) {
   if (s.kind === 'edit') return editScene(s);
   if (s.kind === 'run') return s.tests ? testScene(s, a) : runScene(s);
-  if (s.kind === 'image') return { nodes: s.about ? [el('div.lab', { style: { color: '#fff' } }, `Made ${s.about}`)] : [], image: `/api/image?key=${encodeURIComponent(a.key)}&n=${s.n}`, ms: 4200 };
+  if (s.kind === 'image') return { nodes: s.about ? [el('div.lab', { style: { color: 'var(--fg)' } }, `Made ${s.about}`)] : [], image: `/api/image?key=${encodeURIComponent(a.key)}&n=${s.n}`, ms: 4200 };
   if (s.kind === 'looks' || s.kind === 'look') { const list = s.list || [s.what]; return { nodes: [el('div.big.m', {}, list.length > 1 ? 'Looks around' : 'Looks at one thing'), el('div.looks', { style: { marginTop: '14px' } }, list.map((w, i) => el('div.w', { style: { '--i': i, '--gap': '110ms' } }, w)))], ms: 1600 + list.length * 200 }; }
   if (s.kind === 'user') return textScene(s.text, 'You wrote');
   if (s.kind === 'ask') return textScene(s.questions.map((q) => q.q).join('\n'), 'Asked you');
@@ -68,7 +68,7 @@ function runScene(s) {
 function testScene(s, a) {
   const { pass, fail } = s.tests, all = pass + fail, per = Math.ceil(all / 400), n = Math.ceil(all / per), ok = Math.round(pass / per);
   const cols = n <= 48 ? 12 : n <= 200 ? 20 : 25, step = 290 / cols, r = step * .31, rows = Math.ceil(n / cols), gap = Math.max(2, Math.min(28, 1500 / n));
-  const dots = Array.from({ length: n }, (_, i) => ['circle', { class: 'c', cx: (i % cols + .5) * step, cy: (Math.floor(i / cols) + .5) * step, r: i < ok ? r : r - .8, fill: i < ok ? '#fff' : 'none', stroke: i < ok ? 'none' : '#fff', 'stroke-width': 1.6, style: `--i:${i};--gap:${gap}ms` }]);
+  const dots = Array.from({ length: n }, (_, i) => ['circle', { class: 'c', cx: (i % cols + .5) * step, cy: (Math.floor(i / cols) + .5) * step, r: i < ok ? r : r - .8, fill: i < ok ? 'currentColor' : 'none', stroke: i < ok ? 'none' : 'currentColor', 'stroke-width': 1.6, style: `--i:${i};--gap:${gap}ms` }]);
   const past = a.steps.filter((x) => x.tests && x.n <= s.n).map((x) => x.tests);
   return {
     nodes: [el('div.big', {}, String(pass), el('small', {}, all === pass ? ` ${pass === 1 ? 'test passes' : 'tests pass'}` : ` of ${all} tests pass`)), svg(290, rows * step, dots, 'dots'), per > 1 && el('div.lab', { style: { marginTop: '8px' } }, `One dot is ${per} tests`), past.length > 2 && history(past)],
@@ -79,8 +79,8 @@ function testScene(s, a) {
 function history(past) {
   const W = 262, H = 54, top = Math.max(...past.map((t) => t.pass + t.fail)), x = (i) => 4 + (i / (past.length - 1)) * (W - 8), y = (v) => H - 4 - (v / top) * (H - 10), last = past.at(-1).pass;
   return el('div', { style: { marginTop: '22px' } }, el('div.lab', {}, `Tests that pass, in each of ${past.length} runs`), svg(296, H, [
-    ['path', { d: 'M' + past.map((t, i) => `${x(i).toFixed(1)},${y(t.pass).toFixed(1)}`).join('L'), fill: 'none', stroke: '#fff', 'stroke-width': 1.6 }],
-    ['circle', { cx: x(past.length - 1), cy: y(last), r: 3.2, fill: '#fff' }], ['text', { x: W + 6, y: y(last) + 4, fill: '#fff', style: 'font-size:12px' }, String(last)]]));
+    ['path', { d: 'M' + past.map((t, i) => `${x(i).toFixed(1)},${y(t.pass).toFixed(1)}`).join('L'), fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6 }],
+    ['circle', { cx: x(past.length - 1), cy: y(last), r: 3.2, fill: 'currentColor' }], ['text', { x: W + 6, y: y(last) + 4, fill: 'currentColor', style: 'font-size:12px' }, String(last)]]));
 }
 
 // Before you allow a command: the command itself, and what you would lose.

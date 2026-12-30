@@ -24,6 +24,7 @@ S.want = hash.get('a');                                      // a tap on a notif
 if (HOME || who) history.replaceState(null, '', HOME ? '/' : `/#k=${who}`);
 addEventListener('hashchange', () => location.reload());
 S.link = new Link(who);
+paintBar(); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paintBar);
 // S.sending: requests that change something and have no answer yet. A new version of the page waits for them.
 const api = (path, body, ms) => { if (!body) return S.link.json(path, body, ms); S.sending = (S.sending ?? 0) + 1; return S.link.json(path, body, ms).finally(() => { S.sending--; }); };
 const pictures = new Map();
@@ -78,7 +79,7 @@ function plan() {
 let settling = 0;
 function render() {
   const list = plan(), h = feed.clientHeight, before = feed.scrollTop, oldIndex = [...feed.children].findIndex((c) => c.dataset.key === currentKey());
-  for (const [k, c] of cards) if (!list.includes(k)) { c.stop(); c.root.remove(); cards.delete(k); }
+  for (const [k, c] of cards) if (!list.includes(k)) { c.stop(); c.room?.disconnect(); c.root.remove(); cards.delete(k); }
   list.forEach((k, i) => {
     let c = cards.get(k);
     if (!c) { c = isEnd(k) ? endCard(k) : new Card(k); cards.set(k, c); }
@@ -128,7 +129,7 @@ function jump(key) {
 }
 
 // Starts the feed from the top. It drops the old cards first, because the browser scrolls to keep an old card in view.
-function restart() { for (const c of cards.values()) c.stop(); cards.clear(); feed.replaceChildren(); S.trail = []; S.at = 0; S.visited.clear(); feed.scrollTop = 0; render(); }
+function restart() { for (const c of cards.values()) { c.stop(); c.room?.disconnect(); } cards.clear(); feed.replaceChildren(); S.trail = []; S.at = 0; S.visited.clear(); feed.scrollTop = 0; render(); }
 
 function setTab(t) { S.tab = t; for (const b of document.querySelectorAll('.tabs [data-tab]')) b.classList.toggle('on', b.dataset.tab === t); restart(); }
 
@@ -143,7 +144,7 @@ function endCard(key) {
       const none = !all.length;
       if (none && S.loading) return root.replaceChildren(el('div.big', {}, 'Looks for your agents'));
       if (none && problem) return root.replaceChildren(el('div.big', {}, 'TokTok cannot see your agents'), el('p', {}, problem));
-      root.replaceChildren(...[!none && svg(74, 74, [['circle', { cx: 37, cy: 37, r: 34, fill: 'none', stroke: '#fff', 'stroke-width': 2.5 }], ['path', { d: 'M22 38l10.500 10.500L53 27', fill: 'none', stroke: '#fff', 'stroke-width': 3.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }]]),
+      root.replaceChildren(...[!none && svg(74, 74, [['circle', { cx: 37, cy: 37, r: 34, fill: 'none', stroke: 'currentColor', 'stroke-width': 2.5 }], ['path', { d: 'M22 38l10.500 10.500L53 27', fill: 'none', stroke: 'currentColor', 'stroke-width': 3.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }]]),
         el('div.big', {}, none ? (S.tab === 'following' ? 'No pinned agents' : 'No agents are open') : need ? 'That was the last card' : 'You are all caught up'),
         el('p', {}, none ? (S.tab === 'following' ? 'Tap the + on a profile picture to pin an agent.' : 'Start one with the + button, or open one in your terminal.') : need ? `${count(need, 'agent')} still ${need === 1 ? 'waits' : 'wait'} for you.` : busy ? `${count(busy, 'agent')} ${busy === 1 ? 'works' : 'work'} now. TokTok tells you when one needs you.` : 'No agent needs you.'),
         !none && el('button.main', { onclick: restart }, 'Watch again'),
@@ -166,12 +167,14 @@ class Card {
     const b = (slot, ico, size) => el('button', { onclick: (e) => { e.stopPropagation(); act(slot, this.a, this); } }, icon(ico, size), el('u'));
     this.root = el('section.card', { onclick: (e) => this.tap(e) },
       this.shot = el('div.shot'),
-      el('div.col', {}, this.scene = el('div.scene'), this.ask = el('div.ask', { hidden: true, onclick: (e) => e.stopPropagation() }),
+      el('div.col', {}, this.scene = el('div.scene'), this.ask = el('div.ask', { hidden: true, onclick: (e) => e.stopPropagation(), onscroll: () => this.askMore() }),
         this.cap = el('div.cap', {}, this.full = el('button.full', { onclick: (e) => { e.stopPropagation(); openTerm(this.a); } }, icon('wide', 13), 'Full terminal'), this.diff = el('button.full', { hidden: true, onclick: (e) => { e.stopPropagation(); openChanges(this.a); } }, icon('diff', 13), 'Changes'), this.peers = el('button.full', { hidden: true, onclick: (e) => { e.stopPropagation(); openCompare(this.a.copy.task, hostOf(this.a)); } }, 'Compare'), this.halt = el('button.full', { hidden: true, onclick: (e) => { e.stopPropagation(); this.stopWork(); } }, 'Stop'), this.why = el('div.why'), this.name = el('h3'), this.text = el('p'), this.fact = el('p.fact'), this.git = el('button.git', { hidden: true, onclick: (e) => { e.stopPropagation(); this.a.pull ? openPull(this.a) : openChanges(this.a); } }), this.snd = el('p.snd'))),
       this.pauseMark = icon('play', 68),
       el('div.rail', {}, this.face = el('button.face', { onclick: (e) => { e.stopPropagation(); act('picture', this.a, this); } }), this.heart = b('heart', 'heart', 34), this.comment = b('comment', 'chat', 34), this.save = b('save', 'save', 31), this.share = b('share', 'share', 33), this.disc = el('div.disc')),
       this.scrub = el('div.scrub'), this.tip = el('div.scrubtip', { hidden: true }));
     this.pauseMark.classList.add('pausemark'); this.root.dataset.key = key;
+    // The card measures its command and its choices again when their room changes: when it comes on the page, and when you turn the phone.
+    this.room = new ResizeObserver(() => { this.whole?.(); this.askMore(); }); this.room.observe(this.scene); this.room.observe(this.ask);
     this.#scrubbing();
   }
 
@@ -180,6 +183,8 @@ class Card {
     const old = this.a; this.a = a;
     const put = (n, t) => { if (n.textContent !== t) n.textContent = t; n.hidden = !t; };
     const need = a.group === 'waiting' || a.group === 'trouble';
+    // The frame of the card: the color of the agent, and a width for the state.
+    this.root.dataset.agent = a.label; this.root.dataset.state = need ? 'needs-you' : a.group === 'working' ? 'working' : 'finished';
     put(this.why, S.config?.why === false ? '' : a.why); this.why.className = `why${need ? ' need' : ''}${a.group === 'working' ? ' live' : ''}`;
     if (old?.label !== a.label || !old || place(old) !== place(a)) this.name.replaceChildren(a.label, el('span', {}, `  ${place(a)}`));
     put(this.text, a.title || ''); put(this.fact, a.error && a.group === 'trouble' ? a.error : a.facts);
@@ -214,9 +219,9 @@ class Card {
     const send = (button, job) => { if (this.ask.classList.contains('sent')) return; this.ask.classList.add('sent'); button.classList.add('pick'); job().then(() => { S.quiet = Date.now(); }, (e) => { toast(e.message); this.ask.classList.remove('sent'); button.classList.remove('pick'); }); };
     const opt = (label, key, alt, note, job) => { const b = el(`button.opt${alt ? '.alt' : ''}`, { onclick: () => send(b, job) }, key && el('i', {}, key), el('span', {}, label, note && el('em', {}, note))); return b; };
     if (m) {
-      const alts = m.kind !== 'question', few = m.options.length <= 3;
+      const alts = m.kind !== 'question', few = m.options.filter((o) => !o.free).length <= 3;
       const yes = m.options.findIndex((o) => !/^(no\b|reject|deny|refuse|quit|skip|cancel|exit)/i.test(o.label));
-      const list = m.options.map((o, i) => opt((o.checked === undefined ? '' : o.checked ? '☑ ' : '☐ ') + o.label, String(i + 1), alts && i !== yes, few && !alts && o.note, () => api('answer', { key: a.key, sig: m.sig, index: i })));
+      const list = m.options.map((o, i) => (o.free ? el('button.opt.alt', { onclick: () => openOwn(this.a, m, i) }, el('i', {}, String(i + 1)), el('span', {}, o.label)) : opt((o.checked === undefined ? '' : o.checked ? '☑ ' : '☐ ') + o.label, String(i + 1), alts && i !== yes, few && !alts && o.note, () => api('answer', { key: a.key, sig: m.sig, index: i }))));
       const brief = m.options.length === 2 && m.options.every((o) => o.label.length < 16);
       this.ask.replaceChildren(...[!(m.kind === 'approval' && m.command) && el('h4', {}, m.title), brief ? el('div.pair', {}, list) : list].flat().filter(Boolean));
     } else if (a.panel) this.ask.replaceChildren(el('button.opt', { onclick: () => openChat(this.a) }, el('span', {}, `See the window "${a.panel.title}"`)));
@@ -232,16 +237,19 @@ class Card {
       this.ask.replaceChildren(...[el('h4', {}, !until ? 'The limit is reached' : over ? 'The limit is over' : `The limit ends ${dayTime(until)}, in ${wait(until)}`), note && el('p.dim', {}, `TokTok did not continue: ${note}`),
         own ? el('p.dim', {}, `${a.label} waits for it, and then continues by itself.`) : !until ? el('p.dim', {}, 'The agent does not say until when. "See all limits" can ask it.') : over ? opt('Continue now', '1', false, '', () => api('later', { key: a.key, now: true })) : planned ? opt('Continues by itself then', '✓', false, 'Tap to cancel', later(false)) : opt('Continue by itself then', '1', false, 'TokTok sends a message to the agent', later(true)), all].filter(Boolean));
     } else this.ask.replaceChildren(el('button.opt', { onclick: () => openChat(this.a) }, el('span', {}, 'Write a reply')));
+    this.askMore();
   }
+  // In a turned phone the choices can need more room than there is. Then a sign says so, because a choice must not hide.
+  askMore() { const s = this.ask; s.classList.toggle('cut', !s.hidden && s.scrollHeight - s.scrollTop - s.clientHeight > 6); }
 
-  // The progress bar is the session: one bar for each step, a taller bar for more lines. Yellow: the wait.
+  // The progress bar is the session: one bar for each step, a taller bar for more lines. A line in the color of the agent: the wait.
   #bars() {
     const a = this.a, st = a.steps.slice(-64), need = a.group === 'waiting', W = 366, tail = need ? W * Math.min(.38, .07 + .05 * Math.log2(1 + (Date.now() - a.since) / 60000)) : 0;
     const now = this.held ? this.held.n : this.scenes?.[this.index]?.n ?? Infinity, stamp = `${st.length}|${st.at(-1)?.size}|${st.at(-1)?.n}|${now}|${Math.round(tail)}`;
     if (stamp === this.barsWas) return; this.barsWas = stamp;
     const dx = (W - tail) / Math.max(st.length, 24);
     this.barSteps = st; this.barDx = dx;
-    this.scrub.replaceChildren(svg(W, 24, [...st.map((s, i) => { const h = s.kind === 'user' ? 23 : 2.5 + 19 * Math.min(1, Math.log2(1 + s.size) / 8); return ['rect', { x: (i * dx + (s.kind === 'user' ? dx / 2 - .75 : 0)).toFixed(1), y: (23 - h).toFixed(1), width: s.kind === 'user' ? 1 : Math.max(1, Math.min(dx, 14) - 1.6).toFixed(1), height: h.toFixed(1), fill: '#fff', opacity: s.kind === 'user' ? .35 : s.n <= now ? .92 : .32 }]; }), ...(need ? [['rect', { x: W - tail, y: 21, width: tail, height: 2, fill: '#FFC400' }]] : [])]));
+    this.scrub.replaceChildren(svg(W, 24, [...st.map((s, i) => { const h = s.kind === 'user' ? 23 : 2.5 + 19 * Math.min(1, Math.log2(1 + s.size) / 8); return ['rect', { x: (i * dx + (s.kind === 'user' ? dx / 2 - .75 : 0)).toFixed(1), y: (23 - h).toFixed(1), width: s.kind === 'user' ? 1 : Math.max(1, Math.min(dx, 14) - 1.6).toFixed(1), height: h.toFixed(1), fill: 'currentColor', opacity: s.kind === 'user' ? .35 : s.n <= now ? .92 : .32 }]; }), ...(need ? [['rect', { x: W - tail, y: 21, width: tail, height: 2, style: 'fill: var(--agent)' }]] : [])]));
   }
 
   #scrubbing() {
@@ -276,7 +284,9 @@ class Card {
     // Before a yes, nothing may be cut without a sign.
     const more = () => { const s = this.scene; s.classList.toggle('cut', Boolean(out.whole) && s.scrollHeight - s.scrollTop - s.clientHeight > 6); };
     this.scene.onscroll = out.whole ? more : null; this.scene.classList.remove('cut');
-    if (out.whole) { if (this.scene.scrollHeight > this.scene.clientHeight + 6) { this.scene.classList.add('roll'); this.scene.classList.remove('fade', 'mid'); this.scene.scrollTop = 0; } more(); }
+    // A turn of the phone changes the room, so the card measures again then.
+    this.whole = out.whole ? () => { const s = this.scene; if (s.scrollHeight > s.clientHeight + 6) { if (!s.classList.contains('roll')) s.scrollTop = 0; s.classList.add('roll'); s.classList.remove('fade', 'mid'); } more(); } : null;
+    this.whole?.();
   }
 
   play() {
@@ -346,6 +356,22 @@ try { for (const [k, t] of JSON.parse(sessionStorage.getItem('toktok-drafts') ||
 $('shade').addEventListener('click', closeSheet);
 
 const grow = (t) => { t.style.height = '38px'; t.style.height = `${Math.min(120, t.scrollHeight)}px`; };
+// The Return key of a phone. iOS can send it while it still holds a word for its suggestions, and then the keydown says "composing". A pasted line break is no Return key.
+const returnKey = (e) => /^insert(LineBreak|Paragraph)$/.test(e.inputType);
+// "Type something else": your own answer to a question of the agent. TokTok types it into the field of the menu, and then presses Enter.
+function openOwn(a, m, index) {
+  let busy = false;
+  const box = el('textarea', { rows: 1, placeholder: 'Your answer', enterKeyHint: 'send', spellcheck: true, onbeforeinput: (e) => { if (returnKey(e)) { e.preventDefault(); post(); } }, oninput: () => { grow(box); go.disabled = busy || !box.value.trim(); }, onkeydown: (e) => { e.stopPropagation(); if (e.key === 'Escape') return closeSheet(); if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); post(); } } });
+  const go = el('button.go', { disabled: true, 'aria-label': 'Send', onclick: () => post() }, icon('up', 20));
+  const post = async () => {
+    const text = box.value.trim(); if (busy || !text) return;
+    busy = true; go.disabled = true; box.disabled = true;
+    try { await api('answer', { key: a.key, sig: m.sig, index, text }, 30000); S.quiet = Date.now(); if (S.sheet?.own === box) closeSheet(); } catch (e) { toast(e.message); }
+    busy = false; box.disabled = false; go.disabled = !box.value.trim();
+  };
+  openSheet(m.title, false, el('div.write.own', {}, el('div.field', {}, box), go)); S.sheet.own = box;
+  box.focus();
+}
 function openChat(a, words = '') {
   const list = el('div.chat'), note = el('div.note', { hidden: true }), keys = el('div.wkeys', { hidden: true });
   const pic = el('div.photo', { hidden: true }); let photo = null, making = null;
@@ -685,6 +711,7 @@ function mePage() {
     ...(S.own ? [el('h4', {}, 'Your phone'), row('Use TokTok on my phone', S.phoneState === 'away' ? 'Closed, because this computer is in another network' : S.phones ? `${count(S.phones, 'device')} with access` : 'In the same Wi-Fi, or over Tailscale', el('button.do', { onclick: openPhone }, S.phones ? 'Change' : 'Set up')), ...(S.awake ? [sw('awake', 'Keep this Mac awake', 'While a phone has access. Keep the lid open. Without the power cable, it stops at 20% battery')] : []), ...(S.demo ? [] : [row('Key', 'A new key ends the access of all phones, of other computers, and of all other open pages', renew)])] : []),
     ...(S.own || S.computers.length ? [el('h4', {}, 'Other computers'), S.own ? row('Agents of my other computers', S.computers.length ? S.computers.map((c) => c.name).join(', ') : 'All in one feed, also on your phone', el('button.do', { onclick: openComputers }, S.computers.length ? 'Change' : 'Set up')) : el('div', {}, S.computers.map((c) => row(c.name, computerState(c))))] : []),
     ...(canNotify ? [el('h4', {}, 'Notifications'), ...(perm === 'granted' ? [sw('notify', 'Mac notifications', 'When an agent needs you and you do not look at this page. Keep it open in a tab'), sw('notifyDone', 'Also when an agent finishes')] : [row('Mac notifications', perm === 'denied' ? 'Your browser blocks them. Change this in its settings for 127.0.0.1' : 'When an agent needs you and you do not look at this page', perm === 'default' ? el('button.do', { onclick: allowNotify }, 'Turn on') : '')])] : HOME ? [] : [el('h4', {}, 'This phone'), ...pushRows(row, toggle)]),
+    el('h4', {}, 'Look'), row('Colors', 'Only in this browser', sel(theme(), THEMES, useTheme)), el('p.note', {}, 'Solarized, Nord, Gruvbox, Tokyo Night, Catppuccin, Dracula, Rosé Pine, One Light and GitHub are the colors of their own projects.'),
     el('h4', {}, 'Buttons'), ...[['heart', 'Heart'], ['doubleTap', 'Double tap'], ['comment', 'Comment'], ['save', 'Bookmark'], ['share', 'Share'], ['picture', 'Profile picture']].map(([k, t]) => row(t, '', sel(c.buttons[k], every, (v) => save({ buttons: { ...S.config.buttons, [k]: v } })))),
     row('Thumbs up sends', '', txt('thumbsText')), row('Continue sends', '', txt('continueText')), lines('savedReplies', 'Saved replies', 'One on each line. In Chat, one tap sends one'),
     el('h4', {}, 'Order of the feed'), order, row('Agents that wait', 'Which one comes first', sel(c.waitingFirst, [['oldest', 'Longest wait'], ['newest', 'Newest']], (v) => save({ waitingFirst: v }))),
@@ -696,29 +723,52 @@ function mePage() {
     el('h4', {}, 'Folders'), lines('hideFolders', 'Never show', 'One folder on each line'), lines('onlyFolders', 'Show only', 'Empty: show all'), lines('unsetEnv', 'Remove from new agents', 'Names of environment values, one on each line'));
 }
 
+// The themes of themes.css. Each browser keeps its own choice.
+const THEMES = [['', 'System'], ['toktok-dark', 'TokTok Dark'], ['toktok-light', 'TokTok Light'], ['solarized-dark', 'Solarized Dark'], ['solarized-light', 'Solarized Light'], ['nord', 'Nord'], ['gruvbox-dark', 'Gruvbox Dark'], ['gruvbox-light', 'Gruvbox Light'], ['tokyo-night', 'Tokyo Night'], ['catppuccin-mocha', 'Catppuccin Mocha'], ['catppuccin-latte', 'Catppuccin Latte'], ['dracula', 'Dracula'], ['rose-pine-dawn', 'Rosé Pine Dawn'], ['one-light', 'One Light'], ['github-light', 'GitHub Light']];
+const theme = () => { const t = document.documentElement.dataset.theme; return THEMES.some(([v]) => v && v === t) ? t : ''; };
+function useTheme(t) {
+  if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
+  try { if (t) localStorage.setItem('toktok-theme', t); else localStorage.removeItem('toktok-theme'); } catch { /* no storage */ }
+  paintBar();
+}
+// The bar of the phone takes the color of the page.
+function paintBar() { const c = getComputedStyle(document.documentElement).getPropertyValue('--ground').trim(); if (c) document.querySelector('meta[name=theme-color]')?.setAttribute('content', c); }
+
 /* ---------- the real terminal ---------- */
 function fit() { const w = Math.min(innerWidth - 40, 1500), h = innerHeight - 40, z = Math.min(1.2, (innerHeight - 36) / 862); $('phone').style.setProperty('--fit', z); $('phone').style.setProperty('--k', Math.max(.5, Math.min(w / 862, h / 408) / z)); }
 addEventListener('resize', () => { fit(); feed.scrollTop = [...feed.children].findIndex((c) => c.dataset.key === currentKey()) * feed.clientHeight; }); fit();
 
 function openTerm(a) {
   closeSheet(); S.term = { key: a.key, big: false }; $('phone').classList.add('wide'); activate();
-  const pre = el('pre', { tabIndex: 0 }), key = (n, t) => el('button', { onclick: () => attempt(api('key', { key: a.key, name: n })).then(tick) }, t);
-  const line = el('input', { placeholder: 'Type into the real terminal', spellcheck: false, autocapitalize: 'off', onkeydown: async (e) => { e.stopPropagation(); if (e.key === 'Escape') return closeTerm(); if (e.key !== 'Enter' || e.isComposing) return; const t = line.value; line.value = ''; if (t) { if (!(await attempt(api('type', { key: a.key, text: t })))) { line.value = t; return; } await new Promise((r) => setTimeout(r, 200)); } await attempt(api('key', { key: a.key, name: 'enter' })); tick(); } });
-  $('term').replaceChildren(pre, el('div.tbar', {}, el('button.back', { onclick: closeTerm }, 'Turn back'), el('span.t', {}, `${a.label}  ${a.title}`), line, key('up', '↑'), key('down', '↓'), key('enter', 'Enter'), key('tab', 'Tab'), key('esc', 'Esc'), el('button', { onclick: (e) => { S.term.big = !S.term.big; e.target.textContent = S.term.big ? 'Fit' : 'A+'; S.term.was = ''; tick(); } }, 'A+')));
-  $('term').hidden = false;
+  const pre = el('pre', { tabIndex: 0 }), key = (n, t, c = '') => el(`button${c}`, { onclick: () => attempt(api('key', { key: a.key, name: n })).then(tick) }, t);
+  // A long text wraps, and the box grows until all its lines show, up to almost half of the terminal. A line break in a terminal is Enter, so a pasted one becomes a space: the box shows what TokTok types.
+  const fitLine = () => { line.style.height = 'auto'; line.style.height = `${Math.min(line.scrollHeight, $('term').clientHeight * .45)}px`; };
+  const enter = async () => { const t = line.value; line.value = ''; fitLine(); if (t) { if (!(await attempt(api('type', { key: a.key, text: t })))) { line.value = t; fitLine(); return; } await new Promise((r) => setTimeout(r, 200)); } await attempt(api('key', { key: a.key, name: 'enter' })); tick(); };
+  const line = el('textarea', { rows: 1, enterKeyHint: 'send', placeholder: 'Type into the real terminal', spellcheck: false, autocapitalize: 'off', autocorrect: 'off', onfocus: () => $('term').classList.add('typing'), onblur: () => $('term').classList.remove('typing'), onbeforeinput: (e) => { if (returnKey(e)) { e.preventDefault(); enter(); } }, oninput: () => { if (/[\r\n]/.test(line.value)) { const at = line.selectionStart; line.value = line.value.replace(/\r?\n|\r/g, ' '); line.setSelectionRange(at, at); } fitLine(); }, onkeydown: async (e) => { e.stopPropagation(); if (e.key === 'Escape') return closeTerm(); if (e.key !== 'Enter' || e.isComposing) return; e.preventDefault(); enter(); } });
+  // A key of the bar does not take the focus from the text box. So the keyboard stays up, and the row of the turned phone does not move under your finger.
+  $('term').replaceChildren(pre, el('div.tbar', { onmousedown: (e) => { if (e.target.closest('button')) e.preventDefault(); } }, el('button.back', { onclick: closeTerm }, 'Turn back'), el('span.t', {}, `${a.label}  ${a.title}`), line, key('up', '↑'), key('down', '↓'), key('enter', 'Enter', '.spare'), key('tab', 'Tab'), key('esc', 'Esc'), el('button.spare', { onclick: (e) => { S.term.big = !S.term.big; e.target.textContent = S.term.big ? 'Fit' : 'A+'; S.term.was = ''; tick(); } }, 'A+')));
+  $('term').hidden = false; seenPart();
   const mine = S.term;
   async function tick() {
     if (S.term !== mine) return; clearTimeout(mine.timer);
     try {
       const r = await api(`screen?key=${encodeURIComponent(a.key)}`), text = r.screen.replace(/\s+$/, '');
       if (S.term !== mine) return;
-      if (text !== mine.was) { const low = !mine.was || pre.scrollHeight - pre.scrollTop - pre.clientHeight < 40; mine.was = text; const room = pre.clientWidth || 750; pre.style.fontSize = `${mine.big ? 12 : Math.min(12, room / (r.cols * .6022))}px`; pre.textContent = text; if (low) pre.scrollTop = 1e9; }
+      // A phone that stands up has room for few characters. Below 6 px the lines scroll to the side, and a turned phone has bigger text.
+      if (text !== mine.was) { const low = !mine.was || pre.scrollHeight - pre.scrollTop - pre.clientHeight < 40; mine.was = text; const room = pre.clientWidth || 750; pre.style.fontSize = `${mine.big ? 12 : Math.max(6, Math.min(12, room / (r.cols * .6022)))}px`; pre.textContent = text; if (low) pre.scrollTop = 1e9; }
     } catch (e) { toast(e.message); return closeTerm(); }
     mine.timer = setTimeout(tick, 600);
   }
   tick();
 }
-function closeTerm() { if (!S.term) return; clearTimeout(S.term.timer); S.term = null; $('term').hidden = true; $('phone').classList.remove('wide'); activate(); }
+// The keyboard of a phone covers the lower part of the page. The terminal takes the part that you can see, and fits its text again when you turn the phone.
+function seenPart() { const t = $('term'), v = visualViewport; if (!v || t.hidden) return; t.style.setProperty('--seen-h', `${Math.round(v.height)}px`); t.style.setProperty('--seen-top', `${Math.round(v.offsetTop)}px`); }
+// After a turn, iOS can give the size of the keyboard some moments late, so the terminal measures again for a while.
+const seenSoon = () => { for (const ms of [0, 150, 400, 800, 1500]) setTimeout(seenPart, ms); };
+visualViewport?.addEventListener('resize', seenPart); visualViewport?.addEventListener('scroll', seenPart);
+addEventListener('resize', () => { if (S.term) { S.term.was = ''; seenSoon(); } });
+addEventListener('focusin', (e) => { if (S.term && $('term').contains(e.target)) seenSoon(); });
+function closeTerm() { if (!S.term) return; clearTimeout(S.term.timer); S.term = null; if ($('term').contains(document.activeElement)) document.activeElement.blur(); $('term').hidden = true; $('phone').classList.remove('wide'); activate(); }
 
 /* ---------- sound, banner, nav ---------- */
 let audio;
@@ -903,7 +953,7 @@ async function settlePhone(nice) {
 $('find').append(icon('find', 24)); $('find').onclick = () => openPage('inbox', true);
 for (const b of document.querySelectorAll('.tabs [data-tab]')) b.onclick = () => { closePage(); setTab(b.dataset.tab); };
 const clock = () => { $('clock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }); }; clock(); setInterval(clock, 5000);
-navigator.getBattery?.().then((b) => { const d = () => $('battery').replaceChildren(svg(27, 13, [['rect', { x: .5, y: .5, width: 22, height: 12, rx: 3.5, fill: 'none', stroke: '#fff', opacity: .5 }], ['rect', { x: 2, y: 2, width: 19 * b.level, height: 9, rx: 2, fill: '#fff' }], ['rect', { x: 24, y: 4.5, width: 1.6, height: 4, rx: .8, fill: '#fff', opacity: .5 }]])); d(); b.onlevelchange = d; });
+navigator.getBattery?.().then((b) => { const d = () => $('battery').replaceChildren(svg(27, 13, [['rect', { x: .5, y: .5, width: 22, height: 12, rx: 3.5, fill: 'none', stroke: 'currentColor', opacity: .5 }], ['rect', { x: 2, y: 2, width: 19 * b.level, height: 9, rx: 2, fill: 'currentColor' }], ['rect', { x: 24, y: 4.5, width: 1.6, height: 4, rx: .8, fill: 'currentColor', opacity: .5 }]])); d(); b.onlevelchange = d; });
 addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
   if (e.key === 'Escape') { S.term ? closeTerm() : !$('sheet').hidden ? closeSheet() : closePage(); return; }

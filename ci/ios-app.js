@@ -1,5 +1,5 @@
-// npm run test:ios: the iPhone app in ios/. The format of the Swift code, the tests of the shared code, then the app on an iPhone simulator with the Maestro flows of ios/maestro.
-// It needs a Mac with Xcode, xcodegen (brew install xcodegen) and Maestro (https://maestro.dev). "npm run test:ios -- --kit" checks only the format and the shared code, without a simulator.
+// npm run test:ios-app: the iPhone app in ios/. The format of the Swift code, the tests of the shared code, then the app on an iPhone simulator with the Maestro flows of ios/maestro.
+// It needs a Mac with Xcode, xcodegen (brew install xcodegen) and Maestro (https://maestro.dev). "npm run test:ios-app -- --kit" checks only the format and the shared code, without a simulator.
 // It uses its own simulator, "toktok-check". Nothing is signed or sent to Apple, and Maestro sends no analytics. The build goes in a temporary folder, and the project in ios/TokTok.xcodeproj, which git ignores.
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';

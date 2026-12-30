@@ -28,7 +28,8 @@
     "test": "node --test",
     "lint": "oxlint",
     "test:page": "node ci/page.js",
-    "test:ios": "node ci/ios.js",
+    "test:iphone": "node ci/iphone.js",
+    "test:ios-app": "node ci/ios-app.js",
     "test:package": "node ci/package.js",
     "test:cover": "node --test --experimental-test-coverage '--test-coverage-exclude=test/**' --test-coverage-lines=88 --test-coverage-branches=85 --test-coverage-functions=80",
     "hooks": "git config core.hooksPath ci/hooks"

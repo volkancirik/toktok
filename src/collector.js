@@ -296,7 +296,7 @@ export class Collector extends EventEmitter {
     return {
       key: a.key, id: a.id, kind: a.kind, label: KINDS[a.kind].label, logo: KINDS[a.kind].logo, maker: makerOf(a.model, a.kind), model: a.model, tokens: a.tokens,
       title: cut(a.title, 120), cwd: a.proc.cwd, home, folder: path.basename(home), copy: copy && { path: copy.path, task: copy.task }, group: a.group, state: a.state, since: a.since, why: why(a, now), facts: facts(steps),
-      branch: a.git?.branch ?? null, pull: a.pull, error: a.error, limit: a.limit && { until: a.limit.until, planned: this.#planned(a), own: a.limit.own, note: this.#choice(a).note }, menu: a.menu && { kind: a.menu.kind, title: a.menu.title, command: a.menu.command, part: a.menu.part, context: a.menu.context, edit: a.menu.edit && { ...a.menu.edit, file: path.relative(a.proc.cwd, path.resolve(a.proc.cwd, a.menu.edit.file)) }, sig: a.menu.sig, options: a.menu.options.map(({ label, note, checked }) => ({ label, note, checked })), loss: this.#loss(a, now) },
+      branch: a.git?.branch ?? null, pull: a.pull, error: a.error, limit: a.limit && { until: a.limit.until, planned: this.#planned(a), own: a.limit.own, note: this.#choice(a).note }, menu: a.menu && { kind: a.menu.kind, title: a.menu.title, command: a.menu.command, part: a.menu.part, context: a.menu.context, edit: a.menu.edit && { ...a.menu.edit, file: path.relative(a.proc.cwd, path.resolve(a.proc.cwd, a.menu.edit.file)) }, sig: a.menu.sig, options: a.menu.options.map(({ label, note, checked, free }) => ({ label, note, checked, ...(free && { free: true }) })), loss: this.#loss(a, now) },
       panel: a.panel && { title: a.panel.title, text: a.panel.text, keys: a.panel.keys },
       needsTerminal: Boolean(a.waiting), replies: a.replies || [], pinned: this.state.pins.includes(name), hearts: this.state.hearts[name] || 0,
       chats: a.steps.filter((s) => ['say', 'user', 'screen'].includes(s.kind)).length, turn: lastUser + 1,
@@ -329,17 +329,37 @@ export class Collector extends EventEmitter {
   // One write at a time per agent, so two quick taps cannot mix their keys.
   #queue(a, job) { const run = (a.lock || Promise.resolve()).then(job, job); a.lock = run.catch(() => {}); return run; }
 
-  answer(key, sig, index, until = Infinity) {
+  answer(key, sig, index, text = '', until = Infinity) {
     const a = this.get(key);
     return this.#queue(a, async () => {
       const menu = await this.#fresh(a, true); late(until);
       if (!menu) throw new Refused('The menu is gone. Someone answered it already.', 'gone');
       if (menu.sig !== sig || !menu.options[index]) throw new Refused('The menu changed. Read it again before you answer.', 'changed');
+      if (menu.options[index].free) return this.#own(a, menu, index, text, until);
       for (const k of menu.options[index].keys) { await a.tab.terminal.write(a.tab.id, k); await wait(70); }
       for (let i = 0; i < 12; i++) { await wait(200); const now = await this.#fresh(a); if (now?.sig !== sig || now.options[index].checked !== menu.options[index].checked) { this.#show(a); return { ok: true, label: menu.options[index].label }; } }
       if (menu.options[index].checked !== undefined) return { ok: true, label: menu.options[index].label };
       throw new Refused('The agent did not react to this answer. Open the terminal to check.', 'stuck');
     });
+  }
+
+  // "Type something else": the cursor goes to the field, then your words, and Enter only after the screen shows them.
+  // A digit in your words would pick a choice if the field did not have the cursor, so TokTok types nothing before it sees the cursor there.
+  // Your words can be on the screen already, for example as a choice. So they count as typed only when they show one more time than before.
+  async #own(a, menu, index, words, until) {
+    const text = String(words ?? '').replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 2000), want = text.replace(/\s+/g, '').slice(0, 24), seen = () => a.tab.screen.replace(/[\s│┃]+/g, '').split(want).length - 1;
+    if (!text) throw new Refused('Write your answer first.', 'empty');
+    for (const k of menu.options[index].keys) { await a.tab.terminal.write(a.tab.id, k); await wait(70); }
+    let now = menu;
+    for (let i = 0; i < 12 && now?.sig === menu.sig && now.cursor !== index; i++) { await wait(150); now = await this.#fresh(a); }
+    if (now?.sig !== menu.sig || now.cursor !== index) { this.#show(a); throw new Refused('The cursor did not get to "Type something else", so TokTok typed nothing. Open the terminal to check.', 'stuck'); }
+    const before = seen(); late(until); await a.tab.terminal.write(a.tab.id, text);
+    let typed = null;
+    for (let i = 0; i < 12 && !typed; i++) { await wait(150); const m = await this.#fresh(a); if (seen() > before) typed = m ?? {}; }
+    if (!typed) { this.#show(a); throw new Refused('The agent does not show your words, so TokTok did not press Enter. Open the terminal to check.', 'stuck'); }
+    late(until); await a.tab.terminal.write(a.tab.id, KEY.enter);
+    for (let i = 0; i < 12; i++) { await wait(200); const m = await this.#fresh(a); if (!m || m.sig !== typed.sig) { this.#show(a); return { ok: true, label: text }; } }
+    this.#show(a); throw new Refused('The agent did not take your answer. Open the terminal to check.', 'stuck');
   }
 
   // photo: a JPEG as base64 text, or nothing. extra: { name, data }, any other file. only: a message that TokTok sends by itself goes out only if this is still true.

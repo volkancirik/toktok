@@ -1,4 +1,4 @@
-# The iPhone app. `npm run test:ios` makes the Xcode project ios/TokTok.xcodeproj from this file, builds the app, and tests it with the Maestro flows in ios/maestro. Git ignores the project.
+# The iPhone app. `npm run test:ios-app` makes the Xcode project ios/TokTok.xcodeproj from this file, builds the app, and tests it with the Maestro flows in ios/maestro. Git ignores the project.
 # To work in Xcode: xcodegen --spec ios/project.yml, then open ios/TokTok.xcodeproj.
 # The team ID of the Apple account never goes in here: it is in ios/Local.xcconfig, which git ignores (see CONTRIBUTING.md).
 name: TokTok

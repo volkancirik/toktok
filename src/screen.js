@@ -15,6 +15,7 @@ const isHint = (l) => (HINT.test(l) || PICK.test(l)) && !/^esc to cancel(\s{2,}|
 // Lines that change while a menu waits. They are not a part of the menu.
 const CLOCK = /\b\d+(\.\d+)?\s?s\b|[⠁-⣿✻✽✶✳✢]|esc to interrupt/;
 const indent = (l) => l.match(/^\s*/)[0].length;
+const FREE = /^type something( else)?\.?$/i;
 const strip = (l) => l.replace(/[\s\u00a0│┃]+$/, '').replace(/^\s*[┃│]\s?/, '');
 
 export function parseMenu(screen) {
@@ -78,12 +79,14 @@ function numbered(L) {
     const note = L.slice(f.i + 1, end).filter((l) => l.trim() && indent(l) > 3 && !isHint(l) && !RULE.test(l)).map((l) => l.trim()).join(' ');
     return option(f.label, k - cursor, note, L.some((l) => /❯|⏺/.test(l)) && f.n < 10 ? String(f.n) : null, hinted);
   });
+  // Claude Code: "Type something else" is a text field in the menu. The arrows take the cursor there, and then your words go in. Its number picks nothing.
+  for (const [k, o] of options.entries()) if (FREE.test(o.label) && o.checked === undefined) Object.assign(o, { free: true, keys: Array(Math.abs(k - cursor)).fill(k < cursor ? KEY.up : KEY.down) });
   // Antigravity: space ticks a choice, and enter sends all of them.
   if (tail.some((l) => /\bspace Toggle\b/i.test(l))) {
     for (const o of options) if (o.checked !== undefined) o.keys = [...o.keys.filter((k) => k !== KEY.enter), ' '];
     options.push({ label: 'Submit', keys: [KEY.enter] });
   }
-  return { title: titleAbove(L, found[0].i), top: found[0].i, options };
+  return { title: titleAbove(L, found[0].i), top: found[0].i, options, cursor };
 }
 
 // Menus without numbers: a marker on one line and its neighbours two columns to the right.

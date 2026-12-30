@@ -32,9 +32,11 @@ Send your change as a pull request. Nobody can push to `main` directly. GitHub r
 | `npm run test:cover` | the tests, and how much of the code they reach. Less than 88% of the lines fails |
 | `npm run test:package` | installs TokTok in a new folder, and runs the command |
 | `npm run test:page` | uses the page in Chrome, as a computer and as a phone |
-| `npm run test:ios` | the iPhone app: the format of the Swift code, the tests of the shared code, and the app on an iPhone simulator with the [Maestro](https://maestro.dev) flows of `ios/maestro`. It needs a Mac with Xcode, `xcodegen` and Maestro. GitHub does not run it, so run it before you push a change in `ios/` |
+| `npm run test:ios-app` | the iPhone app: the format of the Swift code, the tests of the shared code, and the app on an iPhone simulator with the [Maestro](https://maestro.dev) flows of `ios/maestro`. It needs a Mac with Xcode, `xcodegen` and Maestro. GitHub does not run it, so run it before you push a change in `ios/` |
 
 GitHub also looks for keys and private text in all commits, and for unsafe code (CodeQL). The repo is public, so these checks cost nothing. The Mac job runs only for a pull request, because each account gets only 5 macOS runners at a time.
+
+Chrome is not an iPhone. If you change how the page works on a phone, also run `npm run test:iphone` on a Mac with Xcode and `xcodegen` (`brew install xcodegen`). It opens the demo in Safari on an iPhone simulator, named `toktok-check`. It taps, types with the keyboard of the phone, and turns the phone. GitHub does not run this check, because it needs a Mac for 5 minutes.
 
 | Folder | What is in it |
 | --- | --- |
@@ -42,7 +44,7 @@ GitHub also looks for keys and private text in all commits, and for unsafe code 
 | `src/` | finds the agents, reads their logs and screens, types the answers |
 | `public/` | the page |
 | `test/` | the tests |
-| `ci/` | the checks that need an installed package or a browser. `node ci/prices.js` gets the new list prices of the models |
+| `ci/` | the checks that need an installed package, a browser or a phone. `node ci/prices.js` gets the new list prices of the models |
 | `ios/` | the iPhone app. `ios/Kit` is the code that the app and its extensions share |
 | `test/vectors/` | cases that the server and each app must agree on, such as the signature of a request |
 
