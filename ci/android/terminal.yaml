@@ -1,0 +1,17 @@
+# The second demo is open in Chrome on the virtual phone, and the phone stands. ci/android.js checks the screen between the flows.
+appId: com.android.chrome
+name: Type in the full terminal while the phone stands
+---
+# The feed holds the buttons of the other cards too, out of view. The one below the top tabs is in view.
+- tapOn:
+    text: "Share"
+    below: "For You"
+- tapOn:
+    text: "Full terminal"
+    childOf:
+      id: "sheet"
+- assertVisible: "Turn back"
+- takeScreenshot: ${SHOTS}/touch-1-terminal
+- tapOn: "Type into the real terminal"
+- inputText: "ls -la"
+- takeScreenshot: ${SHOTS}/touch-2-terminal-typing

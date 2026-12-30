@@ -1,0 +1,14 @@
+# The feed is open in a turned phone.
+appId: com.android.chrome
+name: Your own answer to a question
+---
+- setOrientation: PORTRAIT
+# The weather card asks a question. Its last choice is "Type something else".
+- scrollUntilVisible:
+    element:
+      text: ".*Type something else"
+    direction: DOWN
+- takeScreenshot: ${SHOTS}/touch-6-question
+- tapOn: ".*Type something else"
+- assertVisible: "Your answer"
+- takeScreenshot: ${SHOTS}/touch-7-own-answer

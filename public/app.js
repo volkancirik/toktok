@@ -770,8 +770,8 @@ function openTerm(a) {
   }
   tick();
 }
-// The keyboard of a phone covers the lower part of the page. The terminal takes the part that you can see, and fits its text again when you turn the phone.
-function seenPart() { const t = $('term'), v = visualViewport; if (!v || t.hidden) return; t.style.setProperty('--seen-h', `${Math.round(v.height)}px`); t.style.setProperty('--seen-top', `${Math.round(v.offsetTop)}px`); }
+// The keyboard of a phone covers the lower part of the page. The terminal takes the part that you can see, and fits its text again when you turn the phone. A message comes over the terminal in that part too.
+function seenPart() { const t = $('term'), v = visualViewport; if (!v || t.hidden) return; for (const e of [t, $('toast')]) { e.style.setProperty('--seen-h', `${Math.round(v.height)}px`); e.style.setProperty('--seen-top', `${Math.round(v.offsetTop)}px`); } }
 // After a turn, iOS can give the size of the keyboard some moments late, so the terminal measures again for a while.
 const seenSoon = () => { for (const ms of [0, 150, 400, 800, 1500]) setTimeout(seenPart, ms); };
 visualViewport?.addEventListener('resize', seenPart); visualViewport?.addEventListener('scroll', seenPart);

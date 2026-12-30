@@ -1,0 +1,8 @@
+# The phone is turned, and the keyboard is up.
+appId: com.android.chrome
+name: Leave the terminal while the keyboard is up
+---
+- tapOn: "Turn back"
+- assertNotVisible: "Turn back"
+- assertVisible: "rm -r src/old-prices"
+- takeScreenshot: ${SHOTS}/touch-5-feed-turned
