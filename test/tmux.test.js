@@ -1,15 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { temp } from '../ci/temp.js';
 
 const has = () => { try { execFileSync('tmux', ['-V']); return true; } catch { return false; } };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 test('tmux gets keys and text exactly, also while you scroll back', { skip: !has() }, async () => {
   // A private tmux server, so that the test never meets your own sessions. The path must be short.
-  const dir = mkdtempSync('/tmp/toktok-'), log = path.join(dir, 'got'), sh = (...a) => execFileSync('tmux', a).toString().trim();
+  const dir = temp('test', false, '/tmp'), log = path.join(dir, 'got'), sh = (...a) => execFileSync('tmux', a).toString().trim();
   Object.assign(process.env, { TMUX_TMPDIR: dir }); delete process.env.TMUX;
   writeFileSync(path.join(dir, 'r.mjs'), `import fs from 'node:fs'; process.stdin.setRawMode(true); process.stdout.write('\\x1b[?2004hready'); process.stdin.on('data', (d) => fs.appendFileSync(process.argv[2], JSON.stringify(d.toString()) + '\\n'));`);
   const { default: tmux } = await import('../src/terminals/tmux.js');

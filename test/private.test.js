@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { added, message, ownWords, rules, scan } from '../ci/private.js';
+import { temp } from '../ci/temp.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url)), all = rules();
 const ids = (text, where = 'x.txt', own = null) => scan([{ where, text }], [], { all, own }).map((f) => f.id);
@@ -53,7 +53,7 @@ test('your own private words stay outside the repo, and an allowed match passes'
   assert.deepEqual(ids('box-shadow: 0 0 2px #000', 'a.css', own), []);
   assert.deepEqual(ids('see the Shadow project', 'a.md', own), ['own-words']);
   assert.deepEqual(scan([], ['docs/SecretProject.md'], { all, own }).map((f) => f.id), ['own-words']);
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'toktok-words-')), file = path.join(dir, 'words');
+  const dir = temp('words'), file = path.join(dir, 'words');
   writeFileSync(file, '# my words\nsecretproject\n!secretproject-ok\n'); assert.deepEqual(ownWords(file).words.map((w) => w.source), ['secretproject']);
   writeFileSync(file, 'a(b\n'); assert.throws(() => ownWords(file), /"a\(b" is not a regex/);
   rmSync(dir, { recursive: true, force: true });
@@ -82,7 +82,7 @@ test('the files of the repo hold no key and no private text', () => {
 test('the hooks stop a commit and a push with private text, and let the rest through', (t) => {
   const modes = execFileSync('git', ['ls-files', '-s', 'ci/hooks'], { cwd: root, encoding: 'utf8' });
   for (const h of ['pre-commit', 'commit-msg', 'pre-push']) assert.match(modes, new RegExp(`^100755 \\S+ 0\\tci/hooks/${h}$`, 'm'), `${h} is a program`);
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'toktok-hooks-')), work = path.join(dir, 'work'), origin = path.join(dir, 'origin.git');
+  const dir = temp('hooks'), work = path.join(dir, 'work'), origin = path.join(dir, 'origin.git');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const env = { ...process.env, TOKTOK_PRIVATE_WORDS: path.join(dir, 'words'), GIT_CONFIG_GLOBAL: path.join(dir, 'gitconfig'), GIT_CONFIG_NOSYSTEM: '1' };
   writeFileSync(env.TOKTOK_PRIVATE_WORDS, 'secretproject\n');

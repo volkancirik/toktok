@@ -1,15 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { temp } from '../ci/temp.js';
 
-process.env.TOKTOK_HOME = mkdtempSync(path.join(os.tmpdir(), 'toktok-'));
+process.env.TOKTOK_HOME = temp('test');
 const { Copies, left, slug } = await import('../src/copies.js'), { Collector } = await import('../src/collector.js'), { clean } = await import('../src/config.js');
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))), git = (dir, ...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=user@example.com', '-c', 'commit.gpgsign=false', ...a], { cwd: dir, env, stdio: 'pipe', encoding: 'utf8' }).trim();
 function repo() {
-  const dir = path.join(realpathSync(mkdtempSync(path.join(os.tmpdir(), 'toktok-git-'))), 'shop'), put = (f, t) => { mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); writeFileSync(path.join(dir, f), t); };
+  const dir = path.join(realpathSync(temp('git')), 'shop'), put = (f, t) => { mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); writeFileSync(path.join(dir, f), t); };
   put('app/a.js', 'one\n'); put('.gitignore', '.env\n'); git(dir, 'init', '-q', '-b', 'main'); git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', 'one'); return { dir, put };
 }
 const branches = (dir) => git(dir, 'branch', '--format=%(refname:short)').split('\n').sort();
@@ -75,7 +75,7 @@ test('two starts at the same moment, and a copy that fails half way', async () =
   await assert.rejects(c.make(dir, ['codex', 'grok'], 'Twice', 't'), /could not make the copy/); assert.deepEqual([branches(dir), Object.keys(c.all).length, existsSync(path.join(path.dirname(both[0][0]), 'twice-codex'))], [was, 2, false]);
 });
 test('no git, no commit, or a git that fails: no half copies', async () => {
-  const c = new Copies({ state: {}, save() {} }), none = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'toktok-'))); assert.deepEqual(await c.about(none), { git: false }); await assert.rejects(c.make(none, ['claude'], 'x', 't'), /no git/); git(none, 'init', '-q'); await assert.rejects(c.make(none, ['claude'], 'x', 't'), /no commit/);
+  const c = new Copies({ state: {}, save() {} }), none = realpathSync(temp('test')); assert.deepEqual(await c.about(none), { git: false }); await assert.rejects(c.make(none, ['claude'], 'x', 't'), /no git/); git(none, 'init', '-q'); await assert.rejects(c.make(none, ['claude'], 'x', 't'), /no commit/);
   const { dir } = repo(); git(dir, 'branch', 'toktok'); await assert.rejects(c.make(dir, ['claude', 'codex'], 'x', 't'), /could not make the copy/); assert.deepEqual([branches(dir), c.all], [['main', 'toktok'], {}]);
 });
 
@@ -106,6 +106,6 @@ test('old chats of a copy that is gone follow the rules of its folder', async ()
 });
 test('the path of a removed copy stays taken, so its old chats keep the rules of their folder', async () => {
   const one = repo(), state = {}, c = new Copies({ state, save() {} }), [d] = await c.make(one.dir, ['claude'], 'Fix the bug', 't'); assert.equal((await c.remove(c.at(d).path)).ok, true);
-  const two = path.join(realpathSync(mkdtempSync(path.join(os.tmpdir(), 'toktok-git-'))), 'shop'); mkdirSync(two); git(two, 'init', '-q', '-b', 'main'); writeFileSync(path.join(two, 'a'), '1'); git(two, 'add', '-A'); git(two, 'commit', '-qm', 'x');
+  const two = path.join(realpathSync(temp('git')), 'shop'); mkdirSync(two); git(two, 'init', '-q', '-b', 'main'); writeFileSync(path.join(two, 'a'), '1'); git(two, 'add', '-A'); git(two, 'commit', '-qm', 'x');
   const [e] = await c.make(two, ['claude'], 'Fix the bug', 't2'); assert.notEqual(e, d); assert.equal(c.origin(d), one.dir); assert.equal(c.origin(e), two);
 });

@@ -1,13 +1,13 @@
 // The screens in screens.json come from real sessions of Antigravity CLI 1.6.4 and Grok Build 1.0.116.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { KEY, parseMenu } from '../src/screen.js';
 import { KINDS, kindOf } from '../src/kinds.js';
 import AntigravityLog from '../src/logs/antigravity.js';
 import GrokLog from '../src/logs/grok.js';
+import { temp } from '../ci/temp.js';
 
 const S = JSON.parse(readFileSync(new URL('./screens.json', import.meta.url), 'utf8')), D = KEY.down, E = KEY.enter;
 const labels = (m) => m.options.map((o) => o.label), keys = (m) => m.options.map((o) => o.keys.join(''));
@@ -63,7 +63,7 @@ test('Antigravity and Grok: which process is an agent', () => {
 });
 
 test('Antigravity: reads its session log', () => {
-  const home = AntigravityLog.home = mkdtempSync(path.join(os.tmpdir(), 'toktok-')), id = '43f5d79b-d03a-42e6-b1c7-a000c58a9142', f = AntigravityLog.log(id); mkdirSync(path.dirname(f), { recursive: true });
+  const home = AntigravityLog.home = temp('test'), id = '43f5d79b-d03a-42e6-b1c7-a000c58a9142', f = AntigravityLog.log(id); mkdirSync(path.dirname(f), { recursive: true });
   const at = '2026-12-26T09:54:00Z', add = (...rows) => appendFileSync(f, rows.map((r) => JSON.stringify({ status: 'DONE', source: 'MODEL', created_at: at, ...r })).join('\n') + '\n'), result = (body) => `Created At: 2026-12-26T12:54:15+03:00\nCompleted At: 2026-12-26T12:54:16+03:00\n${body}`;
   writeFileSync(f, '');
   add({ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', content: '<USER_REQUEST>\nFix it\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nx\n</ADDITIONAL_METADATA>' },
@@ -79,7 +79,7 @@ test('Antigravity: reads its session log', () => {
   assert.deepEqual(new AntigravityLog({ files: [] }).refresh(), { steps: [] });
 });
 test('Grok Build: two agents in one folder keep their own sessions', () => {
-  const home = mkdtempSync(path.join(os.tmpdir(), 'toktok-')), was = process.env.GROK_HOME; process.env.GROK_HOME = home;
+  const home = temp('test'), was = process.env.GROK_HOME; process.env.GROK_HOME = home;
   try {
     for (const id of ['one', 'two']) { const d = path.join(home, 'sessions', encodeURIComponent('/x/app'), id); mkdirSync(d, { recursive: true }); writeFileSync(path.join(d, 'updates.jsonl'), JSON.stringify({ params: { update: { sessionUpdate: 'tool_call', toolCallId: 'q', title: 'ask_user_question', rawInput: { questions: [{ question: `${id}?`, options: [{ label: 'A' }] }] } }, _meta: { agentTimestampMs: 1 } } }) + '\n'); }
     writeFileSync(path.join(home, 'active_sessions.json'), JSON.stringify([{ pid: 1, session_id: 'one', cwd: '/x/app' }, { pid: 2, session_id: 'two', cwd: '/x/app' }]));

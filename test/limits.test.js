@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Collector } from '../src/collector.js';
 import { clean } from '../src/config.js';
 import { codexLimits, isLimit, readLimits, until, waitsItself, when } from '../src/limits.js';
 import CodexLog from '../src/logs/codex.js';
 import { parsePanel } from '../src/panel.js';
+import { temp } from '../ci/temp.js';
 
 const base = new Date(2026, 11, 27, 13, 0).getTime(), at = (...d) => new Date(...d).getTime(), RULE = '▔'.repeat(110), arrow = `${' '.repeat(109)}↓`;
 test('the moment when a limit ends, in the words of each agent', () => {
@@ -95,7 +95,7 @@ test('TokTok does not type into a question or a window, nor after you, nor if Cl
 });
 test('an empty message in Settings means the normal one', () => { assert.equal(clean({ limitText: ' ' }).limitText, clean().limitText); });
 test('Codex: a limit at the end of a turn', () => {
-  const dir = path.join(mkdtempSync(path.join(os.tmpdir(), 'toktok-')), '.codex', 'sessions'); mkdirSync(dir, { recursive: true }); const T = '2026-12-27T10:00:00.000Z', text = "You've hit your usage limit. Try again at 3:05 PM.", read = (n, ...l) => { const f = path.join(dir, `rollout-00000000-0000-0000-0000-00000000000${n}.jsonl`); writeFileSync(f, l.map((p) => `${JSON.stringify({ timestamp: T, type: 'event_msg', payload: p })}\n`).join('')); return new CodexLog({ files: [f] }).refresh(); };
+  const dir = path.join(temp('test'), '.codex', 'sessions'); mkdirSync(dir, { recursive: true }); const T = '2026-12-27T10:00:00.000Z', text = "You've hit your usage limit. Try again at 3:05 PM.", read = (n, ...l) => { const f = path.join(dir, `rollout-00000000-0000-0000-0000-00000000000${n}.jsonl`); writeFileSync(f, l.map((p) => `${JSON.stringify({ timestamp: T, type: 'event_msg', payload: p })}\n`).join('')); return new CodexLog({ files: [f] }).refresh(); };
   for (const r of [read(1, { type: 'task_started' }, { type: 'task_complete', last_agent_message: 'Half of it is ready.', error: { message: text } }), read(2, { type: 'task_started' }, { type: 'error', message: text }, { type: 'task_complete', last_agent_message: null })]) assert.deepEqual([r.error, r.errorAt, isLimit(r.error)], [text, Date.parse(T), true]);
   assert.match(read(3, { type: 'task_started' }, { type: 'task_complete', last_agent_message: null }).error, /without an answer/);
 });

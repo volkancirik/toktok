@@ -2,15 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, verify } from 'node:crypto';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
-import os from 'node:os';
 import path from 'node:path';
 import { Auth } from '../src/auth.js';
 import { clean } from '../src/config.js';
 import { certificate, certParts, Phone, tail } from '../src/phone.js';
 import { address, newKeys, pass, Push, seal } from '../src/push.js';
+import { temp } from '../ci/temp.js';
 
 const b64 = (t) => Buffer.from(t, 'base64url'), wait = (ms) => new Promise((ok) => setTimeout(ok, ms)), till = async (is) => { for (let i = 0; i < 500 && !is(); i++) await wait(10); };
 const phoneKeys = () => { const e = createECDH('prime256v1'); e.generateKeys(); const auth = randomBytes(16); return { e, auth, keys: { p256dh: e.getPublicKey('base64url'), auth: auth.toString('base64url') } }; };
@@ -120,7 +120,7 @@ test('the certificate comes from Tailscale, and each fault says what to do', asy
   await assert.rejects(certificate(tail({}, { out: '{"CertDomains":null}', err: '' })), /admin\/dns/); await assert.rejects(certificate(tail({ failed: true, err: 'Access denied: cert access denied' })), /--operator/); await assert.rejects(certificate(tail({ failed: true, err: 'one\nrate limit' })), /rate limit/); await assert.rejects(certificate(tail({}, { failed: true, out: '', err: '' })), /does not answer/);
 });
 test('the first program of Tailscale that works counts', async () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'toktok-')), file = (n, text) => { const f = path.join(dir, n); writeFileSync(f, `#!/bin/sh\n${text}\n`, { mode: 0o755 }); return f; }, bad = file('bad', 'echo no service >&2; exit 1'), good = file('good', 'echo "$1 works"');
+  const dir = temp('test'), file = (n, text) => { const f = path.join(dir, n); writeFileSync(f, `#!/bin/sh\n${text}\n`, { mode: 0o755 }); return f; }, bad = file('bad', 'echo no service >&2; exit 1'), good = file('good', 'echo "$1 works"');
   assert.equal((await tail(['status'], 20000, [path.join(dir, 'none'), bad, good])).out, 'status works\n'); const r = await tail(['status'], 20000, [bad, path.join(dir, 'none')]); assert.deepEqual([r.failed, r.err], [true, 'no service\n']);
 });
 test('the encrypted address opens next to the plain one, and only while you want it', async () => {

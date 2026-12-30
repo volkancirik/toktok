@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Link } from '../public/link.js';
-import { demo, fakePush, freePort, temp, until, wait } from './start.js';
+import { demo, end, fakePush, freePort, temp, until, wait } from './start.js';
 
 const chrome = [process.env.CHROME, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find((f) => f && existsSync(f));
 if (!chrome) { console.error('This check needs Google Chrome. Set CHROME to its path.'); process.exit(1); }
@@ -231,5 +231,8 @@ try {
     await use('TokTok on a phone', 'phone', url);
   } else await use('TokTok on a phone', 'phone', `${t.base}/#k=${t.key}`); });
   assert.doesNotMatch(t.text(), /Error/); console.log(`Pictures: ${pictures}`);
-} catch (e) { console.error(e.message, t.text()); process.exitCode = 1; } finally { for (const x of [t, u, v, w]) x.stop(); browser.kill(); ws.close(); }
+} catch (e) { console.error(e.message, t.text()); process.exitCode = 1; } finally {
+  // Chrome and the servers write in their temp folders until they end. A folder that a program still writes in cannot go away.
+  ws.close(); await Promise.race([Promise.all([...[t, u, v, w].map((x) => x.stop()), end(browser)]), wait(10000)]);
+}
 process.exit();                                                // the server for the notifications runs in this program

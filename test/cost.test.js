@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { temp } from '../ci/temp.js';
 
-process.env.TOKTOK_HOME = process.env.XDG_DATA_HOME = mkdtempSync(path.join(os.tmpdir(), 'toktok-'));
+process.env.TOKTOK_HOME = process.env.XDG_DATA_HOME = temp('test');
 const { Sum, antigravity, claude, codex, grok, opencode, price, priceDate } = await import('../src/cost.js'), { Collector } = await import('../src/collector.js'), { clean } = await import('../src/config.js');
-const dir = mkdtempSync(path.join(os.tmpdir(), 'toktok-')), log = (name, rows) => { const f = path.join(dir, name); mkdirSync(path.dirname(f), { recursive: true }); writeFileSync(f, rows.map((r) => `${JSON.stringify(r)}\n`).join('')); return f; }, near = (a, b, text) => assert.ok(Math.abs(a - b) < 1e-9, `${text ?? ''} ${a} is not ${b}`);
+const dir = temp('test'), log = (name, rows) => { const f = path.join(dir, name); mkdirSync(path.dirname(f), { recursive: true }); writeFileSync(f, rows.map((r) => `${JSON.stringify(r)}\n`).join('')); return f; }, near = (a, b, text) => assert.ok(Math.abs(a - b) < 1e-9, `${text ?? ''} ${a} is not ${b}`);
 
 test('a price: the names of one model, and no guess for an unknown one', () => {
   assert.match(priceDate, /^\d{4}-\d\d-\d\d$/); const p = price('claude-opus-5-6'); assert.deepEqual(p, [4, 20, 0.2, 5]); for (const n of ['claude-opus-5-6[1m]', 'anthropic/claude-opus-5-6', 'claude-opus-5-6-20261221', 'Claude Opus-5-6']) assert.equal(price(n), p, n); for (const n of ['claude-opus-9', 'constructor', '__proto__', '', null, 'gpt']) assert.equal(price(n), null, String(n));

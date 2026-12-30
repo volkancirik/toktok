@@ -1,8 +1,7 @@
 // The screens in windows.json come from real sessions in December 2026: Claude Code 2.1.358, Codex 0.180.0, Antigravity 1.6.4, Grok Build 1.0.116, Cursor 2026.12.23 and OpenCode 1.18.29. The numbers and names of the account are made up.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Collector, inputText } from '../src/collector.js';
 import { commandsOf } from '../src/commands.js';
@@ -10,6 +9,7 @@ import { clean } from '../src/config.js';
 import { parsePanel, printed } from '../src/panel.js';
 import { parseMenu } from '../src/screen.js';
 import { find } from '../public/suggest.js';
+import { temp } from '../ci/temp.js';
 
 const W = JSON.parse(readFileSync(new URL('./windows.json', import.meta.url), 'utf8')), open = (k, before = k) => parsePanel(W[k], W[`${before}.after`]);
 
@@ -73,7 +73,7 @@ test('a skill is a message in the log, so Chat shows it once', async () => {
 });
 
 test('suggestions: own commands and skills, and the best name first', () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'toktok-skills-')), put = (n, t) => { mkdirSync(path.join(dir, '.claude/skills', n), { recursive: true }); writeFileSync(path.join(dir, '.claude/skills', n, 'SKILL.md'), t); };
+  const dir = temp('skills'), put = (n, t) => { mkdirSync(path.join(dir, '.claude/skills', n), { recursive: true }); writeFileSync(path.join(dir, '.claude/skills', n, 'SKILL.md'), t); };
   put('bake', '---\nname: bake-bread\ndescription: >\n  Bakes bread\n  in two steps\n---\nText'); put('secret', '---\nname: secret\nuser-invocable: false\n---\n'); mkdirSync(path.join(dir, '.claude/commands/shop'), { recursive: true }); writeFileSync(path.join(dir, '.claude/commands/shop/open.md'), 'Open it'); mkdirSync(path.join(dir, 'src'));
   const all = commandsOf('claude', path.join(dir, 'src'), [{ name: 'morning', text: 'From the log' }]), get = (n) => all.find((c) => c.name === n);
   assert.deepEqual(get('/bake-bread'), { name: '/bake-bread', text: 'Bakes bread in two steps', skill: true }); assert.equal(get('/secret'), undefined); assert.ok(get('/shop:open')); assert.equal(get('/morning').text, 'From the log'); assert.ok(get('/usage'));

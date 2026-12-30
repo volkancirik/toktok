@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { looksBusy } from '../src/screen.js';
-import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync } from 'node:fs';
-import os from 'node:os';
+import { mkdirSync, writeFileSync, appendFileSync } from 'node:fs';
 import path from 'node:path';
 import { classify, endsWithQuestion, facts, isSnoozed, rank, why } from '../src/feed.js';
 import { clean, DEFAULTS } from '../src/config.js';
@@ -12,6 +11,7 @@ import { draftBefore, inputText } from '../src/collector.js';
 import { titleOf } from '../src/logs/opencode.js';
 import { Tail } from '../src/logs/tail.js';
 import { qr } from '../src/qr.js';
+import { temp } from '../ci/temp.js';
 
 const cfg = DEFAULTS, MIN = 60000, now = 1e12;
 const say = (text, t = now) => ({ kind: 'say', text, t }), base = { steps: [say('Done.', now - MIN)], since: now - MIN };
@@ -59,7 +59,7 @@ test('test counts of common runners', () => {
   assert.equal(tests('I pass 3 files to the compiler'), null);
 });
 test('what rm would delete: only plain commands inside the folder', () => {
-  const d = mkdtempSync(path.join(os.tmpdir(), 'toktok-')); mkdirSync(path.join(d, 'x')); writeFileSync(path.join(d, 'x/a.ts'), 'a\nb\n'); writeFileSync(path.join(d, 'x/b.ts'), 'a\n');
+  const d = temp('test'); mkdirSync(path.join(d, 'x')); writeFileSync(path.join(d, 'x/a.ts'), 'a\nb\n'); writeFileSync(path.join(d, 'x/b.ts'), 'a\n');
   assert.deepEqual([loss('rm -r x/', d).count, loss('rm -r x/', d).lines], [2, 3]);
   for (const c of ['rm -r ..', 'rm -r /', 'rm -r .', 'rm -r $X', 'rm -r x; ls', 'ls x', 'rm -r ~', 'rm -r nothing']) assert.equal(loss(c, d), null, c);
 });
@@ -74,7 +74,7 @@ test('which process is an agent', () => {
   assert.equal(kindOf('vim claude'), null); assert.equal(kindOf('-zsh'), null);
 });
 test('the log reader takes the end of a large file, then only new lines', () => {
-  const f = path.join(mkdtempSync(path.join(os.tmpdir(), 'toktok-')), 'log.jsonl'); writeFileSync(f, Array.from({ length: 50000 }, (_, n) => JSON.stringify({ n, pad: 'x'.repeat(60) })).join('\n') + '\n');
+  const f = path.join(temp('test'), 'log.jsonl'); writeFileSync(f, Array.from({ length: 50000 }, (_, n) => JSON.stringify({ n, pad: 'x'.repeat(60) })).join('\n') + '\n');
   const t = new Tail(f, { chunk: 50000 }), first = t.read();
   assert.equal(first.at(-1).n, 49999); assert.ok(first.length < 2000); assert.deepEqual(t.read(), []);
   appendFileSync(f, '{"n":1,"s":"é'); assert.deepEqual(t.read(), []); appendFileSync(f, '"}\n{"n":2}\n'); assert.deepEqual(t.read(), [{ n: 1, s: 'é' }, { n: 2 }]);

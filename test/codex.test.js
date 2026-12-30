@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
+import { mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { isService, sharedLogs } from '../src/logs/codex.js';
+import { temp } from '../ci/temp.js';
 
-const dir = path.join(mkdtempSync(path.join(os.tmpdir(), 'toktok-')), '.codex', 'sessions'), T = Date.parse('2026-12-27T10:00:00Z'), MIN = 60000; mkdirSync(dir, { recursive: true });
+const dir = path.join(temp('test'), '.codex', 'sessions'), T = Date.parse('2026-12-27T10:00:00Z'), MIN = 60000; mkdirSync(dir, { recursive: true });
 let n = 0;
 function log(cwd, at, { changed = at, more = {} } = {}) {
   const id = `00000000-0000-0000-0000-${String(++n).padStart(12, '0')}`, file = path.join(dir, `rollout-${id}.jsonl`);

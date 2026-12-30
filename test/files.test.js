@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
+import { mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { temp } from '../ci/temp.js';
 
-const home = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'toktok-'))), at = (...p) => path.join(home, ...p), put = (f, t = 'x\n') => { mkdirSync(path.dirname(at(f)), { recursive: true }); writeFileSync(at(f), t); };
+const home = realpathSync(temp('test')), at = (...p) => path.join(home, ...p), put = (f, t = 'x\n') => { mkdirSync(path.dirname(at(f)), { recursive: true }); writeFileSync(at(f), t); };
 Object.assign(process.env, { HOME: home, TOKTOK_HOME: at('.toktok') });
 const { file, files, isSecret, pictureFile } = await import('../src/files.js'), { Collector } = await import('../src/collector.js'), { clean } = await import('../src/config.js');
 for (const f of ['shop/src/a.js', 'shop/src/a10.js', 'shop/src/a9.js', 'shop/.env', 'shop/.git/config', 'shop/logo.png', 'secret.txt', '.ssh/id_rsa', '.config/x/notes.md', '.toktok/token', '.toktok/copies/shop/one/b.js']) put(f);
@@ -40,7 +40,7 @@ test('a folder with very many files opens fast, folders first', () => {
   mkdirSync(at('many'));  for (let i = 0; i < 12000; i++) writeFileSync(at('many', `f${i}.txt`), ''); mkdirSync(at('many', 'z')); const from = Date.now(), r = files(at('many'), '.'), ms = Date.now() - from; assert.deepEqual(names(r).slice(0, 3), ['z/', 'f0.txt', 'f1.txt']); assert.equal(r.list.length + r.more, 12001); assert.ok(ms < 1500, `${ms} ms`);
 });
 test('a hidden folder stays hidden through a link, another letter case, or /tmp in place of /private/tmp', { skip: process.platform !== 'darwin' }, () => {
-  const top = mkdtempSync('/tmp/toktok-'), real = realpathSync(top), link = `${top}-link`; mkdirSync(path.join(real, 'Secret')); symlinkSync(real, link);
+  const top = temp('test', false, '/tmp'), real = realpathSync(top), link = `${top}-link`; mkdirSync(path.join(real, 'Secret')); symlinkSync(real, link);
   for (const hide of [path.join(top, 'Secret'), path.join(link, 'Secret'), path.join(real, 'SECRET'), path.join(real, 'Secret')]) { const c = new Collector({ getConfig: () => clean({ hideFolders: [hide] }), state: { pins: [], hearts: {}, seen: {}, snoozed: {} }, save() {} }); assert.equal(c.may(path.join(real, 'Secret', 'x')), false, hide); assert.equal(c.may(path.join(real, 'other')), true, hide); }
   rmSync(link); rmSync(top, { recursive: true });
 });

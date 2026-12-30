@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { change, changes, git, readDiff } from '../src/changes.js';
+import { temp } from '../ci/temp.js';
 
 const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')));
 function repo() {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'toktok-git-')), g = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=user@example.com', '-c', 'commit.gpgsign=false', ...a], { cwd: dir, env: clean, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  const dir = temp('git'), g = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=user@example.com', '-c', 'commit.gpgsign=false', ...a], { cwd: dir, env: clean, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   const put = (f, t) => { mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); writeFileSync(path.join(dir, f), t); }, save = (m) => { g('add', '-A'); g('commit', '-q', '-m', m); };
   g('init', '-q', '-b', 'main'); return { dir, g, put, save };
 }
@@ -36,7 +36,7 @@ test('on the main branch: commits that are not at the server yet count too', asy
   const r = await changes(dir); assert.deepEqual([r.branch, r.main, r.pushed, r.commits, short(r)], ['main', 'main', true, 1, [['a', 'changed', 1, 1]]]);
 });
 test('a folder without git, and a new repository without a commit', async () => {
-  assert.deepEqual(await changes(mkdtempSync(path.join(os.tmpdir(), 'toktok-'))), { git: false });
+  assert.deepEqual(await changes(temp('test')), { git: false });
   const { dir, g, put } = repo(); put('a', '1\n'); put('b', '1\n'); g('add', 'a'); const r = await changes(dir); assert.deepEqual([short(r), r.commits], [[['a', 'new', 1, 0], ['b', 'new', 1, 0]], 0]);
 });
 test('it starts no program of the repository, writes nothing, and does not follow a link out of it', async () => {
@@ -45,10 +45,10 @@ test('it starts no program of the repository, writes nothing, and does not follo
   put('a.txt', 'b\n'); symlinkSync('/etc/hosts', path.join(dir, 'link')); const index = path.join(dir, '.git', 'index'), before = statSync(index).mtimeMs; rmSync(mark, { force: true });
   assert.deepEqual(short(await changes(dir)), [['a.txt', 'changed', 1, 1], ['link', 'new', 1, 0], ['new.txt', 'new', 1, 0]]); for (const f of ['a.txt', 'new.txt']) assert.equal((await change(dir, f)).parts.length, 1); assert.deepEqual((await change(dir, 'link')).parts[0].lines, ['+/etc/hosts']);
   assert.equal(existsSync(mark), false); assert.equal(statSync(index).mtimeMs, before);
-  const other = mkdtempSync(path.join(os.tmpdir(), 'toktok-')); writeFileSync(path.join(other, 'null'), 'hidden\n'); symlinkSync(other, path.join(dir, 'l')); assert.deepEqual((await change(dir, 'l')).parts[0].lines, [`+${other}`], 'a link to a folder with a file that has the name "null"');
+  const other = temp('test'); writeFileSync(path.join(other, 'null'), 'hidden\n'); symlinkSync(other, path.join(dir, 'l')); assert.deepEqual((await change(dir, 'l')).parts[0].lines, [`+${other}`], 'a link to a folder with a file that has the name "null"');
 });
 test('a clone that leaves the old files at the server: TokTok loads nothing', async () => {
-  const { dir, g, put, save } = repo(); put('a', '1\n'); save('one'); put('a', '2\n'); save('two'); g('config', 'uploadpack.allowFilter', 'true'); const part = mkdtempSync(path.join(os.tmpdir(), 'toktok-part-'));
+  const { dir, g, put, save } = repo(); put('a', '1\n'); save('one'); put('a', '2\n'); save('two'); g('config', 'uploadpack.allowFilter', 'true'); const part = temp('part');
   execFileSync('git', ['clone', '-q', '--filter=blob:none', `file://${dir}`, part], { env: clean, stdio: 'ignore' }); const p = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=user@example.com', ...a], { cwd: part, env: clean, encoding: 'utf8' }).trim(), missing = () => p('rev-list', '--objects', '--all', '--missing=print').split('\n').filter((l) => l[0] === '?').length;
   p('checkout', '-q', '-b', 'work'); p('update-ref', 'refs/remotes/origin/main', 'HEAD~1'); p('update-ref', 'refs/heads/main', 'HEAD~1'); const n = missing(); assert.ok(n > 0); assert.deepEqual(short(await changes(part)), [['a', 'changed', undefined, undefined]]); await assert.rejects(change(part, 'a'), { code: 'far' }); assert.equal(missing(), n); await assert.rejects(git(part, ['cat-file', '-p', 'HEAD~1:a'], [0], { more: { GIT_NO_LAZY_FETCH: '0' } }), { code: 'far' }, 'an old git does not load it too'); assert.equal(missing(), n);
 });

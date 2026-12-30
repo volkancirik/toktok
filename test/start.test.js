@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
+import { chmodSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { temp } from '../ci/temp.js';
 
 test('a new agent gets the first message exactly as you wrote it, without the removed variables', async () => {
-  const home = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'toktok-'))), bin = path.join(home, 'claude'), cwd = path.join(home, "it's a folder");
+  const home = realpathSync(temp('test')), bin = path.join(home, 'claude'), cwd = path.join(home, "it's a folder");
   writeFileSync(bin, '#!/bin/sh\npwd\nprintf "%s|" "$@"\nprintf "secret=%s" "$MY_KEY"\n'); chmodSync(bin, 0o755); execFileSync('mkdir', [cwd]);
   Object.assign(process.env, { TOKTOK_HOME: path.join(home, 'conf'), SHELL: '/bin/sh', MY_KEY: 'x' });
   const { Collector } = await import('../src/collector.js'), { clean } = await import('../src/config.js');
@@ -20,7 +20,7 @@ test('a new agent gets the first message exactly as you wrote it, without the re
 });
 
 test('your first command runs in each new copy, before the agent, and TokTok remembers it', async () => {
-  const home = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'toktok-'))), bin = path.join(home, 'claude'), dir = path.join(home, "it's a shop"), git = (...a) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=user@example.com', '-c', 'commit.gpgsign=false', ...a], { cwd: dir });
+  const home = realpathSync(temp('test')), bin = path.join(home, 'claude'), dir = path.join(home, "it's a shop"), git = (...a) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=user@example.com', '-c', 'commit.gpgsign=false', ...a], { cwd: dir });
   mkdirSync(path.join(dir, 'app'), { recursive: true }); writeFileSync(path.join(dir, 'app/a.js'), 'a'); writeFileSync(path.join(dir, '.gitignore'), '.env\n'); writeFileSync(path.join(dir, 'app/.env'), 'KEY=1'); git('init', '-q', '-b', 'main'); git('add', '-A'); git('commit', '-qm', 'first');
   writeFileSync(bin, '#!/bin/sh\necho "agent in $(basename "$PWD"): $(cat .env 2>/dev/null) from=$TOKTOK_FROM"\n'); chmodSync(bin, 0o755); process.env.SHELL = '/bin/sh';
   const { Collector } = await import('../src/collector.js'), { clean } = await import('../src/config.js'), state = { seen: {}, snoozed: {}, pins: [], hearts: {} }; let out = ''; const terminal = { name: 't', label: 't', available: async () => true, list: async () => [], open: async (c) => { const [sh, ...a] = c.split(' '); out = execFileSync(sh, a, { env: { ...process.env, PATH: `${home}:/usr/bin:/bin`, HOME: home, ENV: '' }, stdio: ['ignore', 'pipe', 'ignore'] }).toString(); } };
