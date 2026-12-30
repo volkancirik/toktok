@@ -142,4 +142,6 @@ Other rules:
 - A demo mode in the app, with the agents of `toktok --demo`, so that App Review can see all screens without a computer.
 - The Apple Watch comes after the first release.
 - The App Store privacy answer: no data collected.
-- The `ios/` folder holds the Xcode project. Its build and tests run on a Mac, not on paid GitHub runners.
+- The app is in `ios/`. Git keeps `ios/project.yml`, and `xcodegen` makes the Xcode project from it.
+- `npm run test:ios-app` builds and tests the app on a Mac, with the [Maestro](https://maestro.dev) flows of `ios/maestro`, not on paid GitHub runners.
+- `test/vectors/` holds the cases that the server and the app must read the same way, such as the signature of a request and the link of `toktok phone`.
