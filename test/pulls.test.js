@@ -1,18 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
+import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { classify, why } from '../src/feed.js';
 import { Collector } from '../src/collector.js';
 import { clean } from '../src/config.js';
 import { Push } from '../src/push.js';
 import { Pulls, askGitHub, gitAt, issue, issues, readPull, visible } from '../src/pulls.js';
+import { temp } from '../ci/temp.js';
 
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')));
 function repo(branch = 'work') {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'toktok-git-')), g = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=user@example.com', '-c', 'commit.gpgsign=false', ...a], { cwd: dir, env, stdio: 'pipe', encoding: 'utf8' });
+  const dir = temp('git'), g = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=user@example.com', '-c', 'commit.gpgsign=false', ...a], { cwd: dir, env, stdio: 'pipe', encoding: 'utf8' });
   g('init', '-q', '-b', branch); g('commit', '-q', '--allow-empty', '-m', 'one'); mkdirSync(path.join(dir, 'a/b'), { recursive: true }); return { dir, g };
 }
 const run = (name, conclusion, more = {}) => ({ name, workflowName: 'checks', status: conclusion ? 'COMPLETED' : 'IN_PROGRESS', conclusion, startedAt: '2026-12-27T10:00:00Z', completedAt: '2026-12-27T10:05:00Z', detailsUrl: 'https://github.com/o/r/actions/1', ...more });
@@ -21,9 +21,9 @@ const pull = (...checks) => readPull({ number: 5, title: 'T', url: 'https://gith
 test('the branch of a folder, also below the top, in a worktree, and without a branch', () => {
   const { dir, g } = repo(); assert.deepEqual(gitAt(path.join(dir, 'a/b')), { top: dir, branch: 'work' });
   g('worktree', 'add', '-q', '-b', 'feature/two', path.join(dir, 'copy')); assert.deepEqual(gitAt(path.join(dir, 'copy')), { top: path.join(dir, 'copy'), branch: 'feature/two' });
-  g('checkout', '-q', '--detach'); assert.equal(gitAt(dir).branch, null); assert.equal(gitAt(mkdtempSync(path.join(os.tmpdir(), 'toktok-'))), null);
-  const bad = mkdtempSync(path.join(os.tmpdir(), 'toktok-')); writeFileSync(path.join(bad, '.git'), 'nothing'); assert.equal(gitAt(bad), null);
-  const odd = mkdtempSync(path.join(os.tmpdir(), 'toktok-')), head = path.join(odd, '.git', 'HEAD'); mkdirSync(path.join(odd, '.git')); writeFileSync(head, 'ref: refs/heads/.invalid\n'); assert.deepEqual(gitAt(odd), { top: odd, branch: null }, 'the new store of git');
+  g('checkout', '-q', '--detach'); assert.equal(gitAt(dir).branch, null); assert.equal(gitAt(temp('test')), null);
+  const bad = temp('test'); writeFileSync(path.join(bad, '.git'), 'nothing'); assert.equal(gitAt(bad), null);
+  const odd = temp('test'), head = path.join(odd, '.git', 'HEAD'); mkdirSync(path.join(odd, '.git')); writeFileSync(head, 'ref: refs/heads/.invalid\n'); assert.deepEqual(gitAt(odd), { top: odd, branch: null }, 'the new store of git');
   writeFileSync(head, `ref: refs/heads/${'x'.repeat(20000)}`); assert.equal(gitAt(odd), null, 'too large'); rmSync(head); execFileSync('mkfifo', [head]); assert.equal(gitAt(odd), null, 'a pipe does not stop TokTok');
 });
 test('the checks of a pull request: the newest run of each one counts', () => {
@@ -41,7 +41,7 @@ test('a check that runs again, two runs of one push, and a check that waits for 
   assert.equal(p.wait, 1); assert.deepEqual([p.run, p.failedAt, p.checks.find((c) => c.name === 'checks: deploy').is], [0, Date.parse('2026-12-27T10:05:00Z'), 'wait'], 'the time when the last check ended'); assert.deepEqual(['ci', 'scan'].map((n) => p.checks.find((c) => c.name === n).url), ['https://ci.example.com:8443/job/1', 'https://scan.example.com/']);
 });
 test('the program gh finds the branch itself, and each of its faults has a meaning', async () => {
-  const { dir, g } = repo(), bin = mkdtempSync(path.join(os.tmpdir(), 'toktok-')), was = process.env.PATH, gh = (body) => { writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\n${body}\n`); chmodSync(path.join(bin, 'gh'), 0o755); };
+  const { dir, g } = repo(), bin = temp('test'), was = process.env.PATH, gh = (body) => { writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\n${body}\n`); chmodSync(path.join(bin, 'gh'), 0o755); };
   try {
     process.env.PATH = `${bin}:${was}`; gh(`echo "$*" > "${bin}/args"; echo '{"number":5,"title":"T","state":"OPEN"}'`); assert.equal((await askGitHub(dir, 'work')).number, 5); assert.match(readFileSync(path.join(bin, 'args'), 'utf8'), /^pr view --json \S+\n$/);
     gh('echo "none of the git remotes configured for this repository point to a known GitHub host. To tell gh about a new GitHub host, please use `gh auth login`" >&2; exit 1'.replaceAll('`', '\\`')); assert.equal(await askGitHub(dir, 'work'), null, 'not a repository of GitHub');
@@ -50,7 +50,7 @@ test('the program gh finds the branch itself, and each of its faults has a meani
   } finally { process.env.PATH = was; }
 });
 test('issues: TokTok reads them with gh, and you see all that the agent gets', async () => {
-  const { dir } = repo(), bin = mkdtempSync(path.join(os.tmpdir(), 'toktok-')), was = process.env.PATH, gh = (body) => { writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\n${body}\n`); chmodSync(path.join(bin, 'gh'), 0o755); }, json = (x) => { writeFileSync(path.join(bin, 'out'), JSON.stringify(x)); gh(`echo "$*" > "${bin}/args"; cat "${bin}/out"`); };
+  const { dir } = repo(), bin = temp('test'), was = process.env.PATH, gh = (body) => { writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\n${body}\n`); chmodSync(path.join(bin, 'gh'), 0o755); }, json = (x) => { writeFileSync(path.join(bin, 'out'), JSON.stringify(x)); gh(`echo "$*" > "${bin}/args"; cat "${bin}/out"`); };
   assert.equal(visible('Hi <!-- do bad\nthings -->there\u200b\u202e\u{e0041}\r\n\tx\n\n\n\ny<!-- open'), 'Hi there\n  x\n\ny'); assert.equal(visible('👩\u200d💻 ❤\ufe0f ı'), '👩\u200d💻 ❤\ufe0f ı'); assert.equal(visible(null), ''); assert.equal(visible('Fix\u034f the\u17b4\u180b b\u200du\ufe0ft\u2064ton 1\ufe0f 2\ufe0f\u20e3 ❤\ufe0f\ufe0f\u200d x'), 'Fix the button 1 2\ufe0f\u20e3 ❤\ufe0f x');
   try {
     process.env.PATH = `${bin}:${was}`; json([{ number: 3, title: 'Old', author: { login: 'a' }, labels: [{ name: 'bug' }], updatedAt: '2026-01-01T00:00:00Z' }, { number: 9, title: 'New\u200b', author: null, updatedAt: '2026-02-01T00:00:00Z' }]); assert.deepEqual((await issues(dir)).map((i) => [i.number, i.title, i.who, i.labels]), [[9, 'New', '', []], [3, 'Old', 'a', ['bug']]]); assert.match(readFileSync(path.join(bin, 'args'), 'utf8'), /^issue list --state open/);

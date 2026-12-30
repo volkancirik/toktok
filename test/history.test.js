@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
-import os from 'node:os';
 import path from 'node:path';
+import { temp } from '../ci/temp.js';
 
 // Each agent keeps its chats in its own place and form. Here all of them are in one empty home folder.
-const home = mkdtempSync(path.join(os.tmpdir(), 'toktok-')), at = (...p) => path.join(home, ...p), put = (f, t) => { mkdirSync(path.dirname(at(f)), { recursive: true }); writeFileSync(at(f), t); return at(f); };
+const home = temp('test'), at = (...p) => path.join(home, ...p), put = (f, t) => { mkdirSync(path.dirname(at(f)), { recursive: true }); writeFileSync(at(f), t); return at(f); };
 Object.assign(process.env, { HOME: home, TOKTOK_HOME: at('own'), CLAUDE_CONFIG_DIR: at('claude'), CODEX_HOME: at('codex'), GROK_HOME: at('grok'), XDG_DATA_HOME: at('share') });
 const { Collector } = await import('../src/collector.js'), { clean } = await import('../src/config.js'), { fold, part, rough, scan, search, wordsOf } = await import('../src/history.js');
 const db = (f, ...sql) => { mkdirSync(path.dirname(at(f)), { recursive: true }); const d = new DatabaseSync(at(f)); for (const [s, ...a] of sql) d.prepare(s).run(...a); d.close(); }, lines = (...l) => `${l.map((x) => JSON.stringify(x)).join('\n')}\n`, T = '2026-11-02T10:00:00Z';

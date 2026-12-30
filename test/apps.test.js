@@ -1,16 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { once } from 'node:events';
 import net from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
+import { temp } from '../ci/temp.js';
 
-process.env.TOKTOK_HOME = mkdtempSync(path.join(os.tmpdir(), 'toktok-'));
+process.env.TOKTOK_HOME = temp('test');
 const { Apps, listening, probe } = await import('../src/apps.js'), { lsof } = await import('../src/collector.js');
-const home = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'toktok-'))), shop = path.join(home, 'shop'), other = path.join(home, 'shop-2');
+const home = realpathSync(temp('test')), shop = path.join(home, 'shop'), other = path.join(home, 'shop-2');
 for (const d of [path.join(shop, 'web'), other]) mkdirSync(d, { recursive: true });
 // A small app that says what it gets. It also takes an open line, and gives back what comes in.
 writeFileSync(path.join(home, 'app.mjs'), `import http from 'node:http';

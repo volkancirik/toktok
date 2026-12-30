@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, realpathSync } from 'node:fs';
-import os from 'node:os';
+import { readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
+import { temp } from '../ci/temp.js';
 
-const home = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'toktok-')));
+const home = realpathSync(temp('test'));
 Object.assign(process.env, { TOKTOK_HOME: path.join(home, 'conf'), SHELL: '/bin/sh' });
 const { Collector } = await import('../src/collector.js'), { clean } = await import('../src/config.js');
 const make = (terminals) => { const c = new Collector({ getConfig: () => clean(), state: { seen: {}, snoozed: {}, pins: [], hearts: {} }, save() {}, terminals }); c.processes = async () => new Map(); return c; };

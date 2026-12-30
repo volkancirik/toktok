@@ -1,13 +1,12 @@
 // Starts the demo of TokTok with its own empty settings, for the checks. Your own TokTok does not change.
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import net from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
+import { end, temp } from './temp.js';
 
-// These folders go away at the end. A profile of Chrome alone needs 15 MB.
-const made = []; process.on('exit', () => { for (const d of made) try { rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* a program still writes there */ } });
-export const temp = (name, stays) => { const d = mkdtempSync(path.join(os.tmpdir(), `toktok-${name}-`)); if (!stays) made.push(d); return d; };
+// A profile of Chrome alone needs 15 MB, so the folders of a check go away at its end.
+export { end, temp };
 export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export const freePort = () => new Promise((ok) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); }); });
 export async function until(what, look, ms = 30000) {
@@ -28,5 +27,5 @@ export async function demo() {
   const p = spawn(process.execPath, ['bin/toktok.js', '--demo', '--foreground', '--no-open', '--port', String(port)], { env: { ...process.env, TOKTOK_HOME: home } });
   for (const s of [p.stdout, p.stderr]) s.on('data', (d) => (text += d));
   await until('TokTok starts', () => { if (p.exitCode !== null) throw new Error(text); return /runs at/.test(text); });
-  return { base, port, key: `mac.${readFileSync(path.join(home, 'token'), 'utf8').trim()}`, stop: () => p.kill(), text: () => text };
+  return { base, port, key: `mac.${readFileSync(path.join(home, 'token'), 'utf8').trim()}`, stop: () => end(p), text: () => text };
 }

@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, realpathSync, rmdirSync } from 'node:fs';
+import { realpathSync, rmdirSync } from 'node:fs';
 import os from 'node:os';
-import path from 'node:path';
+import { temp } from '../ci/temp.js';
 
-process.env.TOKTOK_HOME = mkdtempSync(path.join(os.tmpdir(), 'toktok-')); process.env.TZ = 'Europe/Berlin';
+process.env.TOKTOK_HOME = temp('test'); process.env.TZ = 'Europe/Berlin';
 const { claim, Jobs, next, same } = await import('../src/jobs.js'), { Collector } = await import('../src/collector.js'), { clean } = await import('../src/config.js');
 const MIN = 60000, H = 60 * MIN, T = new Date(2026, 11, 28, 10, 0).getTime(), tick = () => new Promise((ok) => setTimeout(ok, 5)), refuse = (code, text = code) => { throw Object.assign(new Error(text), { code }); };
 const agent = (key, group = 'idle', more = {}) => ({ key, id: `id-${key}`, group, state: group, kind: 'claude', proc: { cwd: `/work/${key}` }, steps: [], ...more }), who = (key) => ({ id: `id-${key}`, key, label: key });
@@ -62,7 +62,7 @@ test('a daily job at 02:30 keeps its time after the night without 02:30, and a w
   const { jobs } = make(), j = jobs.add({ text: 'x', at: at(0, 2, 9, 15), repeat: 'workday', to: who('a'), cwd: '/' }, at(0, 1, 12)); assert.equal(j.at, at(0, 4, 9, 15), 'Saturday becomes Monday'); assert.deepEqual(j.clock, [9, 15]);
 });
 test('a planned new agent does not start in a folder that is gone or hidden, and "Try now" starts only what failed', async () => {
-  const cfg = {}, dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'toktok-'))), c = new Collector({ getConfig: () => clean(cfg), state: { pins: [], hearts: {}, seen: {}, snoozed: {} }, save() {} }), started = [], now = Date.now() + H; let bad = 'codex'; c.publish = () => {}; c.start = async ({ kind }) => { if (kind === bad) throw new Error('no terminal'); started.push(kind); };
+  const cfg = {}, dir = realpathSync(temp('test')), c = new Collector({ getConfig: () => clean(cfg), state: { pins: [], hearts: {}, seen: {}, snoozed: {} }, save() {} }), started = [], now = Date.now() + H; let bad = 'codex'; c.publish = () => {}; c.start = async ({ kind }) => { if (kind === bad) throw new Error('no terminal'); started.push(kind); };
   const plan = (cwd, more) => { c.plan({ text: 'x', at: now, kinds: ['claude', 'codex'], cwd, ...more }); return c.jobs.all.at(-1); }, run = async () => { c.jobs.look([], now); await tick(); await tick(); };
   const j = plan(dir); await run(); assert.deepEqual([started, j.note, j.start.kinds], [['claude'], 'codex: no terminal', ['codex']]); bad = ''; c.unplan(j.id, true); c.jobs.look([], Date.now() + 1); await tick(); await tick(); assert.deepEqual(started, ['claude', 'codex']); assert.equal(c.jobs.all.length, 0);
   const daily = plan(dir, { repeat: 'day' }); cfg.hideFolders = [dir]; await run(); assert.match(daily.note, /hide this folder/); assert.equal(started.length, 2); cfg.hideFolders = []; const gone = plan(dir); rmdirSync(dir); c.unplan(daily.id); await run(); assert.match(gone.note, /does not exist/); assert.equal(started.length, 2);

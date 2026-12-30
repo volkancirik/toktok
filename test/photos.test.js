@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { temp } from '../ci/temp.js';
 
-process.env.TOKTOK_HOME = mkdtempSync(path.join(os.tmpdir(), 'toktok-'));
+process.env.TOKTOK_HOME = temp('test');
 const { Collector } = await import('../src/collector.js'), { clean } = await import('../src/config.js'), { clearFiles, clearNotes, fileOf, photoOf, saveFile, savePhoto } = await import('../src/photos.js'), { KINDS } = await import('../src/kinds.js');
 const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 7)]), data = jpeg.toString('base64');
 
@@ -34,7 +34,7 @@ test('any other file: the agent gets its path after your words', async () => {
 test('the name of a file can do no harm, and a file stays for a week', () => {
   const name = (n) => fileOf({ name: n, data: 'eA==' })?.name; assert.deepEqual(['../../.ssh/config', '.env', '-rf', 'a\nb\x1b[A.txt', 'Rechnung für Şule.docx', 'C:\\x\\y.log', '...', `${'a'.repeat(300)}.tar.gz`, '$(rm -r x)`y`.sh'].map(name), ['config', 'env', 'rf', 'a-b-A.txt', 'Rechnung-für-Şule.docx', 'y.log', 'file', `${'a'.repeat(60)}.gz`, 'rm--r-x-y-.sh']);
   assert.equal(fileOf({ name: 'x', data: Buffer.alloc(1e7 + 1).toString('base64') }), null); assert.equal(fileOf({ name: 5, data: 'eA==' }), null);
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'toktok-')), old = saveFile(fileOf({ name: 'x.txt', data: 'eA==' }), dir, Date.now() - 8 * 864e5), young = saveFile(fileOf({ name: 'x.txt', data: 'eA==' }), dir); assert.deepEqual([existsSync(old), existsSync(young)], [false, true]); clearFiles(dir, Date.now() + 8 * 864e5); assert.equal(existsSync(young), false);
+  const dir = temp('test'), old = saveFile(fileOf({ name: 'x.txt', data: 'eA==' }), dir, Date.now() - 8 * 864e5), young = saveFile(fileOf({ name: 'x.txt', data: 'eA==' }), dir); assert.deepEqual([existsSync(old), existsSync(young)], [false, true]); clearFiles(dir, Date.now() + 8 * 864e5); assert.equal(existsSync(young), false);
 });
 test('agents show a picture in different ways', async () => {
   for (const show of [(tab) => { tab.line += '[Image 1]'; }, (tab) => { tab.more = '  ▸ 📎 1 media attached (file, 54 KB, image/png)'; }, (tab, f) => { tab.line += f; }]) { const { c, typed } = agent(show); await c.say('k', 'Look', data); assert.equal(typed.at(-1), '\r'); }
@@ -59,7 +59,7 @@ test('Cursor: a message with a picture that still stands in the input line', () 
 test('TokTok takes only a JPEG of a normal size, and keeps it for a week', async () => {
   assert.ok(photoOf(data)); for (const bad of ['', 'aGVsbG8=', Buffer.from('<svg onload=alert(1)>'.repeat(20)).toString('base64'), Buffer.concat([jpeg, Buffer.alloc(4e6)]).toString('base64'), {}, 5]) assert.equal(photoOf(bad), null);
   const { c, typed } = agent(mark); assert.throws(() => c.say('k', 'Look', 'aGVsbG8='), { code: 'photo' }); assert.deepEqual(typed, []);
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'toktok-')), DAY = 86400000, now = Date.now(); writeFileSync(path.join(dir, 'mine.jpg'), 'x');
+  const dir = temp('test'), DAY = 86400000, now = Date.now(); writeFileSync(path.join(dir, 'mine.jpg'), 'x');
   const old = savePhoto(jpeg, dir, now - 8 * DAY), young = savePhoto(jpeg, dir, now - 6 * DAY); savePhoto(jpeg, dir, now); assert.deepEqual([existsSync(old), existsSync(young), readdirSync(dir).length], [false, true, 3], 'other files stay');
   const notes = { a: [{ t: now - 8 * DAY }], b: [{ t: now - 8 * DAY }, { t: now }] }; assert.equal(clearNotes(notes, now), true); assert.deepEqual(notes, { b: [{ t: now }] }); assert.equal(clearNotes(notes, now), false);
   assert.deepEqual([clean({ savedReplies: ['ok', 'x'.repeat(900)] }).savedReplies.map((x) => x.length), clean({ hideFolders: [`/${'x'.repeat(900)}`] }).hideFolders[0].length], [[2, 500], 901], 'one long line does not delete the others');

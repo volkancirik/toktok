@@ -39,7 +39,7 @@ try {
     for (const m of JSON.parse(run('xcrun', ['xcresulttool', 'get', 'test-results', 'tests', '--path', r])).testNodes.flatMap(walk)) console.error(`  ${m}`);
   }
 } finally {
-  server.stop();
+  await server.stop();
   if (booted) run('xcrun', ['simctl', 'shutdown', sim.udid]);
 }
 console.log(failed ? `The iPhone check FAILED. Pictures: ${shots}` : `ok: TokTok on an iPhone. Pictures: ${shots}`);

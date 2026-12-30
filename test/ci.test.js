@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { end } from '../ci/temp.js';
 
 // The checks on GitHub: each job is fast, uses a free runner, and the rule for main waits for it.
 const wf = readFileSync(new URL('../.github/workflows/checks.yml', import.meta.url), 'utf8');
@@ -28,4 +30,25 @@ test('each action has a fixed commit, and the jobs can only read the repo', () =
   assert.match(wf, /^permissions:\n {2}contents: read$/m);
   assert.match(wf, /cancel-in-progress: true/);
   assert.doesNotMatch(wf, /pull_request_target/);
+});
+
+// Each run of the tests made about 60 temp folders, and none went away: in two days the Mac had 5,000 of them, 2.9 GB in all.
+test('a temp folder of a test or a check goes away when its program ends, unless it stays on purpose', () => {
+  const run = (code) => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', code], { cwd: new URL('..', import.meta.url), encoding: 'utf8' }));
+  const [gone, stays, short] = run(`import { writeFileSync } from 'node:fs'; import { temp } from './ci/temp.js';
+    const a = temp('check'), b = temp('check', true), c = temp('check', false, '/tmp'); writeFileSync(a + '/f', 'x'); console.log(JSON.stringify([a, b, c]));`);
+  try {
+    assert.ok(!existsSync(gone) && !existsSync(short), 'the folders are still there');
+    assert.ok(existsSync(stays), 'a folder for pictures must stay');
+    assert.match(short, /^\/tmp\/toktok-check-/);
+  } finally { rmSync(stays, { recursive: true, force: true }); }
+});
+test('end() stops a program and waits until it has ended, also when it ended before', async () => {
+  const p = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)']);
+  await end(p); assert.ok(p.signalCode !== null || p.exitCode !== null, 'the program still runs');
+  await end(p);
+});
+test('the tests make their temp folders only with temp() of ci/temp.js', () => {
+  const dir = new URL('.', import.meta.url), call = 'mkdtemp' + 'Sync(', own = readdirSync(dir).filter((f) => f.endsWith('.js') && readFileSync(new URL(f, dir), 'utf8').includes(call));
+  assert.deepEqual(own, [], 'use temp() of ci/temp.js: it removes the folder at the end');
 });

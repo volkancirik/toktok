@@ -2,13 +2,13 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import http from 'node:http';
-import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync } from 'node:fs';
-import os from 'node:os';
+import { mkdirSync, writeFileSync, appendFileSync } from 'node:fs';
 import path from 'node:path';
 import { API, V1, createServer } from '../src/server.js';
 import { Auth } from '../src/auth.js';
 import { Link, sign } from '../public/link.js';
 import { clean } from '../src/config.js';
+import { temp } from '../ci/temp.js';
 
 const calls = [], saved = [], auth = new Auth({ key: 'a'.repeat(48), save: (k) => saved.push(k ?? auth.devices.length) });
 let server, port, web;
@@ -116,7 +116,7 @@ test('no file outside the public folder', async () => {
 });
 
 test('Grok Build: reads its session log', async () => {
-  const home = mkdtempSync(path.join(os.tmpdir(), 'toktok-')); process.env.GROK_HOME = home;
+  const home = temp('test'); process.env.GROK_HOME = home;
   const { default: GrokLog } = await import('../src/logs/grok.js');
   const dir = path.join(home, 'sessions', encodeURIComponent('/x/app'), 's1'), f = path.join(dir, 'updates.jsonl'); mkdirSync(dir, { recursive: true });
   const line = (update, ms) => JSON.stringify({ method: 'session/update', params: { update, _meta: { agentTimestampMs: ms, totalTokens: 900 } } }) + '\n';
@@ -130,7 +130,7 @@ test('Grok Build: reads its session log', async () => {
 });
 
 test('Codex: the log of a helper is not the session', async () => {
-  const { isHelper, default: CodexLog } = await import('../src/logs/codex.js'), d = path.join(mkdtempSync(path.join(os.tmpdir(), 'toktok-')), '.codex', 'sessions'); mkdirSync(d, { recursive: true });
+  const { isHelper, default: CodexLog } = await import('../src/logs/codex.js'), d = path.join(temp('test'), '.codex', 'sessions'); mkdirSync(d, { recursive: true });
   const id = (n) => `01a2b1d3-0000-7000-8000-00000000000${n}`, file = (n, meta) => { const f = path.join(d, `rollout-${n}-${id(n)}.jsonl`); writeFileSync(f, JSON.stringify({ type: 'session_meta', payload: meta }) + '\n'); return f; };
   const mine = file(1, { id: id(1), source: 'cli', base_instructions: 'x'.repeat(9000) }), helper = file(2, { id: id(2), parent_thread_id: id(1), source: { subagent: { other: 'guardian' } } });
   assert.deepEqual([isHelper(mine), isHelper(helper)], [false, true]);

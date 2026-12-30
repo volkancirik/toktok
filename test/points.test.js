@@ -1,18 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { temp } from '../ci/temp.js';
 
-process.env.TOKTOK_HOME = mkdtempSync(path.join(os.tmpdir(), 'toktok-'));
+process.env.TOKTOK_HOME = temp('test');
 const { Points } = await import('../src/points.js');
 const git = (dir, ...args) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=user@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 function repo(files = { 'a.txt': 'one\n' }) {
-  const top = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'toktok-git-'))), put = (f, text) => { mkdirSync(path.dirname(path.join(top, f)), { recursive: true }); writeFileSync(path.join(top, f), text); }, get = (f) => readFileSync(path.join(top, f), 'utf8'), has = (f) => existsSync(path.join(top, f));
+  const top = realpathSync(temp('git')), put = (f, text) => { mkdirSync(path.dirname(path.join(top, f)), { recursive: true }); writeFileSync(path.join(top, f), text); }, get = (f) => readFileSync(path.join(top, f), 'utf8'), has = (f) => existsSync(path.join(top, f));
   git(top, 'init', '-q', '-b', 'main'); for (const [f, t] of Object.entries(files)) put(f, t); git(top, 'add', '-A'); git(top, 'commit', '-qm', 'first'); return { top, put, get, has };
 }
-const store = (more) => new Points({ dir: mkdtempSync(path.join(os.tmpdir(), 'toktok-')), ...more });
+const store = (more) => new Points({ dir: temp('test'), ...more });
 const until = async (f) => { for (let i = 0; i < 100; i++) { if (await f()) return; await new Promise((r) => setTimeout(r, 100)); } assert.fail('it did not happen'); };
 const go = async (p, top, id) => { const { mark, files } = await p.what(top, id); return { ...await p.back(top, id, mark), files }; };
 
@@ -56,7 +56,7 @@ test('a yes counts only for what you saw', async () => {
 });
 // A git that sleeps before one of its commands, as in a very large folder or on a slow disk. slow(top, word) starts and stops this for one folder.
 function slowGit(t) {
-  const bin = mkdtempSync(path.join(os.tmpdir(), 'toktok-')), real = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim(), was = process.env.PATH; writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nfor a in "$@"; do case "$a" in */*) ;; *) [ -e "$(pwd -P)-slow-$a" ] && exec sleep 20 ;; esac; done\nexec '${real}' "$@"\n`); chmodSync(path.join(bin, 'git'), 0o755);
+  const bin = temp('test'), real = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim(), was = process.env.PATH; writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nfor a in "$@"; do case "$a" in */*) ;; *) [ -e "$(pwd -P)-slow-$a" ] && exec sleep 20 ;; esac; done\nexec '${real}' "$@"\n`); chmodSync(path.join(bin, 'git'), 0o755);
   process.env.PATH = `${bin}:${was}`; t.after(() => { process.env.PATH = was; }); return (top, word, yes) => { if (yes) writeFileSync(`${top}-slow-${word}`, ''); else rmSync(`${top}-slow-${word}`, { force: true }); };
 }
 test('a git that needs too much time is no success, and no file gets lost', async (t) => {
@@ -104,7 +104,7 @@ test('a cleanup of your repository cannot touch a state, and each "Go back" make
   await go(p, top, r.saved); assert.equal(has('notes/plan.txt'), false, 'the step back can go back too');
 });
 test('a file that changes while TokTok goes back stays as it is', async (t) => {
-  const bin = mkdtempSync(path.join(os.tmpdir(), 'toktok-')), real = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim(), was = process.env.PATH, on = path.join(bin, 'on');
+  const bin = temp('test'), real = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim(), was = process.env.PATH, on = path.join(bin, 'on');
   writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nfor a in "$@"; do [ "$a" = commit-tree ] && [ -e '${on}' ] && sleep 1; done\nexec '${real}' "$@"\n`); chmodSync(path.join(bin, 'git'), 0o755); process.env.PATH = `${bin}:${was}`; t.after(() => { process.env.PATH = was; });
   const { top, put, get } = repo(), p = store(), s = await p.save(top, 'before', ''); put('a.txt', 'two\n'); const { mark } = await p.what(top, s.id); writeFileSync(on, '');
   const going = p.back(top, s.id, mark); await new Promise((r) => setTimeout(r, 500)); put('a.txt', 'typed in this moment\n'); await assert.rejects(going, /changed in this moment/); assert.equal(get('a.txt'), 'typed in this moment\n');
@@ -121,7 +121,7 @@ test('a new store starts from the last commit, without the files of a folder tha
   assert.ok(all.includes(id('a.txt'))); assert.ok(!all.includes(id('private/key.txt'))); assert.ok(readdirSync(path.join(dir, 'objects', 'pack')).some((f) => f.endsWith('.pack'))); assert.ok(s.id);
 });
 test('a store of an older TokTok that read the objects of your repository moves to its own copy, also if one object is gone', async () => {
-  const { top, put, get } = repo(), dir = mkdtempSync(path.join(os.tmpdir(), 'toktok-')), first = new Points({ dir }); await first.save(top, 'before', 'x');
+  const { top, put, get } = repo(), dir = temp('test'), first = new Points({ dir }); await first.save(top, 'before', 'x');
   // The older form: the states name trees that only your repository has.
   const s = path.join(dir, readdirSync(dir)[0]), state = (id, why) => git(s, '--git-dir=.', 'update-ref', `refs/points/${id}`, git(s, '--git-dir=.', 'commit-tree', git(top, 'write-tree').trim(), '-m', JSON.stringify({ why, text: id })).trim());
   writeFileSync(path.join(s, 'objects', 'info', 'alternates'), `${path.join(top, '.git', 'objects')}\n`); const t = Date.now();
@@ -131,7 +131,7 @@ test('a store of an older TokTok that read the objects of your repository moves 
   git(top, 'gc', '-q', '--prune=now'); assert.equal(git(s, '--git-dir=.', 'cat-file', '-t', `refs/points/${t - 1000}^{tree}`).trim(), 'tree');
 });
 test('a file that a program deletes during the save leaves it out, and a file that TokTok cannot read stays when you go back', { skip: process.getuid?.() === 0 }, async (t) => {
-  const { top, put, get } = repo(), p = store(); put('build.tmp', 'temp\n'); const bin = mkdtempSync(path.join(os.tmpdir(), 'toktok-')), real = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim(), was = process.env.PATH;
+  const { top, put, get } = repo(), p = store(); put('build.tmp', 'temp\n'); const bin = temp('test'), real = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim(), was = process.env.PATH;
   writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" update-index -z --add "*) rm -f '${path.join(top, 'build.tmp')}';; esac\nexec '${real}' "$@"\n`); chmodSync(path.join(bin, 'git'), 0o755); process.env.PATH = `${bin}:${was}`;
   try { assert.ok((await p.save(top, 'before', 'x')).id); assert.equal(p.problem(top), null); } finally { process.env.PATH = was; }
   put('key.pem', 'old key\n'); const s = await p.save(top, 'before', 'y'); put('key.pem', 'new key\n'); chmodSync(path.join(top, 'key.pem'), 0); put('a.txt', 'two\n'); t.after(() => chmodSync(path.join(top, 'key.pem'), 0o600));

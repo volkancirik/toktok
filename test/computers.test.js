@@ -1,14 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter, once } from 'node:events';
-import { mkdtempSync } from 'node:fs';
 import net from 'node:net';
-import os from 'node:os';
-import path from 'node:path';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
+import { temp } from '../ci/temp.js';
 
-process.env.TOKTOK_HOME = mkdtempSync(path.join(os.tmpdir(), 'toktok-'));
+process.env.TOKTOK_HOME = temp('test');
 const { agent, Computers, like, parse } = await import('../src/computers.js'), { Auth } = await import('../src/auth.js'), { clean } = await import('../src/config.js'), { createServer } = await import('../src/server.js');
 const { Refused } = await import('../src/collector.js'), { Push } = await import('../src/push.js'), { hmac, Link, sign } = await import('../public/link.js');
 const NOW = Date.now(), card = (key, group = 'working', more = {}) => ({ key, kind: 'claude', label: 'x', logo: 'x', title: `Task ${key}`, cwd: '/home/me/shop', home: '/home/me/shop', folder: 'shop', group, state: group, since: NOW - 1000, why: 'Works', steps: [{ kind: 'say', text: 'Hello', t: NOW, n: 0 }], turn: 0, ...more });

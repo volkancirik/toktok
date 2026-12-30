@@ -44,7 +44,7 @@ Chrome is not an iPhone. If you change how the page works on a phone, also run `
 | `bin/` | the `toktok` command |
 | `src/` | finds the agents, reads their logs and screens, types the answers |
 | `public/` | the page |
-| `test/` | the tests |
+| `test/` | the tests. A test makes a temp folder with `temp()` of `ci/temp.js`, which removes it when the test file ends |
 | `ci/` | the checks that need an installed package, a browser or a phone. `node ci/prices.js` gets the new list prices of the models |
 | `ios/` | the iPhone app. `ios/Kit` is the code that the app and its extensions share |
 | `test/vectors/` | cases that the server and each app must agree on, such as the signature of a request |
