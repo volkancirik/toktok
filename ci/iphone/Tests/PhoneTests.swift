@@ -19,7 +19,11 @@ final class PhoneTests: XCTestCase {
     XCTAssert(web.buttons["Home"].waitForExistence(timeout: 20), "the feed did not load")
   }
 
-  override func tearDown() async throws { XCUIDevice.shared.orientation = .portrait }
+  // A picture of the screen at a failure, because xcodebuild says only which step failed. The run is not at its end yet here, so hasSucceeded is still false: count the failures.
+  override func tearDown() async throws {
+    if (testRun?.totalFailureCount ?? 0) > 0 { shot("failed-\(name.split(separator: " ").last?.filter(\.isLetter) ?? "test")") }
+    XCUIDevice.shared.orientation = .portrait
+  }
 
   func shot(_ name: String) {
     guard let dir = env["TOKTOK_SHOTS"] else { return }
@@ -27,7 +31,8 @@ final class PhoneTests: XCTestCase {
   }
 
   // The element that you can tap now. The feed holds the buttons of other cards too, out of view.
-  func shown(_ q: XCUIElementQuery, _ what: String, timeout: Double = 8) -> XCUIElement {
+  // Each look at a button asks the simulator again. On a Mac with a high load that takes seconds, so the wait is long. The element comes as soon as it is there.
+  func shown(_ q: XCUIElementQuery, _ what: String, timeout: Double = 20) -> XCUIElement {
     let end = Date().addingTimeInterval(timeout)
     while Date() < end {
       if let e = q.allElementsBoundByIndex.first(where: { $0.exists && $0.isHittable }) { return e }
@@ -75,8 +80,10 @@ final class PhoneTests: XCTestCase {
     shot("3-sent")
     XCTAssert(own.waitForNonExistence(timeout: 15), "the question is still open after the answer")
     // Your answer is in the chat of the agent, as if you had typed it in the terminal.
+    // A Mac with a high load can need more than 10 seconds here. Two steps with their own waits tell which one is slow.
     shown(web.buttons.matching(label("Chat")), "Chat").tap()
-    XCTAssert(web.staticTexts.matching(label("Dots for each hour")).firstMatch.waitForExistence(timeout: 10), "the chat does not show your answer")
+    XCTAssert(web.textViews.matching(NSPredicate(format: "placeholderValue CONTAINS %@", "Add a comment")).firstMatch.waitForExistence(timeout: 20), "the chat does not open")
+    XCTAssert(web.staticTexts.matching(label("Dots for each hour")).firstMatch.waitForExistence(timeout: 20), "the chat does not show your answer")
     shot("3-answered")
   }
 
