@@ -1,0 +1,33 @@
+# The iPhone check: Safari on a simulator, with real taps, the real keyboard and real turns of the phone.
+# ci/iphone.js makes the Xcode project from this file in a temporary folder. Nothing here is signed or sent to Apple.
+name: TokTokCheck
+options:
+  bundleIdPrefix: example.toktok
+  deploymentTarget:
+    iOS: "18.0"
+settings:
+  base:
+    CODE_SIGNING_ALLOWED: NO
+    CODE_SIGN_IDENTITY: ""
+    SWIFT_VERSION: "6.0"
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  # A UI test needs an app of its own. This one only shows a word; the test works in Safari.
+  Host:
+    type: application
+    platform: iOS
+    sources: [Host]
+    settings:
+      base:
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+    scheme:
+      testTargets: [PhoneTests]
+  PhoneTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: Host
+    settings:
+      base:
+        TEST_TARGET_NAME: Host

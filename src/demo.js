@@ -24,7 +24,7 @@ export class Demo extends EventEmitter {
     add('demo-1', 'claude', 'bakery-shop', 'Remove the old price tables', 'claude-opus-5-6', 84000, 6 * MIN, [user('Clean up the price code. Delete what we do not use any more.'), run('grep -rl oldPrice src', { ok: true }), edit('src/price.js', 'import { old } from "./old-prices.js";', ''), tests(41, 0)(run('npm test')), say('Nothing uses the old tables now. I can delete them.')],
       { menu: { kind: 'approval', title: 'Do you want to proceed?', command: 'rm -r src/old-prices', sig: 'd1', options: options('Yes', "Yes, and don't ask again for rm commands in bakery-shop", 'No, and tell Claude what to do differently'), loss: { count: 3, lines: 1284, files: [{ file: 'src/old-prices/2023.json', lines: 902, bytes: 40000 }, { file: 'src/old-prices/2022.json', lines: 361, bytes: 16000 }, { file: 'src/old-prices/index.js', lines: 21, bytes: 600 }] } } });
     add('demo-2', 'grok', 'weather-app', 'Pick a chart for the rain forecast', 'grok-4.7', 31000, 2 * MIN, [user('Add a rain forecast to the home page.'), say('I have the data. One question before I draw it.')],
-      { menu: { kind: 'question', title: 'How do you want to see the rain?', sig: 'd2', options: options(['Bars for each hour', 'Easy to read on a phone'], ['One line for the day', 'Shows the trend'], ['Only a sentence', '"Rain from 3 to 5"']) } });
+      { menu: { kind: 'question', title: 'How do you want to see the rain?', sig: 'd2', options: [...options(['Bars for each hour', 'Easy to read on a phone'], ['One line for the day', 'Shows the trend'], ['Only a sentence', '"Rain from 3 to 5"']), { label: 'Type something else', free: true }] } });
     add('demo-3', 'codex', 'game-of-snakes', 'Make the snake faster at each level', 'gpt-6.2-sol', 52000, 4 * MIN, [user('The snake must get faster at each level.'), edit('src/snake.js', 'const speed = 5;', 'const speed = 5 + level * 1.5;\nconst turn = Math.max(60, 200 - level * 12);'), tests(17, 2)(run('npm test')), edit('src/snake.js', 'level * 1.5', 'Math.min(level, 9) * 1.5'), tests(19, 0)(run('npm test')), say('Done. The snake gets faster up to level 9, then the speed stays. All 19 tests pass.')]);
     add('demo-4', 'antigravity', 'recipe-book', 'Import 200 recipes', 'gemini-4-neon', 23000, 40000, [user('Import the recipes from the CSV file.'), run('head -3 recipes.csv', { ok: true, out: ['name,time,serves', 'Lentil soup,40,4', 'Potato pie,75,6'] }), edit('import.js', '', 'const rows = parse(readFileSync("recipes.csv"));\nfor (const r of rows) await save(r);')], { busy: true, script: ['node import.js', 'node check.js --all', 'npm test'] });
     add('demo-5', 'cursor', 'photo-frame', 'Show pictures from the camera', 'auto', null, 11 * MIN, [user('Show the newest pictures from the camera.'), run('npm install camera-link', { ok: false, out: ['npm error 404 Not Found: camera-link'] })], { error: 'The model does not answer (error 529). Try again.' });
@@ -69,8 +69,9 @@ export class Demo extends EventEmitter {
   }
 
   poll = async () => this.snapshot;
-  answer(key, sig, i) {
+  answer(key, sig, i, words) {
     const a = this.get(key); if (a.menu?.sig !== sig || !a.menu.options[i]) throw new Refused('The menu changed. Read it again before you answer.', 'changed');
+    if (a.menu.options[i].free) { const text = String(words ?? '').trim(); if (!text) throw new Refused('Write your answer first.', 'empty'); a.steps.push(user(text, { t: Date.now() })); return this.#go(a, `The home page now shows the rain your way: ${text}. All 24 tests pass.`); }
     const pick = a.menu.options[i].label;
     return /^no\b/i.test(pick) ? this.#go(a, 'I did not delete anything. What should I do with the files?', []) : this.#go(a, a.key === 'demo-1' ? 'The old price tables are gone. All 24 tests pass.' : `The home page now shows the rain: ${pick.toLowerCase()}. All 24 tests pass.`, a.key === 'demo-1' ? ['rm -r src/old-prices', 'npm test'] : undefined);
   }

@@ -1,4 +1,4 @@
-# TokTok
+<h1><picture><source media="(prefers-color-scheme: dark)" srcset="docs/logo-on-dark.svg"><img src="docs/logo-on-light.svg" alt="TokTok" height="56"></picture></h1>
 
 **One feed for all your coding agents. The agent that needs you comes first.**
 
@@ -151,4 +151,4 @@ If the problem stays, [open an issue](https://github.com/volkancirik/toktok/issu
 
 ## License
 
-[MIT](LICENSE). TokTok is not connected with TikTok, or with the companies that make these agents. The logos belong to their owners and come from [lobe-icons](https://github.com/lobehub/lobe-icons) (MIT).
+[MIT](LICENSE). TokTok is not connected with TikTok, or with the companies that make these agents. The logos belong to their owners and come from [lobe-icons](https://github.com/lobehub/lobe-icons) (MIT). The type is [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), under the [SIL Open Font License](public/fonts/OFL.txt). Twelve of the 14 themes take their colors from [Solarized](https://ethanschoonover.com/solarized/), [Nord](https://www.nordtheme.com/), [Gruvbox](https://github.com/morhetz/gruvbox), [Tokyo Night](https://github.com/enkia/tokyo-night-vscode-theme), [Catppuccin](https://catppuccin.com/), [Dracula](https://draculatheme.com/), [Rosé Pine](https://rosepinetheme.com/), [One Light](https://github.com/atom/one-light-syntax) and [GitHub](https://primer.style/).

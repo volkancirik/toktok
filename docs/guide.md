@@ -8,7 +8,7 @@ Each card is one agent. The clip plays its real last steps again: the edits, the
 
 The bars at the bottom are the session. One bar is one step. A taller bar is a larger step. Drag over the bars to go back.
 
-Yellow has one meaning: an agent needs you.
+The frame of a card has the color of its agent. The width of the frame is the state: a thick frame needs you, a thin frame works, and a finished agent has no frame. No other part of the page has a color of its own.
 
 ## The order
 
@@ -25,12 +25,13 @@ The card that you watch does not move. If a different agent needs you, a banner 
 | You do | The agent gets |
 | --- | --- |
 | Tap a choice | that answer |
+| Tap "Type something else", then write | your own words in the field of the menu, then Enter. TokTok presses Enter only after the screen of the agent shows your words |
 | Tap two times, or tap the heart | 👍 as a message, with the words that it is not an approval. If the agent asks you something, TokTok sends no heart |
 | Comment | your message |
 | Snooze | nothing. The card goes away for 30 minutes, or until it needs you |
 | Share | nothing. You send its last answer to a different agent |
 | Stop, two taps | the key that stops its work. The agent stays open |
-| Full terminal | nothing. You see the real screen, and you can type into it |
+| Full terminal | nothing. You see the real screen, and you can type into it. On a phone, turn the phone for bigger text. While you type in a turned phone, the keys are in the row of the text box, and the Return key is Enter |
 | + on the picture | nothing. You pin the agent to Following |
 | + at the bottom | a new agent starts in a new tab |
 
@@ -338,5 +339,7 @@ The Settings page changes most of them. The file is `~/.toktok/config.json`. Cha
 | `onlyFolders`, `hideFolders` | empty | which projects TokTok shows |
 | `unsetEnv` | empty | names of variables to remove when TokTok starts an agent, for example an API key |
 | `port` | 4747 | the port |
+
+The colors are not in this file: each browser keeps its own choice. **Settings > Look** has 14 themes, or the colors of the system (dark or light).
 
 More options for one run: `toktok --only <folder>`, `toktok --port <number>`, `toktok --no-open`. See `toktok --help`.

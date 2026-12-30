@@ -10,7 +10,8 @@ import { demo, freePort, temp, until, wait } from './start.js';
 const chrome = [process.env.CHROME, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find((f) => f && existsSync(f));
 if (!chrome) { console.error('This check needs Google Chrome. Set CHROME to its path.'); process.exit(1); }
 const pictures = process.env.PICTURES || temp('pictures', true); mkdirSync(pictures, { recursive: true });
-const browser = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', '--no-first-run', '--mute-audio', '--ignore-certificate-errors', ...(process.env.CI ? ['--no-sandbox'] : []), `--user-data-dir=${temp('chrome')}`, 'about:blank']);
+// The pages run at the same time. Chrome must not slow down the ones behind, because a touch ends only when its page draws.
+const browser = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', '--no-first-run', '--mute-audio', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--ignore-certificate-errors', ...(process.env.CI ? ['--no-sandbox'] : []), `--user-data-dir=${temp('chrome')}`, 'about:blank']);
 let log = ''; browser.stderr.on('data', (d) => (log += d));
 const wsUrl = await until('Chrome starts', () => log.match(/listening on (ws:\S+)/)?.[1], 60000).catch((e) => { console.error(e.message, log.slice(-1500)); process.exit(1); }), ws = new WebSocket(wsUrl);
 await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no; });
@@ -31,10 +32,10 @@ await send('Target.createTarget', { url: 'about:blank' });
 const SIZES = { computer: { width: 1280, height: 900 }, phone: { width: 390, height: 844, mobile: true } };
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1', ANDROID = 'Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Mobile Safari/537.36';
 async function visit(name, size, url, { allowed = null, agent = IPHONE, first = '', permissions } = {}) {
-  const { browserContextId } = await send('Target.createBrowserContext'), { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId }), { sessionId: s } = await send('Target.attachToTarget', { targetId, flatten: true }), errors = [];
+  const { browserContextId } = await send('Target.createBrowserContext'), { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId, newWindow: true }), { sessionId: s } = await send('Target.attachToTarget', { targetId, flatten: true }), errors = [];
   pages.set(s, errors); for (const d of ['Runtime', 'Log', 'Page']) await send(`${d}.enable`, {}, s);
   await send('Emulation.setDeviceMetricsOverride', { deviceScaleFactor: 1, mobile: false, ...SIZES[size] }, s);
-  if (size === 'phone') { await send('Emulation.setUserAgentOverride', { userAgent: agent }, s); await send('Emulation.setEmulatedMedia', { features: [{ name: 'hover', value: 'none' }, { name: 'pointer', value: 'coarse' }] }, s); }
+  if (size === 'phone') { await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 }, s); await send('Emulation.setUserAgentOverride', { userAgent: agent }, s); await send('Emulation.setEmulatedMedia', { features: [{ name: 'hover', value: 'none' }, { name: 'pointer', value: 'coarse' }] }, s); }
   if (first) await send('Page.addScriptToEvaluateOnNewDocument', { source: first }, s);
   if (permissions) { await send('Browser.grantPermissions', { origin: new URL(url).origin, permissions, browserContextId }); await send('ServiceWorker.enable', {}, s); }
   await send('Page.navigate', { url }, s);
@@ -44,7 +45,9 @@ async function visit(name, size, url, { allowed = null, agent = IPHONE, first = 
     // A real press at the middle of the element, so a thing that lies over it also fails the check. It waits until the element stands still.
     async tap(what, find) {
       const at = await p.see(what, `(() => { const e = ${find}; if (!e || document.getAnimations().some((m) => m.playState === 'running' && m.effect.getTiming().iterations !== Infinity && m.effect.target?.contains(e))) return; const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2; return e.contains(document.elementFromPoint(x, y)) && { x, y }; })()`);
-      for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 }, s);
+      // A phone gets a finger, not a mouse.
+      if (size === 'phone') { await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] }, s); await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }, s); }
+      else for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 }, s);
     },
     async press(key) { for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, ...(key.length === 1 && type === 'keyDown' && { text: key }) }, s); },
     async picture(what) { await js("Promise.race([new Promise((r) => setTimeout(r, 1500)), Promise.all(document.getAnimations().filter((m) => m.effect.getTiming().iterations !== Infinity).map((m) => m.finished))]).then(() => 1, () => 1)"); assert.doesNotMatch(await js('document.body.innerText'), /^\s*(false|undefined|null|NaN)\s*$|\[object /m, `${name}: a value that is no text for people`); const { data } = await send('Page.captureScreenshot', {}, s); writeFileSync(path.join(pictures, `${[name, what].join(' ').trim().replaceAll(' ', '-')}.png`), Buffer.from(data, 'base64')); },
@@ -59,7 +62,7 @@ async function visit(name, size, url, { allowed = null, agent = IPHONE, first = 
 const button = (text, inside = 'document') => `[...${inside}.querySelectorAll('button')].find((b) => b.textContent.includes('${text}') && b.offsetParent)`;
 const badge = "+(document.querySelector('.badge')?.textContent || 0)";
 
-const [t, u, v] = await Promise.all([demo(), demo(), demo()]), web = (name) => pathToFileURL(path.resolve('docs', name)).href;
+const [t, u, v, w] = await Promise.all([demo(), demo(), demo(), demo()]), web = (name) => pathToFileURL(path.resolve('docs', name)).href;
 async function use(name, size, url) {
   const p = await visit(name, size, url);
   await p.see('a card with choices', "document.querySelector('.card .opt')");
@@ -92,8 +95,57 @@ async function use(name, size, url) {
   await p.tap('Inbox', button('Inbox', "document.getElementById('nav')")); await p.tap('an agent in a copy', button('Make the snake faster', "document.getElementById('page')")); await p.tap('Compare', button('Compare', "document.getElementById('feed')")); await p.see('the results', "document.querySelectorAll('.sheet .copy').length >= 2"); await p.picture('compare');
   if (await p.js(`!!${button('Remove copy')}`)) { await p.tap('remove', button('Remove copy')); await p.tap('remove for sure', button('Remove and lose 3 files')); await p.see('one copy less', "document.querySelectorAll('.sheet .copy').length === 2"); }
   await p.tap('a result', button('Use this one', "document.getElementById('sheet')")); await p.see('the command', "document.querySelector('.sheet .cmdline').textContent.startsWith('git merge toktok/')"); await p.picture('use'); await p.press('Escape');
-  await p.press('t'); await p.see('the terminal', "!document.getElementById('term').hidden"); await p.press('Escape'); await p.see('the terminal closes', "document.getElementById('term').hidden");
+  await p.press('t'); await p.see('the terminal, with a text box as wide as the terminal', "!document.getElementById('term').hidden && document.querySelector('.tbar textarea').offsetWidth > document.querySelector('.tbar').clientWidth * .8");
+  const box = "document.querySelector('.tbar textarea')";
+  await p.js(`(() => { const t = ${box}; t.value = 'one two three four '.repeat(14).trim() + '\\nthe last line'; t.dispatchEvent(new Event('input')); return 1; })()`);
+  await p.see('all lines of a long text, and a space for a line break', `(() => { const t = ${box}; return t.clientHeight > 60 && t.scrollHeight <= t.clientHeight + 1 && t.value.endsWith('four the last line'); })()`); await p.picture('long-text');
+  await p.js(`(() => { const t = ${box}; t.value = ''; t.dispatchEvent(new Event('input')); return 1; })()`); await p.press('Escape'); await p.see('the terminal closes', "document.getElementById('term').hidden");
   for (const page of ['Projects', 'Inbox', 'Settings']) { await p.tap(page, button(page, "document.getElementById('nav')")); await p.see(`the page ${page}`, `document.querySelector('#page h2')?.textContent.includes('${page}')`); }
+  // The look: the font of TokTok, a theme that stays after a reload, and back to the colors of the system.
+  await p.see('the font of TokTok', "document.fonts.ready.then(() => [...document.fonts].some((f) => f.family.includes('JetBrains Mono') && f.status === 'loaded'))");
+  const pick = (v) => p.js(`(() => { const s = [...document.querySelectorAll('#page .set')].find((x) => x.textContent.includes('Colors')).querySelector('select'); s.value = '${v}'; s.dispatchEvent(new Event('change')); return 1; })()`), ground = "getComputedStyle(document.documentElement).getPropertyValue('--ground').trim()";
+  await pick('nord'); await p.see('the theme Nord', `document.documentElement.dataset.theme === 'nord' && ${ground} === '#272c36'`); await p.picture('nord');
+  await p.js('setTimeout(() => location.reload()), 1'); await p.see('Nord after a reload', "document.readyState === 'complete' && document.documentElement.dataset.theme === 'nord' && document.querySelector('.card')");
+  await p.tap('Settings', button('Settings', "document.getElementById('nav')")); await pick(''); await p.see('the colors of the system', "!document.documentElement.dataset.theme && !localStorage.getItem('toktok-theme')");
+  await p.end();
+}
+// A phone in the hand: your own answer to a question, and the terminal while the phone stands and when you turn it.
+async function byTouch(name, url) {
+  // The demo refuses the keys of the terminal, because it has no real agent. Only that refusal is no fault here.
+  const p = await visit(name, 'phone', url, { allowed: /status of 409 \(Conflict\) \S+\/api\/key\?/ }), sheet = "document.getElementById('sheet')", nav = "document.getElementById('nav')", page = "document.getElementById('page')", term = "document.getElementById('term')", box = `${term}.querySelector('textarea')`;
+  const inView = (css) => `[...document.querySelectorAll('${css}')].find((e) => { const r = e.getBoundingClientRect(); return r.width && r.top >= 0 && r.bottom <= innerHeight; })`, type = (text) => send('Input.insertText', { text }, p.session);
+  await p.see('a card with choices', "document.querySelector('.card .opt')");
+  await p.tap('Inbox', button('Inbox', nav)); await p.tap('the weather card', button('weather-app', page)); await wait(400);
+  // The page of Safari in a turned phone: its bars take about 110 of the 390 points.
+  const turned = { width: 844, height: 280, deviceScaleFactor: 1, mobile: true, screenOrientation: { type: 'landscapePrimary', angle: 90 } }, upright = { ...SIZES.phone, deviceScaleFactor: 1, screenOrientation: { type: 'portraitPrimary', angle: 0 } };
+  const choices = (key) => `(() => { const c = document.querySelector('.card[data-key="${key}"]'), a = c.querySelector('.ask'), b = a.getBoundingClientRect(), s = c.querySelector('.scene').getBoundingClientRect(), all = [...a.querySelectorAll('.opt')].map((o) => o.getBoundingClientRect()); return all.length > 0 && all.every((r) => r.left >= s.right) && (a.classList.contains('cut') || all.every((r) => r.top >= b.top - 1 && r.bottom <= b.bottom + 1)); })()`;
+  const last = "(() => { const a = document.querySelector('.card[data-key=\"demo-2\"] .ask'), r = [...a.querySelectorAll('.opt')].at(-1).getBoundingClientRect(), b = a.getBoundingClientRect(); return r.top >= b.top - 1 && r.bottom <= b.bottom + 1 && !a.classList.contains('cut'); })()";
+  await send('Emulation.setDeviceMetricsOverride', turned, p.session);
+  await p.see('in the turned phone, the choices are at the right of the question, and a sign tells when more are below', `${choices('demo-2')} && document.querySelector('.card[data-key="demo-2"] .ask.cut')`); await p.picture('question-turned');
+  await p.js("document.querySelector('.card[data-key=\"demo-2\"] .ask').scrollTop = 1e6; 1"); await p.see('a scroll shows the last choice, and the sign goes away', last);
+  await send('Emulation.setDeviceMetricsOverride', upright, p.session); await wait(400);
+  await p.tap('Type something else', button('Type something else')); await p.see('a text box for your own answer, with the keyboard', `document.activeElement === ${sheet}.querySelector('textarea')`);
+  await type('Dots for each hour'); await p.picture('own-answer'); await p.press('Enter');
+  await p.see('the answer went out', `${sheet}.hidden && ![...document.querySelectorAll('.card .opt')].some((b) => b.textContent.includes('Type something else'))`);
+  // The terminal has no turn of its own on a phone. You turn the phone, and the terminal follows.
+  const fills = `(() => { const t = ${term}, r = t.getBoundingClientRect(), m = new DOMMatrix(getComputedStyle(t).transform); return !t.hidden && m.b === 0 && m.c === 0 && Math.round(r.width) === innerWidth && r.height <= innerHeight + 1 && r.height > innerHeight * .9; })()`;
+  await p.tap('Share', inView('.card [aria-label=Share]')); await p.tap('Full terminal', button('Full terminal', sheet));
+  await p.see('the terminal stands as the phone stands, and fills the screen', fills);
+  await p.tap('the text box of the terminal', box); await p.see('the text box has the keyboard', `document.activeElement === ${box}`);
+  await type('ls -la'); await p.see('the words in the text box', `${box}.value === 'ls -la'`); await p.picture('terminal');
+  const font = "parseFloat(document.querySelector('#term pre').style.fontSize)", small = await p.js(font);
+  await send('Emulation.setDeviceMetricsOverride', turned, p.session);
+  await p.see('the turned terminal fills the turned screen', fills); await p.see('bigger text in the turned terminal', `${font} > ${small}`);
+  // While you type in a turned phone, the bar of iOS above the keyboard leaves a low strip. The text box and the keys share one row there.
+  const row = `(() => { const b = ${box}.getBoundingClientRect(), k = [...${term}.querySelectorAll('.tbar button')].filter((x) => x.offsetParent), mid = (r) => r.top + r.height / 2; return k.length >= 5 && k.every((x) => Math.abs(mid(x.getBoundingClientRect()) - mid(b)) < 6) && b.width > innerWidth * .4; })()`;
+  await p.see('the words stay, and the text box and the keys are in one row', `${box}.value === 'ls -la' && ${row}`); await p.picture('terminal-turned');
+  await p.tap('Tab', button('Tab', term)); await p.see('a key of the terminal keeps the keyboard up, and the row stays', `document.activeElement === ${box} && ${row}`);
+  await p.tap('Turn back', button('Turn back', term)); await p.see('Turn back closes the terminal and the keyboard', `${term}.hidden && document.activeElement === document.body`);
+  // A command must show in full before you approve it, also in the low screen of a turned phone.
+  await p.js("document.querySelector('.card[data-key=\"demo-1\"]').scrollIntoView(); 1"); await wait(700);
+  await p.see('the whole command of an approval in the turned phone', "(() => { const c = document.querySelector('.card[data-key=\"demo-1\"] .cmd'), r = c?.getBoundingClientRect(), q = c?.closest('.scene').getBoundingClientRect(); return r && r.height > 10 && r.top >= q.top - 1 && r.bottom <= q.bottom + 1 && c.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })()"); await p.see('the choices of the approval are at the right of its command', choices('demo-1')); await p.picture('approval-turned');
+  await p.see('the turned feed fills the screen', "(() => { const r = document.getElementById('phone').getBoundingClientRect(); return document.getElementById('term').hidden && Math.round(r.width) === innerWidth && Math.round(r.height) === innerHeight; })()"); await p.picture('feed-turned');
+  await send('Emulation.setDeviceMetricsOverride', upright, p.session);
   await p.end();
 }
 // The parts around the feed: old chats, the files of an agent, a drawing on a picture, and tasks for the agent.
@@ -163,7 +215,7 @@ const part = async (name, job) => { if (name.includes(process.env.ONLY ?? '')) a
 try {
   await Promise.all([
     part('notifications', notifications),
-    part('TokTok on a computer', (n) => use(n, 'computer', `${t.base}/#k=${t.key}`)), part('More of TokTok on a computer', (n) => around(n, 'computer', `${u.base}/#k=${u.key}`)), part('More of TokTok on a phone', (n) => around(n, 'phone', `${v.base}/#k=${v.key}`)),
+    part('TokTok on a computer', (n) => use(n, 'computer', `${t.base}/#k=${t.key}`)), part('More of TokTok on a computer', (n) => around(n, 'computer', `${u.base}/#k=${u.key}`)), part('More of TokTok on a phone', (n) => around(n, 'phone', `${v.base}/#k=${v.key}`)), part('TokTok on a phone, by touch', (n) => byTouch(n, `${w.base}/#k=${w.key}`)),
     part('TokTok with a wrong key', async () => { const p = await visit('TokTok with a wrong key', 'computer', `${t.base}/#k=mac.${'0'.repeat(48)}`, { allowed: /403/ }); await p.see('no access', "document.body.textContent.includes('Open TokTok from a terminal')"); await p.end(); }),
     ...['computer', 'phone'].map((size) => part(`landing page on a ${size}`, async (name) => {
       const p = await visit(name, size, web('index.html'));
@@ -176,5 +228,5 @@ try {
     await use('TokTok on a phone', 'phone', url);
   } else await use('TokTok on a phone', 'phone', `${t.base}/#k=${t.key}`); });
   assert.doesNotMatch(t.text(), /Error/); console.log(`Pictures: ${pictures}`);
-} catch (e) { console.error(e.message, t.text()); process.exitCode = 1; } finally { for (const x of [t, u, v]) x.stop(); browser.kill(); ws.close(); }
+} catch (e) { console.error(e.message, t.text()); process.exitCode = 1; } finally { for (const x of [t, u, v, w]) x.stop(); browser.kill(); ws.close(); }
 process.exit();                                                // the server for the notifications runs in this program

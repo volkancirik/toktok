@@ -35,13 +35,15 @@ Send your change as a pull request. Nobody can push to `main` directly. GitHub r
 
 GitHub also looks for keys and private text in all commits, and for unsafe code (CodeQL). The repo is public, so these checks cost nothing. The Mac job runs only for a pull request, because each account gets only 5 macOS runners at a time.
 
+Chrome is not an iPhone. If you change how the page works on a phone, also run `npm run test:iphone` on a Mac with Xcode and `xcodegen` (`brew install xcodegen`). It opens the demo in Safari on an iPhone simulator, named `toktok-check`. It taps, types with the keyboard of the phone, and turns the phone. GitHub does not run this check, because it needs a Mac for 5 minutes.
+
 | Folder | What is in it |
 | --- | --- |
 | `bin/` | the `toktok` command |
 | `src/` | finds the agents, reads their logs and screens, types the answers |
 | `public/` | the page |
 | `test/` | the tests |
-| `ci/` | the checks that need an installed package or a browser. `node ci/prices.js` gets the new list prices of the models |
+| `ci/` | the checks that need an installed package, a browser or a phone. `node ci/prices.js` gets the new list prices of the models |
 
 ## Add an agent
 
