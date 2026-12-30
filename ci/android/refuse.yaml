@@ -1,0 +1,17 @@
+# The question is answered. Only the notification of the delete is open, and it has no Approve.
+appId: com.android.chrome
+name: Refuse in a notification of Android, and no Approve for a delete
+---
+- assertVisible: "codex needs you"
+- assertNotVisible: "claude-code needs you"
+- runFlow:
+    when:
+      notVisible: "Refuse"
+    commands:
+      - tapOn:
+          id: "android:id/expand_button"
+          index: 0
+- assertNotVisible: "Approve"
+- takeScreenshot: ${SHOTS}/refuse
+- tapOn: "Refuse"
+- assertNotVisible: "codex needs you"

@@ -14,13 +14,15 @@ export function edit(file, before, after, extra = {}) {
   while (a.length && b.length && a[0] === b[0]) { a.shift(); b.shift(); }
   while (a.length && b.length && a.at(-1) === b.at(-1)) { a.pop(); b.pop(); }
   if (b.at(-1) === '') b.pop();
-  return { kind: 'edit', file, minus: a.length, plus: b.length, del: a.slice(0, 14).map((l) => cut(l, 160)), add: b.slice(0, 40).map((l) => cut(l, 160)), size: a.length + b.length, ...extra };
+  // patch: the log has the old text, so this changes a part of a file. A write without it can replace a whole file.
+  return { kind: 'edit', file, minus: a.length, plus: b.length, del: a.slice(0, 14).map((l) => cut(l, 160)), add: b.slice(0, 40).map((l) => cut(l, 160)), size: a.length + b.length, ...(before && { patch: true }), ...extra };
 }
 
 export function editFromDiff(file, diff, extra = {}) {
   const body = plain(diff).split('\n').filter((l) => !/^(---|\+\+\+|@@|diff |index |Index|===)/.test(l));
   const del = body.filter((l) => l[0] === '-').map((l) => l.slice(1)), add = body.filter((l) => l[0] === '+').map((l) => l.slice(1));
-  return { kind: 'edit', file, minus: del.length, plus: add.length, del: del.slice(0, 14).map((l) => cut(l, 160)), add: add.slice(0, 40).map((l) => cut(l, 160)), size: del.length + add.length, ...extra };
+  // A diff with lines around the change changes a part of a file. Without them, it can be a whole file.
+  return { kind: 'edit', file, minus: del.length, plus: add.length, del: del.slice(0, 14).map((l) => cut(l, 160)), add: add.slice(0, 40).map((l) => cut(l, 160)), size: del.length + add.length, ...(body.some((l) => l[0] === ' ') && { patch: true }), ...extra };
 }
 
 export function run(cmd, extra = {}) { return { kind: 'run', cmd: cut(plain(cmd), 600), full: /<</.test(cmd) || String(cmd).length > 600 ? cut(plain(cmd), 40000) : undefined, out: [], ok: null, size: 1, ...extra }; }

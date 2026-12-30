@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Link } from '../public/link.js';
-import { demo, freePort, temp, until, wait } from './start.js';
+import { demo, fakePush, freePort, temp, until, wait } from './start.js';
 
 const chrome = [process.env.CHROME, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find((f) => f && existsSync(f));
 if (!chrome) { console.error('This check needs Google Chrome. Set CHROME to its path.'); process.exit(1); }
@@ -189,23 +189,24 @@ async function notifications() {
   await serve({ port, demo: true, wait: 200, send: async (sub, keys, m) => { sent.push(m); return 201; }, find: { tailscale: async () => ({ ip: '::1', mask: '' }), tailPhone: async () => 'on', tailName: async () => 'phone.localhost', certificate: async () => ({ name: 'phone.localhost', ...certParts(pem) }) } });
   const mac = new Link(`mac.${token()}`, `http://127.0.0.1:${port}`); await mac.json('phone', { mode: 'tailscale', secure: true }); await until('the encrypted address', async () => (await mac.json('phone')).secure === 'on');
   const { url } = await mac.json('phone', { invite: true }), { origin } = new URL(url), name = 'notifications on a phone'; assert.match(url, /^https:/);
-  // The browser would ask Google for an address, so this part of it is made up.
-  const first = `{
-    let sub = null; const text = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
-    Object.assign(PushManager.prototype, { getSubscription: async () => sub, subscribe: async (options) => {
-      const { publicKey } = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']), keys = { p256dh: text(await crypto.subtle.exportKey('raw', publicKey)), auth: text(new Uint8Array(16)) }, endpoint = 'https://fcm.googleapis.com/fcm/send/test';
-      return (sub = { endpoint, options, unsubscribe: async () => (sub = null), toJSON: () => ({ endpoint, keys }) });
-    } });
-  }`;
+  const first = fakePush;
   const p = await visit(name, 'phone', url, { agent: ANDROID, first, permissions: ['notifications'] });
   await p.tap('the tip for the phone', button('OK')); await p.tap('Settings', button('Settings', "document.getElementById('nav')")); await p.tap('Turn on', button('Turn on', "document.getElementById('page')"));
   await until('the test message', () => sent.length === 1); assert.equal((await mac.json('phone')).devices[0].push, true);
   await p.tap('the switch for finished agents', "document.querySelector('[aria-label=\"Also when an agent finishes\"]')"); await p.see('the switch is on', "document.querySelector('[aria-label=\"Also when an agent finishes\"]').getAttribute('aria-checked') === 'true'"); await p.picture('settings');
-  await mac.json('answer', { key: 'demo-2', sig: 'd2', index: 0 }); await wait(500); assert.equal(sent.length, 1, 'no message while TokTok is open on the phone');
-  // The message arrives at the browser, and the browser shows it.
-  const registrationId = await until('the worker of the page', () => workers.get(origin)); await send('ServiceWorker.deliverPushMessage', { origin, registrationId, data: JSON.stringify({ title: 'Test', body: 'Hello', key: 'demo-6', count: 2 }) }, p.session);
+  await p.see('the switch for Approve', "document.querySelector('[aria-label=\"Approve from a notification\"]')?.getAttribute('aria-checked') === 'true'");
+  // Approve in a notification: the worker of the page answers by itself, with the key of this phone. Chrome lets no program tap the button, so the check calls what the tap calls.
+  const registrationId = await until('the worker of the page', () => workers.get(origin)), deliver = (m) => send('ServiceWorker.deliverPushMessage', { origin, registrationId, data: JSON.stringify(m) }, p.session);
+  await deliver({ title: 'claude-code needs you', body: 'weather-app: How do you want to see the rain?', key: 'demo-2', count: 2, ask: { sig: 'd2', yes: 0, no: -1 } });
   await wait(1000);                                             // Chrome forgets a notification when a page asks for the list in the same moment
-  await p.see('the notification', "navigator.serviceWorker.ready.then((r) => r.getNotifications()).then((l) => l.some((n) => n.title === 'Test' && n.data === 'demo-6'))");
+  await p.see('the button', "navigator.serviceWorker.ready.then((r) => r.getNotifications()).then((l) => l.some((n) => n.tag === 'demo-2' && n.actions.map((a) => a.title).join() === 'Approve'))");
+  const sw = (await send('Target.getTargets')).targetInfos.findLast((t) => t.type === 'service_worker' && t.url.startsWith(origin)), { sessionId: w } = await send('Target.attachToTarget', { targetId: sw.targetId, flatten: true });
+  assert.equal((await send('Runtime.evaluate', { expression: "answer('demo-2', 'd2', 0).then(() => 'sent', (e) => e.message)", awaitPromise: true, returnByValue: true }, w)).result.value, 'sent');
+  await assert.rejects(mac.json('answer', { key: 'demo-2', sig: 'd2', index: 0 }), /menu changed/, 'the answer of the worker went through');
+  await wait(500); assert.equal(sent.length, 1, 'no message while TokTok is open on the phone');
+  // The message arrives at the browser, and the browser shows it.
+  await deliver({ title: 'Test', body: 'Hello', key: 'demo-6', count: 2 }); await wait(1000);
+  await p.see('the notification', "navigator.serviceWorker.ready.then((r) => r.getNotifications()).then((l) => l.some((n) => n.title === 'Test' && n.data.key === 'demo-6' && !n.actions.length))");
   const now = "(() => { const f = document.getElementById('feed'); return f.children[Math.round(f.scrollTop / f.clientHeight)]?.dataset.key; })()";
   await p.js("navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { open: 'demo-6' } }))"); await p.see('a tap opens the card', `${now} === 'demo-6'`);
   await send('Page.navigate', { url: 'about:blank' }, p.session); await wait(300); await mac.json('answer', { key: 'demo-1', sig: 'd1', index: 0 }); await until('a message while TokTok is closed', () => sent.find((m) => m.key === 'demo-1'), 40000);

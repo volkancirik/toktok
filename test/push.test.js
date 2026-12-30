@@ -48,13 +48,40 @@ function setup(more = {}) {
 const agent = (group, more = {}) => ({ key: 'k', group, since: 1, label: 'claude-code', folder: 'weather-app', title: 'Fix the chart', why: 'Failed', menu: null, ...more }), look = (push, ...agents) => push.look({ agents });
 
 test('one message for each question, and none for what waited already', async () => {
-  const { push, sent, sub } = setup(); push.set('one', { sub: sub(1) }); assert.deepEqual({ ...push.now('one'), key: 0 }, { key: 0, on: true, done: false, endpoint: 'https://web.push.apple.com/1' }); assert.equal(push.now('two').on, false);
+  const { push, sent, sub } = setup(); push.set('one', { sub: sub(1) }); assert.deepEqual({ ...push.now('one'), key: 0 }, { key: 0, on: true, done: false, approve: true, endpoint: 'https://web.push.apple.com/1' }); assert.equal(push.now('two').on, false);
   const ask = agent('waiting', { menu: { sig: 's1', command: 'rm -r old' } });
   look(push, ask); await wait(40); assert.equal(sent.length, 0, 'TokTok started again');
   look(push, agent('working')); look(push, { ...ask, since: 2 }); look(push, { ...ask, since: 2 }); await wait(40); look(push, { ...ask, since: 2 }); await wait(40);
   assert.deepEqual(sent, [['1', { title: 'claude-code needs you', body: 'weather-app: wants to run rm -r old', key: 'k', count: 1 }]]);
   look(push, { ...ask, since: 3, menu: { sig: 's2', title: 'And now?' } }); await wait(40); assert.equal(sent.length, 2, 'a second question');
   look(push, agent('trouble', { title: 'x'.repeat(900) })); await wait(40); assert.equal(sent[2][1].title, 'claude-code: Failed'); assert.ok(sent[2][1].body.length < 250);
+});
+test('an approval gets Approve and Refuse, and each phone can turn Approve off', async () => {
+  const { push, sent, sub } = setup(); push.set('one', { sub: sub(1) }); push.set('two', { sub: sub(2) }); push.set('two', { approve: false }); push.set('two', { done: true });
+  assert.equal(push.now('one').approve, true); assert.equal(push.now('two').approve, false, 'the switch stays off when another setting changes');
+  const options = [{ label: 'Yes' }, { label: "Yes, and don't ask again for npm commands" }, { label: 'No' }], ask = (since, menu) => agent('waiting', { since, menu: { kind: 'approval', sig: `s${since}`, options, ...menu } });
+  const asks = () => Object.fromEntries(sent.splice(0).map(([n, m]) => [n, m.ask]));
+  look(push, agent('working')); look(push, ask(1, { command: 'npm test' })); await till(() => sent.length === 2);
+  assert.deepEqual(asks(), { 1: { sig: 's1', yes: 0, no: 2 }, 2: { sig: 's1', yes: -1, no: 2 } });
+  look(push, ask(2, { command: 'rm -r old', loss: { count: 3, lines: 40 } })); await till(() => sent.length === 2);
+  assert.deepEqual(asks(), { 1: { sig: 's2', yes: -1, no: 2 }, 2: { sig: 's2', yes: -1, no: 2 } }, 'a delete: only Refuse');
+  look(push, agent('waiting', { since: 3, menu: { kind: 'question', sig: 's3', title: 'Which one?', options } })); await till(() => sent.length === 2);
+  assert.deepEqual(asks(), { 1: undefined, 2: undefined }, 'a question has no buttons');
+});
+test('Approve picks only the plain yes, and never a step that deletes or overwrites', async () => {
+  const { buttons } = await import('../public/words.js'), o = (...l) => l.map((label) => ({ label })), claude = o('Yes', 'Yes, and always allow access to x from this project', 'Yes, and switch to auto mode', 'No');
+  const yes = (command, more = {}, options = claude) => buttons({ kind: 'approval', sig: 's', command, options, ...more })?.yes;
+  for (const c of ['npm test', 'git status', 'ls -la', 'node a.js 2>&1 | tail -5', 'python3 -m pytest -q', 'ls x 2>/dev/null', 'make &> /dev/null', 'git rm-cache']) assert.equal(yes(c), 0, c);
+  for (const c of ['rm -r old', 'cd x && rm -f a', 'node a.js > out.txt', 'echo hi >> log', 'cp a b', 'mv a b', "sed -i 's/a/b/' f", 'find . -name x -delete', 'git reset --hard', 'git clean -fd', 'git checkout -- a', 'git push -f origin x', 'git push --force', 'psql -c "drop table t"', 'echo x | tee a.txt', 'ls > /dev/nullx', `echo ${'a'.repeat(160)}`])
+    assert.equal(yes(c), -1, c);
+  assert.equal(yes('npm test', { loss: { count: 2 } }), -1, 'TokTok found lines to lose'); assert.equal(yes('npm test', { part: true }), -1, 'the start of the command is not on the screen');
+  assert.equal(yes(`echo ${'a'.repeat(155)}`), 0, 'a command of 160 characters fits in the notification');
+  assert.equal(yes(null, { edit: { plus: 4, minus: 0, patch: true } }), 0); assert.equal(yes(null, { edit: { plus: 4, minus: 1, patch: true } }), -1); assert.equal(yes(null, { edit: { plus: 0, minus: 0, gone: true, patch: true } }), -1);
+  assert.equal(yes(null, { edit: { plus: 4, minus: 0 } }), -1, 'a write of a whole file can replace a file that is there'); assert.equal(yes(null), -1, 'no command and no edit');
+  assert.equal(yes('npm test', {}, o('Yes, allow always', 'No')), -1); assert.equal(yes('npm test', {}, [{ label: 'Yes', free: true }, { label: 'No' }]), -1);
+  for (const [options, no] of [[o('Yes, proceed', "Yes, and don't ask again for this command", 'No, and tell Codex what to do differently'), 2], [o('Allow once', 'Allow always', 'Reject'), 2], [o('Run (once) (y)', 'Add Shell(npm) to allowlist? (tab)', 'Skip & tell the agent what to do instead (esc or n)'), 2], [o('Confirm', 'Cancel'), 1]])
+    assert.equal(buttons({ kind: 'approval', sig: 's', command: 'npm test', options }).no, no, options[0].label);
+  assert.equal(buttons({ kind: 'question', sig: 's', options: o('A', 'No') }), null); assert.equal(buttons({ kind: 'approval', sig: 's', command: 'rm x', options: o('Yes', 'Maybe') }), null);
 });
 test('no message if you answer at once, if the agent is snoozed, or if TokTok is open on that phone', async () => {
   let open = false; const { push, sent, sub } = setup({ open: (id) => open && id === 'one' }); push.set('one', { sub: sub(1) }); push.set('two', { sub: sub(2) });
@@ -105,4 +132,13 @@ test('the encrypted address opens next to the plain one, and only while you want
   works = true; await phone.setSecure(true); await until('on'); const [, host] = phone.hosts(), port = +host.split(':')[1]; assert.match(host, /^my-mac\.example\.ts\.net:\d+$/); assert.equal(phone.nice(), `https://${host}`); assert.equal(phone.address(), `https://${host}`);
   assert.equal(await new Promise((ok, no) => https.get({ host: '127.0.0.1', servername: 'localhost', port, ca: certParts(text).cert, agent: false }, (r) => r.on('data', (d) => ok(String(d)))).on('error', no)), 'safe');
   await phone.setSecure(false); assert.equal(phone.secure, 'off'); assert.equal(phone.hosts().length, 1); assert.match(phone.nice(), /^http:/); await phone.set('off');
+});
+test('a write of a whole file is no patch, so it gets no Approve, also from another computer', async () => {
+  const F = await import('../src/facts.js'), { agent } = await import('../src/computers.js');
+  assert.equal(F.edit('a.js', 'const a = 1;', 'const a = 1;\nconst b = 2;').patch, true, 'an edit with the old text');
+  assert.equal(F.edit('a.js', '', 'all of the file').patch, undefined, 'a write: the log does not know what was in the file');
+  assert.equal(F.editFromDiff('a.js', '@@ -1,1 +1,2 @@\n a\n+b').patch, true, 'a diff with lines around the change');
+  assert.equal(F.editFromDiff('a.js', '@@ -0,0 +1,2 @@\n+a\n+b').patch, undefined, 'a diff of a whole file');
+  const far = (edit) => agent({ key: 'claude-1', kind: 'claude', menu: { kind: 'approval', title: 'Edit a.js', sig: 's', edit, options: [{ label: 'Yes' }, { label: 'No' }] } }, { id: '0123abcd', name: 'Box' }).menu.edit.patch;
+  assert.equal(far({ file: 'a.js', plus: 1, minus: 0, patch: true }), true, 'another computer sends the patch'); assert.equal(far({ file: 'a.js', plus: 1, minus: 0 }), false, 'an older one does not, so no Approve');
 });

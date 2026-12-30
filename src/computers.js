@@ -25,7 +25,7 @@ export function parse(text) {
 
 /* ---------- the form of what another computer sends ---------- */
 // 'text' and 'number' are always there. With "?" they can be null. A list is always there, and an object can be null.
-const lossOf = { count: 'number', lines: 'number', more: 'flag', files: [{ file: 'text', lines: 'number?', bytes: 'number' }] }, editOf = { file: 'text', add: ['text'], del: ['text'], plus: 'number', minus: 'number', gone: 'flag', size: 'number' };
+const lossOf = { count: 'number', lines: 'number', more: 'flag', files: [{ file: 'text', lines: 'number?', bytes: 'number' }] }, editOf = { file: 'text', add: ['text'], del: ['text'], plus: 'number', minus: 'number', gone: 'flag', patch: 'flag', size: 'number' };
 const AGENT = {
   key: 'text', id: 'text?', kind: 'text', label: 'text', logo: 'text?', maker: 'text?', model: 'text?', tokens: 'number?', title: 'text', cwd: 'text', home: 'text', folder: 'text', copy: { path: 'text', task: 'text' }, group: 'text', state: 'text', since: 'number', why: 'text', facts: 'text', branch: 'text?',
   pull: { number: 'number', title: 'text', url: 'link', state: 'text', review: 'text?', conflict: 'flag', head: 'text?', fail: 'number', run: 'number', wait: 'number', pass: 'number', checks: [{ is: 'text', name: 'text', url: 'link' }] }, error: 'text?', limit: { until: 'number?', planned: 'flag', own: 'flag', note: 'text?' },

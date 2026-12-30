@@ -14,6 +14,15 @@ export async function until(what, look, ms = 30000) {
   for (const end = Date.now() + ms; Date.now() < end; await wait(100)) { const r = await look(); if (r) return r; }
   throw new Error(`This did not happen: ${what}`);
 }
+// The browser would ask Google for an address for messages, so a check makes this part up. The page runs it before its own code.
+export const fakePush = `{
+    let sub = null; const text = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+    Object.assign(PushManager.prototype, { getSubscription: async () => sub, subscribe: async (options) => {
+      const { publicKey } = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']), keys = { p256dh: text(await crypto.subtle.exportKey('raw', publicKey)), auth: text(new Uint8Array(16)) }, endpoint = 'https://fcm.googleapis.com/fcm/send/test';
+      return (sub = { endpoint, options, unsubscribe: async () => (sub = null), toJSON: () => ({ endpoint, keys }) });
+    } });
+  }`;
+
 export async function demo() {
   const home = temp('home'), port = await freePort(), base = `http://127.0.0.1:${port}`; let text = '';
   const p = spawn(process.execPath, ['bin/toktok.js', '--demo', '--foreground', '--no-open', '--port', String(port)], { env: { ...process.env, TOKTOK_HOME: home } });

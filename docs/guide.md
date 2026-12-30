@@ -249,6 +249,8 @@ Your phone gets a message also when it is locked and TokTok is closed.
 - If TokTok is open on the phone, the message waits. It comes if you close TokTok, or if the phone loses its line, and the agent still waits.
 - A snoozed agent sends no message.
 - "Also when an agent finishes" is a switch in Settings on the phone.
+- On Android, a message about a step has **Approve** and **Refuse**. Approve gives the plain yes, and Refuse the no, without opening TokTok. Approve is not there when the step deletes or overwrites files or lines, when it writes a whole file, when the yes also allows later steps, or when the message cannot show all of the command. Then tap the message and answer on the card. If the question changed in the meantime, TokTok sends nothing and tells you.
+- A person who holds your phone can maybe tap Approve, also when the phone is locked. To stop this, turn off "Approve from a notification" in Settings on the phone. Refuse stays. An iPhone shows no buttons in a message.
 - It works only over Tailscale, because phones allow notifications only from an encrypted web address, and Tailscale can give you one. Your Tailscale network needs "HTTPS Certificates". You turn this on at [login.tailscale.com/admin/dns](https://login.tailscale.com/admin/dns).
 
 Two things leave your computer when you turn this on:
