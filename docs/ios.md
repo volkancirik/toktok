@@ -1,6 +1,6 @@
 # TokTok for iPhone: the design
 
-This is the plan for an iPhone app in the App Store. The server part of this plan (version 1 of the API) is in TokTok now. The app is not in the App Store yet. Today it pairs with a link of `toktok phone`, shows the feed, and sends answers.
+This is the plan for an iPhone app in the App Store. The server part of this plan (version 1 of the API) is in TokTok now. The app is not in the App Store yet. Today it pairs with a link of `toktok phone` and shows the feed with the last steps of each agent. It sends answers, hearts, snoozes, pins and stops, and it has the chat with the `/` commands.
 
 ## The parts
 
@@ -97,7 +97,7 @@ The rules of version 1:
 - Each event is one line `data: <JSON>` and an empty line. Each 20 seconds the line also gets `: beat`. If nothing comes for 45 seconds, the line is dead: connect again.
 - Each event holds the full state: `agents`, `errors`, `limits`, `computers`, `copies`, `jobs`, and `loading: true` while TokTok looks for the first time.
 - An agent that did not change since the last event comes as `{ "key": "...", "same": true }`. Keep the last copy of that agent.
-- The fields of an agent that the app uses: `key`, `kind`, `label`, `model`, `title`, `folder`, `group` (`waiting`, `trouble`, `working`, `done`), `state`, `since`, `why`, `facts`, `branch`, `menu` (`kind`, `title`, `command`, `sig`, `options[].label`), `replies`, `pinned`, `snoozed`, `hearts`, `chats`, `steps`, `limit`, `error`, `pull` and `computer`.
+- The fields of an agent that the app uses: `key`, `kind`, `label`, `model`, `title`, `folder`, `group` (`waiting`, `trouble`, `working`, `done`, `idle`: done and seen), `state`, `since`, `why`, `facts`, `branch`, `menu` (`kind`, `title`, `command`, `sig`, `options[].label`), `replies`, `pinned`, `snoozed`, `hearts`, `chats`, `steps`, `limit`, `error`, `pull` and `computer`.
 - iOS stops the line soon after the app goes to the background. Then only notifications reach the phone. The app connects again when it opens.
 - In Swift, `URLSession.bytes(for:)` reads the lines.
 

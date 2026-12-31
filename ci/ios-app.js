@@ -75,6 +75,12 @@ try {
         if (bad) missed.push(what);
       }
     }
+    if (flows.some((f) => f.ok && /buttons/.test(f.name))) {
+      const snake = await agent('demo-3'), said = (snake?.steps ?? []).some((s) => s.kind === 'user' && s.text === 'Run the tests again');
+      for (const [bad, what] of [[(snake?.hearts ?? 0) < 1, 'the heart'], [!said, 'your message in the chat'], [!snake?.pinned, 'the pin'], [snake?.snoozed !== false, 'the wake of the snoozed card']]) {
+        if (bad) missed.push(what);
+      }
+    }
   }
   try { run('xcrun', ['simctl', 'uninstall', sim.udid, 'com.volkancirik.toktok']); } catch { /* the build failed, so the app is not there */ }
 } finally {

@@ -4,10 +4,12 @@ import TokTokKit
 /// The feed: one agent on the screen at a time, in the order of need. Swipe up for the next one.
 struct FeedView: View {
   @Environment(Computer.self) private var computer
+  @Environment(\.scenePhase) private var phase
   /// The card on the screen, and the cards that you saw. They keep their places when the order of need changes.
   @State private var current: String?
   @State private var seen: [String] = []
   @State private var own: Own?
+  @State private var chat: ChatOf?
 
   /// The option "Type something else" of a menu: your own words go into the field of the menu.
   struct Own: Identifiable {
@@ -16,10 +18,16 @@ struct FeedView: View {
     var id: String { "\(agent.key) \(index)" }
   }
 
+  /// The chat of one agent. The sheet reads the agent again at each event, so it shows the new messages.
+  struct ChatOf: Identifiable { let id: String }
+
+  var shown: [Agent] { Feed.order(seen: seen, computer.agents) }
+  var snoozed: [Agent] { computer.agents.filter(\.snoozed) }
+
   var body: some View {
     VStack(spacing: 0) {
       bar
-      if computer.agents.isEmpty {
+      if shown.isEmpty {
         empty
       } else {
         // A page is as high as the whole scroll view, down to the bottom of the screen. Else the next card shows under the last one.
@@ -28,10 +36,13 @@ struct FeedView: View {
           let bottom = outer.safeAreaInsets.bottom
           ScrollView(.vertical) {
             LazyVStack(spacing: 0) {
-              ForEach(Feed.order(seen: seen, computer.agents)) { a in
-                CardView(agent: a, choose: { choose(a, $0) }, reply: { r in Task { await computer.reply(a, r) } })
-                  .padding(.bottom, bottom)
-                  .containerRelativeFrame([.horizontal, .vertical])
+              ForEach(shown) { a in
+                CardView(
+                  agent: a, buttons: computer.settings.buttons, choose: { choose(a, $0) }, reply: { r in Task { await computer.reply(a, r) } },
+                  chat: { chat = ChatOf(id: a.key) }
+                )
+                .padding(.bottom, bottom)
+                .containerRelativeFrame([.horizontal, .vertical])
               }
             }
             .scrollTargetLayout()
@@ -41,12 +52,19 @@ struct FeedView: View {
           .scrollPosition(id: $current)
           .ignoresSafeArea(.container, edges: .bottom)
           .onChange(of: current, initial: true) { see(current) }
-          .onChange(of: computer.agents.first?.key, initial: true) { if current == nil { see(computer.agents.first?.key) } }
+          .onChange(of: shown.first?.key, initial: true) { if current == nil { see(shown.first?.key) } }
+          // A card that stays on the screen for a moment is seen, as on the web page. A quick swipe past it is not.
+          .task(id: phase == .active ? current ?? shown.first?.key : nil) {
+            guard phase == .active, let key = current ?? shown.first?.key else { return }
+            try? await Task.sleep(for: .milliseconds(1500))
+            if !Task.isCancelled, phase == .active, let a = computer.agents.first(where: { $0.key == key }) { await computer.seen(a) }
+          }
         }
       }
     }
     .overlay(alignment: .bottom) { note }
     .sheet(item: $own) { o in OwnAnswer(own: o) }
+    .sheet(item: $chat) { c in ChatView(key: c.id) }
   }
 
   func see(_ key: String?) {
@@ -68,6 +86,13 @@ struct FeedView: View {
       Spacer()
       Text(state).font(.footnote).foregroundStyle(.secondary).lineLimit(2).accessibilityIdentifier("line")
       Menu {
+        if !snoozed.isEmpty {
+          Section("Snoozed") {
+            ForEach(snoozed) { a in
+              Button("Wake \(a.label) · \(a.folder)", systemImage: "alarm") { Task { await computer.wake(a) } }
+            }
+          }
+        }
         Button("Forget this computer", role: .destructive) { computer.forget() }
       } label: {
         Image(systemName: "ellipsis.circle").imageScale(.large).padding(.leading, 8)
@@ -91,6 +116,9 @@ struct FeedView: View {
     Spacer()
     if case .stopped = computer.line {
       Button("Pair again") { computer.forget() }.buttonStyle(.borderedProminent)
+    } else if !snoozed.isEmpty {
+      Text(snoozed.count == 1 ? "Your only card is snoozed" : "All your cards are snoozed").font(.title3)
+      Text("The ⋯ menu above can wake them.").foregroundStyle(.secondary)
     } else {
       Text(computer.loading ? "Looks for your agents" : "No agents are open").font(.title3)
       if !computer.loading { Text("Start one in your terminal.").foregroundStyle(.secondary) }
@@ -114,50 +142,48 @@ struct FeedView: View {
   }
 }
 
-/// One agent: why it is here, what it asks, and who it is.
+/// One agent: why it is here, what it did or asks, the buttons, and who it is.
 struct CardView: View {
   let agent: Agent
+  let buttons: Settings.Buttons
   let choose: (Int) -> Void
   let reply: (Agent.Reply) -> Void
+  let chat: () -> Void
+  @Environment(Computer.self) private var computer
   @Environment(\.colorScheme) private var scheme
+  @State private var stopping = false
+  /// The large heart of a double tap.
+  @State private var burst = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
-      Text(agent.why).font(.subheadline).foregroundStyle(.secondary)
-      if let menu = agent.menu {
-        Text(menu.title).font(.title3.weight(.semibold))
-        if let command = menu.command {
-          Text(command).font(.system(.title2, design: .monospaced).weight(.semibold)).textSelection(.enabled)
-        }
-        Spacer(minLength: 0)
-        ForEach(Array(menu.options.enumerated()), id: \.offset) { i, o in
-          Button {
-            choose(i)
-          } label: {
-            OptionRow(number: i + 1, option: o)
-          }
-          .buttonStyle(.plain)
-          .accessibilityIdentifier("\(agent.key) option \(i)")
-        }
-      } else {
-        Text(agent.title).font(.title2.weight(.semibold))
-        if let error = agent.error { Text(error).foregroundStyle(.red) }
-        Spacer(minLength: 0)
-        ForEach(agent.replies, id: \.label) { r in
-          Button {
-            reply(r)
-          } label: {
-            OptionRow(number: nil, option: nil, text: r.label)
-          }
-          .buttonStyle(.plain)
-          .accessibilityIdentifier("\(agent.key) reply \(r.label)")
+      HStack(alignment: .firstTextBaseline) {
+        Text(agent.why).font(.subheadline).foregroundStyle(.secondary)
+        Spacer(minLength: 8)
+        if agent.group == .working {
+          Button("Stop", systemImage: "stop.circle", role: .destructive) { stopping = true }
+            .font(.footnote)
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("\(agent.key) stop")
         }
       }
+      HStack(alignment: .bottom, spacing: 12) {
+        middle
+          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+          .contentShape(.rect)
+          // A double tap is a heart, or what the settings of the computer say. The buttons inside still take one tap.
+          .onTapGesture(count: 2) { double() }
+          .accessibilityElement(children: .contain)
+          .accessibilityIdentifier("\(agent.key) scene")
+        rail
+      }
+      choices
       VStack(alignment: .leading, spacing: 4) {
         HStack(alignment: .firstTextBaseline) {
           Text(agent.label).font(.headline)
           Text(agent.folder).foregroundStyle(.secondary)
         }
+        if !agent.title.isEmpty { Text(agent.title).font(.subheadline).lineLimit(2) }
         Text([agent.branch, agent.facts, agent.computer ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
           .font(.footnote).foregroundStyle(.secondary)
       }
@@ -169,16 +195,200 @@ struct CardView: View {
       // The color of the agent draws only the frame. Its width is the state: wide when it needs you, thin while it works, none when it is done.
       RoundedRectangle(cornerRadius: 36).strokeBorder(Palette.agent(agent.label, scheme), lineWidth: frame).padding(4)
     }
+    .overlay {
+      if burst {
+        Image(systemName: "heart.fill").font(.system(size: 96)).foregroundStyle(.pink).transition(.scale.combined(with: .opacity))
+          .allowsHitTesting(false)
+      }
+    }
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("card \(agent.key)")
+    .confirmationDialog("Stop \(agent.label)?", isPresented: $stopping, titleVisibility: .visible) {
+      Button("Stop \(agent.label)", role: .destructive) { Task { await computer.stop(agent) } }
+    } message: {
+      Text("TokTok presses Esc in its terminal. The agent stays open.")
+    }
+  }
+
+  /// The question or the approval, or else the last steps of the session.
+  @ViewBuilder var middle: some View {
+    if let menu = agent.menu {
+      VStack(alignment: .leading, spacing: 14) {
+        Text(menu.title).font(.title3.weight(.semibold))
+        if let command = menu.command {
+          Text(command).font(.system(.title2, design: .monospaced).weight(.semibold)).textSelection(.enabled)
+        }
+      }
+    } else {
+      VStack(alignment: .leading, spacing: 12) {
+        if let error = agent.error, agent.group == .trouble { Text(error).foregroundStyle(.red).lineLimit(4) }
+        Spacer(minLength: 0)
+        ForEach(Array(agent.steps.suffix(4).enumerated()), id: \.offset) { _, s in StepView(step: s) }
+      }
+      .frame(maxHeight: .infinity, alignment: .bottomLeading)
+    }
+  }
+
+  /// The options of the menu, or the short replies.
+  @ViewBuilder var choices: some View {
+    if let menu = agent.menu {
+      ForEach(Array(menu.options.enumerated()), id: \.offset) { i, o in
+        Button {
+          choose(i)
+        } label: {
+          OptionRow(number: i + 1, option: o)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("\(agent.key) option \(i)")
+      }
+    } else {
+      ForEach(agent.replies, id: \.label) { r in
+        Button {
+          reply(r)
+        } label: {
+          OptionRow(number: nil, option: nil, text: r.label)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("\(agent.key) reply \(r.label)")
+      }
+    }
+  }
+
+  /// The buttons at the side, as on the web page: heart, comment, bookmark and share. The settings of the computer can give each one another action.
+  var rail: some View {
+    VStack(spacing: 18) {
+      slot("heart", buttons.heart)
+      slot("comment", buttons.comment)
+      slot("save", buttons.save)
+      slot("share", buttons.share)
+    }
+  }
+
+  @ViewBuilder func slot(_ name: String, _ action: Settings.Action) -> some View {
+    let (icon, text, words) = look(action)
+    let label = VStack(spacing: 2) {
+      Image(systemName: icon).font(.title2)
+      Text(text).font(.caption2)
+    }
+    .frame(minWidth: 44, minHeight: 44)
+    if action == .share {
+      Menu {
+        more
+      } label: {
+        label
+      }
+      .accessibilityLabel(words)
+      .accessibilityIdentifier("\(agent.key) \(name)")
+    } else {
+      Button {
+        Task { await perform(action) }
+      } label: {
+        label
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel(words)
+      .accessibilityIdentifier("\(agent.key) \(name)")
+    }
+  }
+
+  /// The icon, the short text under it, and the words for VoiceOver.
+  func look(_ action: Settings.Action) -> (String, String, String) {
+    switch action {
+    case .thumbs, .none: ("heart.fill", "\(agent.hearts)", "Heart")
+    case .continue: ("forward.fill", "\(agent.hearts)", "Continue")
+    case .chat: ("bubble.right.fill", "\(agent.chats)", "Chat")
+    case .snooze: ("moon.zzz.fill", "Snooze", "Snooze")
+    case .pin: (agent.pinned ? "pin.fill" : "pin", agent.pinned ? "Pinned" : "Pin", agent.pinned ? "Remove pin" : "Pin")
+    case .share: ("ellipsis", "More", "More")
+    }
+  }
+
+  func perform(_ action: Settings.Action, double: Bool = false) async {
+    switch action {
+    case .thumbs, .none, .continue: await computer.heart(agent, double: double)
+    case .chat: chat()
+    case .snooze: await computer.snooze(agent)
+    case .pin: await computer.pin(agent)
+    case .share: break
+    }
+  }
+
+  /// The menu of the share button.
+  @ViewBuilder var more: some View {
+    Button(agent.pinned ? "Remove pin" : "Pin", systemImage: "pin") { Task { await computer.pin(agent) } }
+    if let last = agent.lastAnswer {
+      Button("Copy last answer", systemImage: "doc.on.doc") {
+        UIPasteboard.general.string = last
+        computer.note = "Copied"
+      }
+    }
+    Button("Snooze", systemImage: "moon.zzz") { Task { await computer.snooze(agent) } }
+    if agent.group == .working { Button("Stop", systemImage: "stop.circle", role: .destructive) { stopping = true } }
+  }
+
+  func double() {
+    let action = buttons.doubleTap == .share ? Settings.Action.thumbs : buttons.doubleTap
+    if [.thumbs, .continue, .none].contains(action) {
+      withAnimation(.spring(duration: 0.3)) { burst = true }
+      Task {
+        try? await Task.sleep(for: .milliseconds(700))
+        withAnimation { burst = false }
+      }
+    }
+    Task { await perform(action, double: true) }
   }
 
   var frame: CGFloat {
     switch agent.group {
     case .waiting, .trouble: 4
     case .working: 1.5
-    case .done: 0
+    case .done, .idle: 0
     }
+  }
+}
+
+/// One step of the session on the card: your message, an answer, a command or an edit.
+struct StepView: View {
+  let step: Agent.Step
+
+  var body: some View {
+    switch step.kind {
+    case "user":
+      Text("You: \(step.text ?? "")").foregroundStyle(.secondary).lineLimit(3)
+    case "say":
+      Text(Self.markdown(step.text ?? "")).lineLimit(8)
+    case "run":
+      VStack(alignment: .leading, spacing: 2) {
+        Label {
+          Text(step.cmd ?? "").lineLimit(2)
+        } icon: {
+          Image(systemName: step.ok == true ? "checkmark.circle.fill" : step.ok == false ? "xmark.circle.fill" : "chevron.right.circle")
+            .foregroundStyle(step.ok == true ? .green : step.ok == false ? .red : .secondary)
+            .accessibilityLabel(step.ok == true ? "Passed" : step.ok == false ? "Failed" : "Ran")
+        }
+        if let last = step.out.last { Text(last).font(.footnote).foregroundStyle(.secondary).lineLimit(1) }
+      }
+    case "edit":
+      VStack(alignment: .leading, spacing: 2) {
+        HStack(spacing: 8) {
+          Text(step.file ?? "").lineLimit(1)
+          Text("+\(step.plus)").foregroundStyle(.green)
+          Text("−\(step.minus)").foregroundStyle(.red)
+        }
+        ForEach(Array(step.add.prefix(2).enumerated()), id: \.offset) { _, line in
+          Text("+ \(line)").font(.footnote).foregroundStyle(.green).lineLimit(1)
+        }
+      }
+    case "screen":
+      Text(step.cmd ?? step.text ?? "").lineLimit(4)
+    default:
+      EmptyView()
+    }
+  }
+
+  /// Bold, code and links of the answer. Each line stays a line.
+  static func markdown(_ text: String) -> AttributedString {
+    (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
   }
 }
 
