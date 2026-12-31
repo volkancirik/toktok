@@ -79,6 +79,33 @@ struct FeedTests {
     #expect(Feed.order(seen: ["a", "b", "a"], feed.agents).map(\.key) == ["d", "c"])
   }
 
+  @Test func aSnoozedCardStaysOutOfTheFeed() throws {
+    var feed = Feed()
+    try feed.take(#"{"agents":[{"key":"a","group":"waiting","snoozed":true},{"key":"b","group":"done"},{"key":"c","group":"idle"}]}"#)
+    #expect(Feed.order(seen: ["a"], feed.agents).map(\.key) == ["b", "c"])
+    #expect(feed.agents.last?.group == .idle)
+  }
+
+  @Test func theStepsGiveTheChatAndTheLastAnswer() throws {
+    var feed = Feed()
+    // The steps of demo-3 in src/demo.js, with one step that the app cannot read.
+    let steps = #"""
+      [{"t":1798700800000,"kind":"user","text":"Make the snake faster.","n":1},
+       {"t":1798700904153,"kind":"edit","file":"src/snake.js","minus":1,"plus":1,"del":["level * 1.5"],"add":["Math.min(level, 9) * 1.5"],"n":3},
+       "not a step",
+       {"t":1798700924153,"kind":"run","cmd":"npm test","out":["# pass 19","# fail 0"],"ok":true,"n":4},
+       {"t":1798700944153,"kind":"say","text":"Done. All 19 tests pass.","n":5}]
+      """#
+    try feed.take(#"{"agents":[{"key":"demo-3","group":"done","state":"done","hearts":2,"chats":2,"steps":\#(steps)}]}"#)
+    let a = try #require(feed.agents.first)
+    #expect(a.steps.map(\.kind) == ["user", "edit", "run", "say"])
+    #expect(a.talk.map(\.n) == [1, 5])
+    #expect(a.lastAnswer == "Done. All 19 tests pass.")
+    #expect(a.steps[1].file == "src/snake.js" && a.steps[1].add == ["Math.min(level, 9) * 1.5"] && a.steps[1].plus == 1)
+    #expect(a.steps[2].cmd == "npm test" && a.steps[2].ok == true && a.steps[2].out.last == "# fail 0")
+    #expect(a.hearts == 2 && a.chats == 2 && a.state == "done")
+  }
+
   @Test func theLinesGiveOneEventAtTheEmptyLine() {
     var lines = EventLines()
     #expect(lines.take(": beat") == nil)

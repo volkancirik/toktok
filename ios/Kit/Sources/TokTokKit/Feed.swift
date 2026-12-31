@@ -25,15 +25,24 @@ public struct Agent: Decodable, Equatable, Identifiable, Sendable {
   /// Short answers for an agent that asks something in plain text.
   public var replies: [Reply]
   public var pinned: Bool
+  /// A snoozed card stays out of the feed until its time ends, or until the agent needs you.
   public var snoozed: Bool
+  /// What the agent does now, in more detail than the group: for example "approval", "asks", "limit" or "done".
+  public var state: String
+  /// What happened in the session, the oldest first: your messages, the answers, the commands and the edits.
+  public var steps: [Step]
+  public var hearts: Int
+  /// The number of messages in the chat.
+  public var chats: Int
   /// The other computer of the agent, when it is not this one.
   public var computer: String?
 
   public var id: String { key }
 
   /// The order of need: waiting first, then trouble, then working, then done. TokTok sends the agents in this order.
+  /// idle: the agent is open, but nobody gave it work.
   public enum Group: String, Decodable, Sendable {
-    case waiting, trouble, working, done
+    case waiting, trouble, working, done, idle
 
     /// A group that a newer TokTok adds is shown as working: the app has no words for it.
     public init(from decoder: any Decoder) throws {
@@ -84,10 +93,57 @@ public struct Agent: Decodable, Equatable, Identifiable, Sendable {
     public var say: String
   }
 
+  /// One step of the session. Each kind has its own fields, and the others are empty.
+  public struct Step: Decodable, Equatable, Sendable {
+    /// The number of the step in the session.
+    public var n: Int
+    /// "user" (your message), "say" (an answer), "run" (a command), "edit" (a change of a file), "screen" (a window of the agent), and more.
+    public var kind: String
+    /// The time, in milliseconds since 1970.
+    public var t: Int64?
+    /// The words of a message or an answer, or the text of a window.
+    public var text: String?
+    /// The command of a run, or of a window.
+    public var cmd: String?
+    /// The last lines of the output of a run.
+    public var out: [String]
+    /// The run worked.
+    public var ok: Bool?
+    /// The file of an edit, and its lines.
+    public var file: String?
+    public var plus: Int
+    public var minus: Int
+    public var add: [String]
+    public var del: [String]
+
+    enum CodingKeys: String, CodingKey { case n, kind, t, text, cmd, out, ok, file, plus, minus, add, del }
+    public init(from decoder: any Decoder) throws {
+      let c = try decoder.container(keyedBy: CodingKeys.self)
+      n = try c.decodeIfPresent(Int.self, forKey: .n) ?? 0
+      kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? ""
+      t = try? c.decodeIfPresent(Int64.self, forKey: .t)
+      text = try? c.decodeIfPresent(String.self, forKey: .text)
+      cmd = try? c.decodeIfPresent(String.self, forKey: .cmd)
+      out = (try? c.decodeIfPresent([String].self, forKey: .out)) ?? []
+      ok = try? c.decodeIfPresent(Bool.self, forKey: .ok)
+      file = try? c.decodeIfPresent(String.self, forKey: .file)
+      plus = (try? c.decodeIfPresent(Int.self, forKey: .plus)) ?? 0
+      minus = (try? c.decodeIfPresent(Int.self, forKey: .minus)) ?? 0
+      add = (try? c.decodeIfPresent([String].self, forKey: .add)) ?? []
+      del = (try? c.decodeIfPresent([String].self, forKey: .del)) ?? []
+    }
+  }
+
+  /// The messages of the chat: yours, the answers and the windows. The web page shows the same (`drawChat` in `public/app.js`).
+  public var talk: [Step] { steps.filter { ["say", "user", "screen"].contains($0.kind) } }
+
+  /// The last answer of the agent, for "Copy last answer".
+  public var lastAnswer: String? { steps.last { $0.kind == "say" }?.text }
+
   struct Place: Decodable { let name: String? }
 
   enum CodingKeys: String, CodingKey {
-    case key, kind, label, title, folder, group, why, facts, branch, error, menu, replies, pinned, snoozed, computer
+    case key, kind, label, title, folder, group, why, facts, branch, error, menu, replies, pinned, snoozed, computer, state, steps, hearts, chats
   }
 
   public init(from decoder: any Decoder) throws {
@@ -107,7 +163,18 @@ public struct Agent: Decodable, Equatable, Identifiable, Sendable {
     pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
     snoozed = try c.decodeIfPresent(Bool.self, forKey: .snoozed) ?? false
     computer = try c.decodeIfPresent(Place.self, forKey: .computer)?.name
+    state = (try? c.decodeIfPresent(String.self, forKey: .state)) ?? ""
+    // One step that the app cannot read stays out; the others stay.
+    steps = ((try? c.decodeIfPresent([Lenient<Step>].self, forKey: .steps)) ?? []).compactMap(\.value)
+    hearts = (try? c.decodeIfPresent(Int.self, forKey: .hearts)) ?? 0
+    chats = (try? c.decodeIfPresent(Int.self, forKey: .chats)) ?? 0
   }
+}
+
+/// A value that is nil when it cannot be read, so one bad entry does not break the list.
+struct Lenient<T: Decodable>: Decodable {
+  let value: T?
+  init(from decoder: any Decoder) throws { value = try? T(from: decoder) }
 }
 
 /// The agents of the last event. Each event holds the full list, but an agent that did not change comes as `{ "key": "…", "same": true }`.
@@ -174,8 +241,9 @@ public struct Feed: Equatable, Sendable {
 extension Feed {
   /// The order on the screen. The cards that you saw keep their places, in the order that you saw them, and the others follow in the order of need.
   /// So an answer does not move the card under your finger, and the next swipe shows the next agent that needs you.
-  /// The page does the same (`plan` in `public/app.js`). A card of an agent that closed goes away.
+  /// The page does the same (`plan` in `public/app.js`). A card of an agent that closed goes away, and so does a snoozed one.
   public static func order(seen: [String], _ agents: [Agent]) -> [Agent] {
+    let agents = agents.filter { !$0.snoozed }
     let byKey = Dictionary(agents.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
     var kept: [Agent] = []
     var done = Set<String>()

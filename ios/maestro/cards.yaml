@@ -1,0 +1,78 @@
+# The buttons of a card and the chat, with the demo computer of npm run test:ios-app. The agents are made up (src/demo.js).
+# demo-3 is a codex agent that is done. After the flows, the check asks the computer what it got: the heart, your message, the pin and the wake.
+# Not here: Stop, because a demo agent works for only a few seconds, and the double tap, because Maestro on iOS sends its two taps about 0.5 s apart.
+# The tests of ios/Kit check their requests.
+appId: com.volkancirik.toktok
+name: The buttons of a card and the chat
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: "link"
+- inputText: ${LINK}
+- tapOn:
+    id: "connect"
+- extendedWaitUntil:
+    visible:
+      id: "line"
+      text: "Live"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: "demo-3 heart"
+    direction: DOWN
+    timeout: 60000
+# The card shows what the agent did: its test run and its last answer.
+- assertVisible: "npm test"
+- assertVisible: "Done. The snake gets faster.*"
+- tapOn:
+    id: "demo-3 heart"
+- takeScreenshot: card-done
+# The chat: the old messages, then yours, then the answer of the agent.
+- tapOn:
+    id: "demo-3 comment"
+- extendedWaitUntil:
+    visible:
+      id: "chat field"
+    timeout: 10000
+- tapOn:
+    id: "chat field"
+- inputText: "Run the tests again"
+- tapOn:
+    id: "chat send"
+- extendedWaitUntil:
+    visible: "This is a demo, so I only play a part.*"
+    timeout: 30000
+- takeScreenshot: chat
+- tapOn:
+    id: "chat done"
+# The share button opens a menu with the pin.
+- tapOn:
+    id: "demo-3 share"
+- tapOn: "Pin"
+- extendedWaitUntil:
+    visible: "Pinned"
+    timeout: 10000
+# A snoozed card leaves the feed. The menu of the top bar wakes it.
+- tapOn:
+    id: "demo-3 save"
+- extendedWaitUntil:
+    visible: "Snoozed for 30 min, or until it needs you"
+    timeout: 10000
+- extendedWaitUntil:
+    notVisible:
+      id: "demo-3 save"
+    timeout: 10000
+- tapOn:
+    id: "more"
+- tapOn: "Wake codex · game-of-snakes"
+- extendedWaitUntil:
+    visible: "codex is in the feed again"
+    timeout: 10000
+# The list of snoozed cards comes from the computer, so an empty list means that the computer woke it.
+- tapOn:
+    id: "more"
+- assertNotVisible: "Wake codex · game-of-snakes"
+- tapOn: "Forget this computer"
+- assertVisible:
+    id: "link"

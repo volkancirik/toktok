@@ -20,6 +20,8 @@ final class Computer {
   private(set) var line = Line.connecting
   /// A short message after a tap, for example why an answer did not go out.
   var note: String?
+  /// The settings of the computer: what the buttons do, and how long a snooze is.
+  private(set) var settings = Settings()
   private var link: TokTokKit.Link?
 
   init() {
@@ -36,6 +38,7 @@ final class Computer {
   private func use(_ p: Pairing, _ l: TokTokKit.Link) {
     pairing = p
     link = l
+    settings = Settings()
     agents = []
     loading = true
     line = .connecting
@@ -70,11 +73,17 @@ final class Computer {
   func run() async {
     var wait = 1.0
     line = .connecting
+    // The settings come after the first event: the line is open then, and a computer that is away does not hold up the feed.
+    var asked = false
     while !Task.isCancelled, let link {
       do {
         for try await feed in link.events() {
           show(feed)
           wait = 1
+          if !asked {
+            asked = true
+            Task { if let s = try? await link.settings() { settings = s } }
+          }
         }
         // The app left the screen. The next start says "Connecting…" again.
         if Task.isCancelled { return }
@@ -109,9 +118,53 @@ final class Computer {
   }
 
   func reply(_ a: Agent, _ r: Agent.Reply) async {
-    guard let link else { return }
-    do throws(TokTokKit.Link.Problem) { try await link.say(a.key, r.say) } catch { note = error.words }
+    await act { try await $0.say(a.key, r.say) }
   }
+
+  /// Does the work of a button. A problem goes into the note, and so do the words after the work, if any. Gives true when it worked.
+  @discardableResult
+  private func act(_ done: String? = nil, _ job: (TokTokKit.Link) async throws -> Void) async -> Bool {
+    guard let link else { return false }
+    do {
+      try await job(link)
+      if let done { note = done }
+      return true
+    } catch let problem as TokTokKit.Link.Problem {
+      note = problem.words
+    } catch {
+      note = TokTokKit.Link.Problem.unreachable.words
+    }
+    return false
+  }
+
+  /// A heart, or a double tap. The settings of the computer say what TokTok types.
+  func heart(_ a: Agent, double: Bool = false) async {
+    await act { try await $0.heart(a.key, double: double) }
+  }
+
+  func goOn(_ a: Agent) async { await act { try await $0.goOn(a.key) } }
+
+  func snooze(_ a: Agent) async { await act(settings.snoozeWords) { try await $0.snooze(a.key) } }
+
+  /// Shows a snoozed card again.
+  func wake(_ a: Agent) async { await act("\(a.label) is in the feed again") { try await $0.snooze(a.key, off: true) } }
+
+  func pin(_ a: Agent) async {
+    var pinned = false
+    let worked = await act { pinned = try await $0.pin(a.key) }
+    if worked { note = pinned ? "Pinned" : "Not pinned" }
+  }
+
+  func stop(_ a: Agent) async { await act("Stopped. The agent is still open.") { try await $0.stop(a.key) } }
+
+  /// The card was on the screen for a moment. A problem here says nothing: it is not a tap of yours.
+  func seen(_ a: Agent) async { try? await link?.seen(a.key) }
+
+  /// Types your message to the agent. Gives true when it went out.
+  func say(_ a: Agent, _ text: String) async -> Bool { await act { try await $0.say(a.key, text) } }
+
+  /// The `/` commands of the agent, or none when the computer does not answer.
+  func commands(_ a: Agent) async -> [Command] { (try? await link?.commands(a.key)) ?? [] }
 
   /// Removes the link from this phone. The computer still lists the phone until you remove it there.
   func forget() {
