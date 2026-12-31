@@ -1,6 +1,6 @@
 # TokTok for iPhone: the design
 
-This is the plan for an iPhone app in the App Store. The server part of this plan (version 1 of the API) is in TokTok now. The app is not in the App Store yet. Today it pairs with a link of `toktok phone` and shows the feed with the last steps of each agent. It sends answers, hearts, snoozes, pins and stops, and it has the chat with the `/` commands.
+This is the plan for an iPhone app in the App Store. The server part of this plan (version 1 of the API) is in TokTok now. The app is not in the App Store yet. Today it pairs with a scan of the QR code of `toktok phone`, or with its link, and shows the feed with the last steps of each agent. It sends answers, hearts, snoozes, pins and stops, and it has the chat with the `/` commands.
 
 ## The parts
 

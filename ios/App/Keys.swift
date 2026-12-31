@@ -25,6 +25,8 @@ enum Keys {
 
   @discardableResult
   static func save(_ p: Pairing) -> Bool {
+    // The demo never goes into the keychain, and never takes the place of a real link there.
+    guard p != DemoComputer.pairing else { return false }
     forget()
     var q = query
     q[kSecValueData as String] = Data("\(p.base)/#k=\(p.id).\(p.key)".utf8)
