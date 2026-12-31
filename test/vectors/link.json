@@ -186,6 +186,32 @@
    "link": "http://192.168.1.20.example.com/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef",
    "ok": false,
    "why": "near"
+  },
+  {
+   "about": "a slash in the name, written as %2F, would send the key to another host",
+   "link": "https://evil.example%2F.ts.net/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef",
+   "ok": false,
+   "why": "link"
+  },
+  {
+   "about": "a # in the name, written as %23, would send the key to another host",
+   "link": "https://evil.example%23.ts.net/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef",
+   "ok": false,
+   "why": "link"
+  },
+  {
+   "about": "a ? in the name, written as %3F, would send the key to another host",
+   "link": "https://evil.example%3F.ts.net/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef",
+   "ok": false,
+   "why": "link"
+  },
+  {
+   "about": "a letter written as %6D is that letter",
+   "link": "https://na%6De.example.ts.net/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef",
+   "ok": true,
+   "id": "0a1b2c3d",
+   "k": "deadbeefdeadbeefdeadbeefdeadbeef",
+   "base": "https://name.example.ts.net"
   }
  ]
 }

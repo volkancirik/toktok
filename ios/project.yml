@@ -36,7 +36,10 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.volkancirik.toktok
+        # Plain http to your own network and to Tailscale. The rest of the Info.plist comes from these keys.
+        INFOPLIST_FILE: App/Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: TokTok
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: TokTok connects to TokTok on your computer, in your own network, to show your agents.
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
     scheme: {}

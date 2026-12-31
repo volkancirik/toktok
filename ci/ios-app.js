@@ -1,12 +1,14 @@
 // npm run test:ios-app: the iPhone app in ios/. The format of the Swift code, the tests of the shared code, then the app on an iPhone simulator with the Maestro flows of ios/maestro.
 // It needs a Mac with Xcode, xcodegen (brew install xcodegen) and Maestro (https://maestro.dev). "npm run test:ios-app -- --kit" checks only the format and the shared code, without a simulator.
-// It uses its own simulator, "toktok-check". Nothing is signed or sent to Apple, and Maestro sends no analytics. The build goes in a temporary folder, and the project in ios/TokTok.xcodeproj, which git ignores.
+// It uses its own simulator, "toktok-check". Nothing goes to Apple, and Maestro sends no analytics. The app gets only an ad-hoc signature of this Mac, with no Apple account: iOS keeps no keychain entry for an app without a signature. The build goes in a temporary folder, and the project in ios/TokTok.xcodeproj, which git ignores.
+// The app pairs with a demo computer in this program: TokTok with made-up agents and its own home folder. Its phone link is on a made-up Tailscale address (::1), so it opens nothing in your network.
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { temp } from './start.js';
+import { Link } from '../public/link.js';
+import { freePort, temp } from './start.js';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url))), ios = path.join(root, 'ios'), NAME = 'toktok-check', kitOnly = process.argv.includes('--kit');
 const maestro = [process.env.MAESTRO, path.join(os.homedir(), '.maestro', 'bin', 'maestro')].find((f) => f && existsSync(f)) ?? 'maestro';
@@ -33,7 +35,22 @@ if (!sim) {
   run('xcrun', ['simctl', 'create', NAME, type.identifier, runtime.identifier]); sim = devices().find((d) => d.name === NAME);
 }
 const started = sim.state !== 'Booted', work = temp('ios', Boolean(process.env.KEEP)), report = path.join(work, 'maestro.xml');
-let flows = [], failed = [];
+let flows = [], failed = [], missed = [];
+
+// The demo computer, and a new phone link of it. The app reaches it at 127.0.0.1, as a phone reaches a computer in its Wi-Fi.
+process.env.TOKTOK_HOME = temp('home');
+const { serve } = await import('../src/serve.js'), { token } = await import('../src/config.js');
+const port = await freePort(), base = `http://127.0.0.1:${port}`, mac = new Link(`mac.${token()}`, base);
+await serve({ port, demo: true, wait: 200, find: { tailscale: async () => ({ ip: '::1', mask: '' }), tailPhone: async () => 'on' } });
+await mac.json('phone', { mode: 'tailscale' });
+const [, invite] = /#(k=[0-9a-f]{8}\.[0-9a-f]{32})$/.exec((await mac.json('phone', { invite: true })).url), link = `${base}/#${invite}`;
+// One agent as the computer has it now.
+// An agent that is not there gives undefined after 20 seconds, so the check does not wait forever.
+const agent = (key) => new Promise((ok) => {
+  const line = new Link(`mac.${token()}`, base), end = (a) => { clearTimeout(late); ok(a); line.cut(); }, late = setTimeout(end, 20_000);
+  line.stream(() => {}, (s) => { const a = s.agents?.find((x) => x.key === key); if (a) end(a); }).then(() => end(undefined), () => end(undefined));
+});
+
 // Not with step() from here: its exit would leave the simulator on.
 try {
   if (started) run('xcrun', ['simctl', 'boot', sim.udid]);
@@ -42,22 +59,30 @@ try {
   run('xcodegen', ['generate', '--spec', path.join(ios, 'project.yml'), '--project', ios, '--quiet']);
   console.log('\n== the build of the app for the simulator');
   if (await low(['xcrun', 'xcodebuild', 'build', '-project', path.join(ios, 'TokTok.xcodeproj'), '-scheme', 'TokTok', '-destination', `id=${sim.udid}`,
-    '-derivedDataPath', path.join(work, 'build'), '-jobs', '2', 'CODE_SIGNING_ALLOWED=NO', ...(process.env.VERBOSE ? [] : ['-quiet'])])) {
+    '-derivedDataPath', path.join(work, 'build'), '-jobs', '2', 'CODE_SIGN_IDENTITY=-', 'CODE_SIGN_STYLE=Manual', 'DEVELOPMENT_TEAM=', ...(process.env.VERBOSE ? [] : ['-quiet'])])) {
     run('xcrun', ['simctl', 'install', sim.udid, path.join(work, 'build', 'Build', 'Products', 'Debug-iphonesimulator', 'TokTok.app')]);
     console.log(`\n== the Maestro flows of ios/maestro on the simulator ${NAME}`);
-    await low([maestro, '--device', sim.udid, 'test', path.join(ios, 'maestro'), '--format', 'junit', '--output', report,
+    await low([maestro, '--device', sim.udid, 'test', path.join(ios, 'maestro'), '-e', `LINK=${link}`, '--format', 'junit', '--output', report,
       '--test-output-dir', path.join(work, 'maestro'), '--debug-output', path.join(work, 'maestro-debug'), '--flatten-debug-output']);
     // Maestro says "passed" also when it found no flow. The report says how many ran.
     const xml = existsSync(report) ? readFileSync(report, 'utf8') : '';
     flows = [...xml.matchAll(/<testcase\b[^>]*\bname="([^"]*)"[^>]*?(\/>|>([\s\S]*?)<\/testcase>)/g)].map((m) => ({ name: m[1], ok: !/<(failure|error)\b/.test(m[3] ?? '') }));
     failed = flows.filter((f) => !f.ok);
+    // What the computer got from the app. Maestro sees only the screen.
+    if (flows.some((f) => f.ok && /pairs/.test(f.name))) {
+      const [shop, weather, phones] = await Promise.all([agent('demo-1'), agent('demo-2'), mac.json('phone')]);
+      for (const [bad, what] of [[shop?.menu, 'the approval of the bakery shop'], [!JSON.stringify(weather?.steps ?? []).includes('Dots for each hour'), 'your own answer to the weather question'], [!phones.devices.some((d) => d.name === 'iPhone'), 'the iPhone in its list of phones']]) {
+        if (bad) missed.push(what);
+      }
+    }
   }
   try { run('xcrun', ['simctl', 'uninstall', sim.udid, 'com.volkancirik.toktok']); } catch { /* the build failed, so the app is not there */ }
 } finally {
   if (started) run('xcrun', ['simctl', 'shutdown', sim.udid]);
 }
 for (const f of failed) console.error(`  failed: ${f.name}`);
-const ok = flows.length > 0 && !failed.length;
+for (const m of missed) console.error(`  the computer did not get ${m}`);
+const ok = flows.length > 0 && !failed.length && !missed.length;
 console.log(`\nMaestro flows: ${flows.length - failed.length} of ${flows.length} passed`);
 console.log(ok ? 'ok: the iPhone app' : `The iPhone app check FAILED.${process.env.KEEP ? ` Pictures and logs: ${work}` : ' KEEP=1 keeps the pictures and logs of Maestro.'}`);
 process.exit(ok ? 0 : 1);

@@ -1,6 +1,6 @@
 # TokTok for iPhone: the design
 
-This is the plan for an iPhone app in the App Store. The app does not exist yet. The server part of this plan (version 1 of the API) is in TokTok now.
+This is the plan for an iPhone app in the App Store. The server part of this plan (version 1 of the API) is in TokTok now. The app is not in the App Store yet. Today it pairs with a link of `toktok phone`, shows the feed, and sends answers.
 
 ## The parts
 
@@ -35,10 +35,13 @@ How the app reaches the computer:
 
 The app signs each request the same way as the page (`public/link.js`, `src/auth.js`). The key itself never goes out.
 
-1. `POST /api/v1/hello` with no body. The answer is `{ session, now, build, api }`.
+1. `POST /api/v1/hello` with the body `{ "id": "<id>", "ask": "<question>" }`. The answer is `{ session, now, build, api, proof }`.
+   - `ask`: 32 random hex characters, new for each hello.
    - `session`: 24 hex characters.
    - `now`: the clock of the computer, in milliseconds.
    - `api`: the highest version of the API that this TokTok knows. The app needs 1 or more.
+   - `proof`: the HMAC-SHA256 (with the key, as below) of `answer`, `ask`, `session` and `now`, with a line break between them. TokTok gives it only for an id that it knows.
+   - The app sends no signed request before it checked the proof. So a stranger who answers at the address of your computer gets nothing from the app. The cases in `test/vectors/proof.json` show the rule.
 2. Each other request has the header `x-toktok: <id>:<session>:<n>:<sig>`.
    - `n`: a number that goes up by one for each request in this session. Each number works one time. A number more than 200 below the highest one gets a refusal.
    - `sig`: HMAC-SHA256 as 64 lowercase hex characters.
@@ -62,13 +65,13 @@ The app uses only these addresses. Under `/api/v1/`, any other address gets `404
 
 | Address | What it does | Body or query |
 | --- | --- | --- |
-| `POST /api/v1/hello` | starts a session | none |
+| `POST /api/v1/hello` | starts a session, and gives the proof | `id`, `ask` |
 | `GET /api/v1/stream` | live events (see below) | `parts=1` |
 | `GET /api/v1/config` | the name of the computer, its settings, the kinds of agents | none |
 | `GET /api/v1/image` | the picture of one step | `key`, `n` |
 | `GET /api/v1/picture` | a picture file of the agent | `key`, `name` |
 | `GET /api/v1/commands` | the `/` commands of the agent | `key` |
-| `POST /api/v1/answer` | picks an option of the menu | `key`, `sig`, `index` |
+| `POST /api/v1/answer` | picks an option of the menu | `key`, `sig`, `index`, and `text` for "Type something else" |
 | `POST /api/v1/say` | types a message, with a photo (JPEG as base64) or a file | `key`, `text`, `photo`, `file: { name, data }` |
 | `POST /api/v1/continue` | types the text for "go on" | `key` |
 | `POST /api/v1/heart` | a heart, or a double tap | `key`, `double` |

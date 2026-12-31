@@ -28,6 +28,15 @@ struct SharedCasesTests {
     let why: String?
   }
 
+  struct Proof: Decodable {
+    let about: String
+    let k: String
+    let ask: String
+    let session: String
+    let now: Int64
+    let proof: String
+  }
+
   struct File<Case: Decodable>: Decodable { let cases: [Case] }
 
   /// `test/vectors` in the repo, found from the place of this file.
@@ -44,6 +53,14 @@ struct SharedCasesTests {
     for c in all {
       #expect(Signer.sign(key: c.k, session: c.session, n: c.n, method: c.method, path: c.path, body: c.body) == c.sig, "\(c.about)")
       #expect(Signer.header(id: c.id, key: c.k, session: c.session, n: c.n, method: c.method, path: c.path, body: c.body) == c.header, "\(c.about)")
+    }
+  }
+
+  @Test func eachProofIsTheOneOfTheServer() throws {
+    let all: [Proof] = try Self.cases("proof")
+    #expect(all.count >= 2)
+    for c in all {
+      #expect(Signer.proof(key: c.k, ask: c.ask, session: c.session, now: c.now) == c.proof, "\(c.about)")
     }
   }
 
