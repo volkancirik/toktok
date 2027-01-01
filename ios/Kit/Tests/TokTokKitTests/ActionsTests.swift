@@ -16,13 +16,15 @@ struct ActionsTests {
     await mac.set(
       answer: (
         "/api/v1/config", 200,
-        #"{"name":"Mac mini","config":{"snoozeMinutes":10,"snoozeWakes":false,"buttons":{"heart":"continue","save":"pin","comment":"terminal"}},"own":false}"#
+        #"{"name":"Mac mini","config":{"snoozeMinutes":10,"snoozeWakes":false,"buttons":{"heart":"continue","save":"pin","comment":"terminal"},"savedReplies":["Run the tests"," ","Explain it shorter"]},"own":false}"#
       ))
     let s = try await link.settings()
     #expect(s.name == "Mac mini" && s.snoozeMinutes == 10 && !s.snoozeWakes)
     #expect(s.buttons.heart == .continue && s.buttons.save == .pin && s.buttons.comment == .chat && s.buttons.doubleTap == .thumbs)
     #expect(s.snoozeWords == "Snoozed for 10 min")
     #expect(Settings().snoozeWords == "Snoozed for 30 min, or until it needs you")
+    #expect(s.savedReplies == ["Run the tests", "Explain it shorter"])
+    #expect(Settings().savedReplies.isEmpty)
   }
 
   @Test func aHeartTypesSoItHasALastMoment() async throws {
