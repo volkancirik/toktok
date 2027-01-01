@@ -22,6 +22,8 @@ final class Computer {
   var note: String?
   /// The settings of the computer: what the buttons do, and how long a snooze is.
   private(set) var settings = Settings()
+  /// The made-up agents of "Try the demo", inside the app. The demo goes into no keychain, so the next start shows the pairing again.
+  private(set) var demo = false
   private var link: TokTokKit.Link?
 
   init() {
@@ -38,7 +40,10 @@ final class Computer {
   private func use(_ p: Pairing, _ l: TokTokKit.Link) {
     pairing = p
     link = l
+    demo = false
     settings = Settings()
+    // A note of the last computer or of the demo does not go to the next one.
+    note = nil
     agents = []
     loading = true
     line = .connecting
@@ -69,6 +74,12 @@ final class Computer {
     return TokTokKit.Link.Problem.unreachable.words
   }
 
+  /// Starts the demo: made-up agents that react to your taps. Nothing goes to a computer.
+  func tryDemo() {
+    use(DemoComputer.pairing, TokTokKit.Link(DemoComputer.pairing, transport: DemoComputer(), userAgent: Self.userAgent))
+    demo = true
+  }
+
   /// Keeps the line to the computer open while the app is on the screen. After a break, it waits 1, 2, 4 … up to 15 seconds.
   func run() async {
     var wait = 1.0
@@ -82,7 +93,8 @@ final class Computer {
           wait = 1
           if !asked {
             asked = true
-            Task { if let s = try? await link.settings() { settings = s } }
+            // A slow answer of a computer that you left does not change the settings of the next one.
+            Task { if let s = try? await link.settings(), self.link === link { settings = s } }
           }
         }
         // The app left the screen. The next start says "Connecting…" again.
@@ -168,7 +180,10 @@ final class Computer {
 
   /// Removes the link from this phone. The computer still lists the phone until you remove it there.
   func forget() {
-    Keys.forget()
+    // The demo has no link in the keychain. A link that is there stays.
+    if !demo { Keys.forget() }
+    demo = false
+    note = nil
     pairing = nil
     link = nil
     agents = []

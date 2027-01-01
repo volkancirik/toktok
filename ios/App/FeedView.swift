@@ -93,7 +93,7 @@ struct FeedView: View {
             }
           }
         }
-        Button("Forget this computer", role: .destructive) { computer.forget() }
+        Button(computer.demo ? "Leave the demo" : "Forget this computer", role: .destructive) { computer.forget() }
       } label: {
         Image(systemName: "ellipsis.circle").imageScale(.large).padding(.leading, 8)
       }
@@ -107,7 +107,7 @@ struct FeedView: View {
   var state: String {
     switch computer.line {
     case .connecting: "Connecting…"
-    case .live: "Live"
+    case .live: computer.demo ? "Demo" : "Live"
     case .away(let words), .stopped(let words): words
     }
   }

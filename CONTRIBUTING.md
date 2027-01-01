@@ -65,6 +65,8 @@ The simulator needs no Apple account: the check signs the app ad-hoc on this Mac
 
 The plan for the iPhone app, and version 1 of the API that it uses, are in [docs/ios.md](docs/ios.md). An address under `/api/v1/` keeps its fields and what it does. If you change one of them, keep the old way too, or make version 2.
 
+"Try the demo" in the app uses the agents of `src/demo.js`, from the file `ios/Kit/Sources/TokTokKit/DemoAgents.swift`. After a change of `src/demo.js`, run `node ci/ios-demo.js` to make that file again. A test fails until you do.
+
 ## Add an agent
 
 1. Add one entry in `src/kinds.js`.

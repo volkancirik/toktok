@@ -1,0 +1,52 @@
+# The first screen without a computer: the scan, and the demo inside the app (DemoComputer in ios/Kit), which reacts to your taps.
+# The simulator has no camera, so the scan says so. Paste is not here: a check that fills the clipboard of the simulator can also change the clipboard of your Mac.
+appId: com.volkancirik.toktok
+name: The demo works without a computer
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: "scan"
+- assertVisible: "No camera"
+- tapOn:
+    id: "scan cancel"
+- tapOn:
+    id: "demo"
+- extendedWaitUntil:
+    visible:
+      id: "line"
+      text: "Demo"
+    timeout: 10000
+- assertVisible: "Do you want to proceed\\?"
+- assertVisible: "rm -r src/old-prices"
+- tapOn:
+    id: "demo-1 option 0"
+# The demo agent works for a moment, then it answers.
+- extendedWaitUntil:
+    visible: "This is a demo, so I only play a part.*"
+    timeout: 15000
+- takeScreenshot: demo-answered
+- tapOn:
+    id: "demo-1 comment"
+- tapOn:
+    id: "chat field"
+- inputText: "What did you change?"
+- tapOn:
+    id: "chat send"
+# demo-1 starts with 2 messages. The approval and its answer make 4, your message and its answer 6. The field alone shows
+# the words also when the send fails, so the count is the check.
+- extendedWaitUntil:
+    visible: "6 messages"
+    timeout: 15000
+- tapOn:
+    id: "chat done"
+- tapOn:
+    id: "more"
+- tapOn: "Leave the demo"
+- assertVisible:
+    id: "scan"
+# The demo does not come back by itself: the next start shows the first screen. (Keys.save refuses the demo pairing.)
+- stopApp
+- launchApp
+- assertVisible:
+    id: "scan"

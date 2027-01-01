@@ -40,6 +40,7 @@ targets:
         INFOPLIST_FILE: App/Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: TokTok
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: TokTok connects to TokTok on your computer, in your own network, to show your agents.
+        INFOPLIST_KEY_NSCameraUsageDescription: TokTok reads the QR code of toktok phone with the camera. It keeps no picture.
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
     scheme: {}
