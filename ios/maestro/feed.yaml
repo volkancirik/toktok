@@ -15,6 +15,10 @@ name: The app pairs, shows the agents, sends answers and keeps the link
     visible: "Do you want to proceed\\?"
     timeout: 20000
 - assertVisible: "rm -r src/old-prices"
+# What the command deletes: the files, the longest first, without the folder that they share.
+- assertVisible: "This deletes 3 files, 1,284 lines"
+- assertVisible: "2023.json"
+- assertVisible: "902"
 - assertNotVisible: "This phone could not keep the key.*"
 - takeScreenshot: feed-approval
 - assertVisible:

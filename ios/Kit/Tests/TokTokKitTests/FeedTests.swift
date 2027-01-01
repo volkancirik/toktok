@@ -27,6 +27,70 @@ struct FeedTests {
     #expect(feed.agents[0].menu?.command == "rm -r src/old-prices")
   }
 
+  /// The menus of the collector (`src/collector.js`), with what an approval allows.
+  static func approval(_ menu: String) -> String {
+    #"{"key":"a","kind":"claude","label":"claude-code","title":"","folder":"shop","group":"waiting","menu":\#(menu)}"#
+  }
+
+  @Test func anApprovalSaysWhatYouWouldLose() throws {
+    var feed = Feed()
+    try feed.take(
+      #"{"agents":[\#(Self.approval(#"{"kind":"approval","title":"Do you want to proceed?","command":"rm -r src/old","part":true,"sig":"s","options":[{"label":"Yes"}],"loss":{"count":2001,"lines":91234,"more":true,"files":[{"file":"src/old/a.json","lines":902,"bytes":40000},{"file":"src/old/logo.png","lines":null,"bytes":1500}]}}"#))]}"#
+    )
+    let m = try #require(feed.agents.first?.menu)
+    #expect(m.part && m.context.isEmpty && m.edit == nil)
+    let loss = try #require(m.loss)
+    #expect(loss.words == "This deletes more than 2,001 files, more than 91,234 lines")
+    #expect(loss.shared == "src/old/")
+    #expect(loss.files.map(\.lines) == [902, nil] && loss.files[1].bytes == 1500)
+    // The files of two folders share no folder.
+    try feed.take(
+      #"{"agents":[\#(Self.approval(#"{"kind":"approval","title":"","command":"rm a.txt b/c.txt","sig":"s","loss":{"count":1,"lines":1,"files":[{"file":"b/c.txt","lines":1,"bytes":2},{"file":"a.txt","lines":0,"bytes":0}]}}"#))]}"#
+    )
+    #expect(feed.agents.first?.menu?.loss?.shared == "")
+    #expect(feed.agents.first?.menu?.loss?.words == "This deletes 1 file, 1 line")
+  }
+
+  @Test func anApprovalOfAnEditSaysWhichLinesGoAndCome() throws {
+    var feed = Feed()
+    let change = #"{"file":"src/price.js","add":["let a = 1;","let b = 2;"],"del":["old();"],"plus":2,"minus":1,"patch":true,"size":3}"#
+    try feed.take(#"{"agents":[\#(Self.approval(#"{"kind":"approval","title":"Edit?","sig":"s","options":[],"edit":\#(change)}"#))]}"#)
+    let c = try #require(feed.agents.first?.menu?.edit)
+    #expect(c.name == "price.js" && c.folder == "src/" && c.patch && !c.gone)
+    #expect(c.words == "Edits in src/" && c.lines == "Lines: 2 added, 1 removed")
+    #expect(c.add == ["let a = 1;", "let b = 2;"] && c.del == ["old();"])
+    let gone = #"{"file":"notes.md","add":[],"del":["a","b"],"plus":0,"minus":12,"gone":true}"#
+    try feed.take(#"{"agents":[\#(Self.approval(#"{"kind":"approval","title":"","sig":"s","edit":\#(gone)}"#))]}"#)
+    #expect(feed.agents.first?.menu?.edit?.words == "Deletes")
+    #expect(feed.agents.first?.menu?.edit?.lines == "Lines: 12 lines removed")
+    let write = #"{"file":"a/b/new.txt","add":["x"],"del":[],"plus":3,"minus":0}"#
+    try feed.take(#"{"agents":[\#(Self.approval(#"{"kind":"approval","title":"","sig":"s","edit":\#(write)}"#))]}"#)
+    #expect(feed.agents.first?.menu?.edit?.words == "Writes in a/b/")
+    #expect(feed.agents.first?.menu?.edit?.lines == "Lines: 3 added")
+    #expect(feed.agents.first?.menu?.edit?.patch == false)
+  }
+
+  @Test func aTrustQuestionShowsTheFolderWhereTheAgentWorks() throws {
+    var feed = Feed()
+    let menu = #"{"kind":"trust","title":"Do you trust the files in this folder?","sig":"s","options":[{"label":"Yes"}]}"#
+    try feed.take(
+      #"{"agents":[\#(Self.approval(menu).replacingOccurrences(of: "\"folder\":\"shop\"", with: #""folder":"shop","cwd":"/Users/me/copies/shop-2""#))]}"#)
+    #expect(feed.agents.first?.place == "~/copies/shop-2")
+    #expect(feed.agents.first?.menu?.kind == "trust")
+    try feed.take(#"{"agents":[{"key":"b","cwd":"/srv/Users/x"},{"key":"c"}]}"#)
+    #expect(feed.agents.map(\.place) == ["/srv/Users/x", ""])
+  }
+
+  @Test func aPartOfTheMenuThatTheAppCannotReadDoesNotHideTheMenu() throws {
+    var feed = Feed()
+    try feed.take(
+      #"{"agents":[\#(Self.approval(#"{"kind":"approval","title":"Go?","sig":"s","options":[{"label":"Yes"}],"loss":{"count":"many"},"edit":[1],"context":["Allow the tool?","  fetch example.com"]}"#))]}"#
+    )
+    let m = try #require(feed.agents.first?.menu)
+    #expect(m.loss == nil && m.edit == nil && m.options.map(\.label) == ["Yes"])
+    #expect(m.context == ["Allow the tool?", "  fetch example.com"])
+  }
+
   @Test func anAgentThatDidNotChangeKeepsItsLastCopy() throws {
     var feed = Feed()
     try feed.take(#"{"agents":[\#(Self.shop),\#(Self.weather)]}"#)

@@ -12,6 +12,8 @@ public struct Agent: Decodable, Equatable, Identifiable, Sendable {
   public var label: String
   public var title: String
   public var folder: String
+  /// The folder where the agent works: a copy of the project can be in another place than its home.
+  public var cwd: String
   public var group: Group
   /// Why the card is here, for example "Waits for approval, 6 min".
   public var why: String
@@ -56,18 +58,117 @@ public struct Agent: Decodable, Equatable, Identifiable, Sendable {
     public var title: String
     /// The command that the agent wants to run, for an approval.
     public var command: String?
+    /// Only the end of the command is on the screen: its start is above it. Then the full terminal shows all of it.
+    public var part: Bool
+    /// The lines of the screen above the menu, when the approval has no command and no edit.
+    public var context: [String]
+    /// The change of a file that the agent wants to make, for an approval.
+    public var edit: Change?
+    /// What the command deletes, for an approval: TokTok reads it from the files before you answer.
+    public var loss: Loss?
     /// The mark of this menu. An answer with an old mark does nothing, because the menu changed.
     public var sig: String
     public var options: [Option]
 
-    enum CodingKeys: String, CodingKey { case kind, title, command, sig, options }
+    enum CodingKeys: String, CodingKey { case kind, title, command, part, context, edit, loss, sig, options }
     public init(from decoder: any Decoder) throws {
       let c = try decoder.container(keyedBy: CodingKeys.self)
       kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? ""
       title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
       command = try c.decodeIfPresent(String.self, forKey: .command)
+      part = (try? c.decodeIfPresent(Bool.self, forKey: .part)) ?? false
+      context = (try? c.decodeIfPresent([String].self, forKey: .context)) ?? []
+      // A part that the app cannot read does not hide the menu: then the card shows less.
+      edit = try? c.decodeIfPresent(Change.self, forKey: .edit)
+      loss = try? c.decodeIfPresent(Loss.self, forKey: .loss)
       sig = try c.decode(String.self, forKey: .sig)
       options = try c.decodeIfPresent([Option].self, forKey: .options) ?? []
+    }
+  }
+
+  /// A change of one file: the lines that go and the lines that come, as `edit` in `src/facts.js`.
+  public struct Change: Decodable, Equatable, Sendable {
+    /// The file, from the folder of the agent.
+    public var file: String
+    /// The first lines that come (up to 40) and that go (up to 14).
+    public var add: [String]
+    public var del: [String]
+    /// The number of lines that come and go.
+    public var plus: Int
+    public var minus: Int
+    /// The file goes away.
+    public var gone: Bool
+    /// The change is a part of the file. Without it, the agent can write the whole file new.
+    public var patch: Bool
+
+    enum CodingKeys: String, CodingKey { case file, add, del, plus, minus, gone, patch }
+    public init(from decoder: any Decoder) throws {
+      let c = try decoder.container(keyedBy: CodingKeys.self)
+      file = try c.decode(String.self, forKey: .file)
+      add = (try? c.decodeIfPresent([String].self, forKey: .add)) ?? []
+      del = (try? c.decodeIfPresent([String].self, forKey: .del)) ?? []
+      plus = (try? c.decodeIfPresent(Int.self, forKey: .plus)) ?? 0
+      minus = (try? c.decodeIfPresent(Int.self, forKey: .minus)) ?? 0
+      gone = (try? c.decodeIfPresent(Bool.self, forKey: .gone)) ?? false
+      patch = (try? c.decodeIfPresent(Bool.self, forKey: .patch)) ?? false
+    }
+
+    /// The name of the file, and its folder with a slash at the end, or "".
+    public var name: String { file.split(separator: "/").last.map(String.init) ?? file }
+    public var folder: String { String(file.dropLast(name.count)) }
+    /// The first words, as on the web page (`editScene` in `public/clip.js`): "Edits in src/".
+    public var words: String { (gone ? "Deletes" : minus > 0 ? "Edits" : "Writes") + (folder.isEmpty ? "" : " in \(folder)") }
+    /// "Lines: 3 added, 1 removed".
+    public var lines: String {
+      let counts =
+        gone
+        ? "\(Loss.count(minus, "line")) removed"
+        : [plus > 0 ? "\(plus) added" : nil, minus > 0 ? "\(minus) removed" : nil].compactMap { $0 }.joined(separator: ", ")
+      return "Lines: \(counts.isEmpty ? "none" : counts)"
+    }
+  }
+
+  /// The files that a command deletes, as `loss` in `src/facts.js`.
+  public struct Loss: Decodable, Equatable, Sendable {
+    /// All files, and all their lines. With `more`, TokTok stopped to count, and there are more.
+    public var count: Int
+    public var lines: Int
+    public var more: Bool
+    /// Up to 7 files, the longest first.
+    public var files: [File]
+
+    public struct File: Decodable, Equatable, Sendable {
+      public var file: String
+      /// Nil for a file that is not text, or too large to read. Then the size tells how much goes.
+      public var lines: Int?
+      public var bytes: Int
+    }
+
+    enum CodingKeys: String, CodingKey { case count, lines, more, files }
+    public init(from decoder: any Decoder) throws {
+      let c = try decoder.container(keyedBy: CodingKeys.self)
+      count = try c.decode(Int.self, forKey: .count)
+      lines = (try? c.decodeIfPresent(Int.self, forKey: .lines)) ?? 0
+      more = (try? c.decodeIfPresent(Bool.self, forKey: .more)) ?? false
+      files = try c.decode([File].self, forKey: .files)
+    }
+
+    /// The words above the files, as on the web page.
+    public var words: String {
+      let up = more ? "more than " : ""
+      return "This deletes \(up)\(Self.count(count, "file")), \(up)\(Self.count(lines, "line"))"
+    }
+
+    /// The folder that all files share, to leave out of each name.
+    public var shared: String {
+      guard let first = files.first, let slash = first.file.lastIndex(of: "/") else { return "" }
+      let dir = String(first.file[...slash])
+      return files.allSatisfy { $0.file.hasPrefix(dir) } ? dir : ""
+    }
+
+    /// A number with a comma in each thousand, and the word in the plural when it is not 1: "1,284 lines".
+    public static func count(_ n: Int, _ word: String) -> String {
+      "\(n.formatted(.number.locale(Locale(identifier: "en_US")))) \(word)\(n == 1 ? "" : "s")"
     }
   }
 
@@ -140,10 +241,13 @@ public struct Agent: Decodable, Equatable, Identifiable, Sendable {
   /// The last answer of the agent, for "Copy last answer".
   public var lastAnswer: String? { steps.last { $0.kind == "say" }?.text }
 
+  /// The folder where the agent works, with ~ for the home folder, as on the web page.
+  public var place: String { cwd.replacing(#/^/(Users|home)/[^/]+/#, with: "~") }
+
   struct Place: Decodable { let name: String? }
 
   enum CodingKeys: String, CodingKey {
-    case key, kind, label, title, folder, group, why, facts, branch, error, menu, replies, pinned, snoozed, computer, state, steps, hearts, chats
+    case key, kind, label, title, folder, cwd, group, why, facts, branch, error, menu, replies, pinned, snoozed, computer, state, steps, hearts, chats
   }
 
   public init(from decoder: any Decoder) throws {
@@ -153,6 +257,7 @@ public struct Agent: Decodable, Equatable, Identifiable, Sendable {
     label = try c.decodeIfPresent(String.self, forKey: .label) ?? kind
     title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
     folder = try c.decodeIfPresent(String.self, forKey: .folder) ?? ""
+    cwd = (try? c.decodeIfPresent(String.self, forKey: .cwd)) ?? ""
     group = try c.decodeIfPresent(Group.self, forKey: .group) ?? .working
     why = try c.decodeIfPresent(String.self, forKey: .why) ?? ""
     facts = try c.decodeIfPresent(String.self, forKey: .facts) ?? ""

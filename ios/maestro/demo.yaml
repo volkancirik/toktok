@@ -19,6 +19,11 @@ name: The demo works without a computer
     timeout: 10000
 - assertVisible: "Do you want to proceed\\?"
 - assertVisible: "rm -r src/old-prices"
+# What the command deletes: the files, the longest first, without the folder that they share.
+- assertVisible: "This deletes 3 files, 1,284 lines"
+- assertVisible: "2023.json"
+- assertVisible: "902"
+- takeScreenshot: demo-approval
 - tapOn:
     id: "demo-1 option 0"
 # The demo agent works for a moment, then it answers.

@@ -1,6 +1,6 @@
 # TokTok for iPhone: the design
 
-This is the plan for an iPhone app in the App Store. The server part of this plan (version 1 of the API) is in TokTok now. The app is not in the App Store yet. Today it pairs with a scan of the QR code of `toktok phone`, or with its link, and shows the feed with the last steps of each agent. It sends answers, hearts, snoozes, pins and stops, and it has the chat with the `/` commands.
+This is the plan for an iPhone app in the App Store. The server part of this plan (version 1 of the API) is in TokTok now. The app is not in the App Store yet. Today it pairs with a scan of the QR code of `toktok phone`, or with its link, and shows the feed with the last steps of each agent. Before you approve, a card shows what the command deletes, or the lines of the change. It sends answers, hearts, snoozes, pins and stops, and it has the chat with the `/` commands.
 
 ## The parts
 
@@ -97,7 +97,8 @@ The rules of version 1:
 - Each event is one line `data: <JSON>` and an empty line. Each 20 seconds the line also gets `: beat`. If nothing comes for 45 seconds, the line is dead: connect again.
 - Each event holds the full state: `agents`, `errors`, `limits`, `computers`, `copies`, `jobs`, and `loading: true` while TokTok looks for the first time.
 - An agent that did not change since the last event comes as `{ "key": "...", "same": true }`. Keep the last copy of that agent.
-- The fields of an agent that the app uses: `key`, `kind`, `label`, `model`, `title`, `folder`, `group` (`waiting`, `trouble`, `working`, `done`, `idle`: done and seen), `state`, `since`, `why`, `facts`, `branch`, `menu` (`kind`, `title`, `command`, `sig`, `options[].label`), `replies`, `pinned`, `snoozed`, `hearts`, `chats`, `steps`, `limit`, `error`, `pull` and `computer`.
+- The fields of an agent that the app uses: `key`, `kind`, `label`, `model`, `title`, `folder`, `cwd`, `group` (`waiting`, `trouble`, `working`, `done`, `idle`: done and seen), `state`, `since`, `why`, `facts`, `branch`, `menu` (`kind`, `title`, `command`, `part`, `context`, `edit`, `loss`, `sig`, `options[].label`), `replies`, `pinned`, `snoozed`, `hearts`, `chats`, `steps`, `limit`, `error`, `pull` and `computer`.
+- `menu.loss` tells what a command deletes: `count` and `lines` of all files, `more` when TokTok stopped to count, and up to 7 `files` (`file`, `lines`, or null when TokTok did not read the file: not text, too large, or a link; `bytes`), the longest first. `menu.edit` is the change of a file: `file`, the first lines that come (`add`) and go (`del`), their numbers (`plus`, `minus`), `gone` when the file goes away, and `patch` when the change is only a part of the file.
 - iOS stops the line soon after the app goes to the background. Then only notifications reach the phone. The app connects again when it opens.
 - In Swift, `URLSession.bytes(for:)` reads the lines.
 
@@ -136,15 +137,15 @@ Other rules:
 - For Approve and Refuse in the notification, the message also gets the `sig` of the menu and the labels of up to 3 options. A tap sends `POST /api/v1/answer` when the phone reaches the computer. For Approve, iOS first asks for Face ID or the code of the phone.
 - TokTok adds the name of the relay to the list of message servers in `src/push.js`.
 
-**The host.** Cloudflare Workers, on the Free plan: 100,000 requests each day and 10 ms of CPU for each request. Time that the Worker waits for Apple does not count. The first step is a test message from a Worker to the sandbox of Apple, because Apple needs HTTP/2. If the Worker cannot do it, the next choice is Deno Deploy, on its free plan. The code of the relay goes in `relay/` in this repo. The push key of Apple is a secret of the host, and never goes into the repo.
+**The host.** Cloudflare Workers, on the Free plan: 100,000 requests each day and 10 ms of CPU for each request. Time that the Worker waits for Apple does not count. The first step is a test message from a Worker to the sandbox of Apple, because Apple needs HTTP/2. If the Worker cannot do it, the work on the relay stops until there is a new plan. The code of the relay goes in `relay/` in this repo. The push key of Apple is a secret of the host, and never goes into the repo.
 
 ## Decisions
 
 - iOS 18 or later.
-- The first version: native feed, answers, chat and notifications. The other screens open the TokTok page inside the app.
+- Version 1.0 has all parts of this plan: the native feed, answers, chat, notifications, speech, pictures and drawing, a computer in the same Wi-Fi that the app finds by itself, the Live Activity, widgets, Siri and the share sheet. The other screens open the TokTok page inside the app, as above.
 - A demo mode in the app, with the agents of `toktok --demo`, so that App Review can see all screens without a computer.
 - The Apple Watch comes after the first release.
 - The App Store privacy answer: no data collected.
 - The app is in `ios/`. Git keeps `ios/project.yml`, and `xcodegen` makes the Xcode project from it.
-- `npm run test:ios-app` builds and tests the app on a Mac, with the [Maestro](https://maestro.dev) flows of `ios/maestro`, not on paid GitHub runners.
+- `npm run test:ios-app` builds and tests the app on a Mac, with the [Maestro](https://maestro.dev) flows of `ios/maestro` (and `ios/maestro/large`, with large letters), not on paid GitHub runners.
 - `test/vectors/` holds the cases that the server and the app must read the same way, such as the signature of a request and the link of `toktok phone`.
