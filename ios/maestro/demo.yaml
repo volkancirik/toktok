@@ -43,6 +43,12 @@ name: The demo works without a computer
 - extendedWaitUntil:
     visible: "6 messages"
     timeout: 15000
+# A saved reply: one tap, and it goes out with its answer.
+- tapOn:
+    id: "saved Run the tests"
+- extendedWaitUntil:
+    visible: "8 messages"
+    timeout: 15000
 - tapOn:
     id: "chat done"
 - tapOn:

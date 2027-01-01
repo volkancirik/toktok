@@ -10,6 +10,8 @@ public struct Settings: Decodable, Equatable, Sendable {
   public var snoozeWakes: Bool
   /// What each button of a card does.
   public var buttons: Buttons
+  /// Words that one tap in the chat sends, such as "Run the tests". You write them on the computer, in Settings.
+  public var savedReplies: [String]
 
   /// The buttons of a card. The names are those of the web page: heart, double tap, comment, bookmark (save) and share.
   public struct Buttons: Decodable, Equatable, Sendable {
@@ -44,17 +46,19 @@ public struct Settings: Decodable, Equatable, Sendable {
     case none
   }
 
-  public init(name: String = "", snoozeMinutes: Int = 30, snoozeWakes: Bool = true, buttons: Buttons = Buttons()) {
+  public init(name: String = "", snoozeMinutes: Int = 30, snoozeWakes: Bool = true, buttons: Buttons = Buttons(), savedReplies: [String] = []) {
     self.name = name
     self.snoozeMinutes = snoozeMinutes
     self.snoozeWakes = snoozeWakes
     self.buttons = buttons
+    self.savedReplies = savedReplies
   }
 
   struct Inner: Decodable {
     let snoozeMinutes: Int?
     let snoozeWakes: Bool?
     let buttons: Buttons?
+    let savedReplies: [String]?
   }
   enum CodingKeys: String, CodingKey { case name, config }
   public init(from decoder: any Decoder) throws {
@@ -62,7 +66,9 @@ public struct Settings: Decodable, Equatable, Sendable {
     let inner = try? c.decodeIfPresent(Inner.self, forKey: .config)
     self.init(
       name: (try? c.decodeIfPresent(String.self, forKey: .name)) ?? "", snoozeMinutes: inner?.snoozeMinutes ?? 30,
-      snoozeWakes: inner?.snoozeWakes ?? true, buttons: inner?.buttons ?? Buttons())
+      snoozeWakes: inner?.snoozeWakes ?? true, buttons: inner?.buttons ?? Buttons(),
+      // Empty words make no button.
+      savedReplies: (inner?.savedReplies ?? []).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
   }
 
   /// The words after a snooze, as the web page says them.

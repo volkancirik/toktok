@@ -80,6 +80,22 @@ struct ChatView: View {
         .buttonStyle(.plain)
         .accessibilityIdentifier("command \(c.name)")
       }
+      // The saved replies of the computer: one tap sends one, as on the web page. The words in the field stay.
+      if matches.isEmpty && !computer.settings.savedReplies.isEmpty {
+        ScrollView(.horizontal) {
+          HStack(spacing: 8) {
+            // The same words can be in the list two times, so the place in the list is the name of the button.
+            ForEach(Array(computer.settings.savedReplies.enumerated()), id: \.offset) { _, text in
+              Button(text) { Task { await send(a, text, saved: true) } }
+                .buttonStyle(.bordered)
+                .font(.footnote)
+                .accessibilityIdentifier("saved \(text)")
+            }
+          }
+        }
+        .scrollIndicators(.hidden)
+        .disabled(busy || a.menu != nil)
+      }
       HStack(alignment: .bottom, spacing: 10) {
         TextField("Add a comment…", text: $words, axis: .vertical)
           .lineLimit(1...5)
@@ -87,7 +103,7 @@ struct ChatView: View {
           .disabled(a.menu != nil)
           .accessibilityIdentifier("chat field")
         Button {
-          Task { await send(a) }
+          Task { await send(a, words, saved: false) }
         } label: {
           Image(systemName: "arrow.up.circle.fill").font(.title)
         }
@@ -106,16 +122,17 @@ struct ChatView: View {
     return commands.filter { $0.name.lowercased().hasPrefix(words.lowercased()) }
   }
 
-  func send(_ a: Agent) async {
+  /// Sends your words, or a saved reply. Your words come back into the field when they did not go out. A saved reply does not go into
+  /// the field: a tap sends it again.
+  func send(_ a: Agent, _ words: String, saved: Bool) async {
     let text = words.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !text.isEmpty else { return }
+    guard !text.isEmpty, !busy else { return }
     busy = true
     pending = text
-    words = ""
-    // The words come back into the field when they did not go out.
+    if !saved { self.words = "" }
     if !(await computer.say(a, text)) {
       pending = nil
-      words = text
+      if !saved { self.words = text }
     }
     busy = false
   }

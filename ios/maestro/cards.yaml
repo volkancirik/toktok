@@ -44,6 +44,14 @@ name: The buttons of a card and the chat
     visible: "This is a demo, so I only play a part.*"
     timeout: 30000
 - takeScreenshot: chat
+# A saved reply of the computer: one tap sends it. The button has the same words, so the message is the second match.
+- tapOn:
+    id: "saved Explain it shorter"
+- extendedWaitUntil:
+    visible:
+      text: "Explain it shorter"
+      index: 1
+    timeout: 15000
 - tapOn:
     id: "chat done"
 # The share button opens a menu with the pin.

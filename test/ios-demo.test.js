@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { FILE, agents, swift } from '../ci/ios-demo.js';
+import { DEFAULTS } from '../src/config.js';
 
 test('the demo agents of the iPhone app are those of src/demo.js', () => {
   assert.equal(readFileSync(FILE, 'utf8'), swift(), 'Run "node ci/ios-demo.js" to make ios/Kit/Sources/TokTokKit/DemoAgents.swift again.');
@@ -23,4 +24,11 @@ test('the demo of the app has an approval, a question, short replies and an agen
   };
   walk(list, 'agents');
   assert.deepEqual(times, []);
+});
+
+test('the demo of the app has the usual saved replies of TokTok', () => {
+  const code = readFileSync(new URL('../ios/Kit/Sources/TokTokKit/DemoComputer.swift', import.meta.url), 'utf8');
+  const list = /static let savedReplies = (\[[^\]]*\])/.exec(code)?.[1];
+  assert.ok(list, 'DemoComputer.swift has no savedReplies');
+  assert.deepEqual(JSON.parse(list), DEFAULTS.savedReplies);
 });

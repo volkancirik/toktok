@@ -21,6 +21,8 @@ public actor DemoComputer: Transport {
   static let goOn = "Looks good, continue."
   /// The last words of an agent that works when the demo starts, as in `src/demo.js`.
   static let ends = ["demo-4": "All 200 recipes are in the book, and all 24 tests pass."]
+  /// The usual saved replies of TokTok, `savedReplies` in `src/config.js`. A test checks that they are the same.
+  static let savedReplies = ["Continue", "Run the tests", "Explain it shorter"]
 
   var agents: [[String: Any]]
   var listeners: [UUID: AsyncThrowingStream<String, any Error>.Continuation] = [:]
@@ -72,7 +74,7 @@ public actor DemoComputer: Transport {
     }
     let key = body["key"] as? String ?? ""
     switch path {
-    case "/api/v1/config": return Self.reply(r, 200, ["name": "Demo", "config": [String: Any](), "demo": true])
+    case "/api/v1/config": return Self.reply(r, 200, ["name": "Demo", "config": ["savedReplies": Self.savedReplies], "demo": true])
     case "/api/v1/commands":
       let list = [
         ["name": "/usage", "text": "Usage of your account"], ["name": "/model", "text": "Pick the model"],
