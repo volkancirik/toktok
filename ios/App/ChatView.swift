@@ -11,6 +11,9 @@ struct ChatView: View {
   @State private var pending: String?
   @State private var busy = false
   @State private var commands: [Command] = []
+  @State private var dictation = Dictation()
+  /// The words in the field when you tapped the mic. What you say goes after them.
+  @State private var before = ""
 
   var agent: Agent? { computer.agents.first { $0.key == key } }
 
@@ -30,6 +33,9 @@ struct ChatView: View {
       }
     }
     .task { if let a = agent { commands = await computer.commands(a) } }
+    // The mic closes with the chat, and when the agent closes.
+    .onDisappear { dictation.stop() }
+    .onChange(of: agent == nil) { _, gone in if gone { dictation.stop() } }
   }
 
   func list(_ a: Agent) -> some View {
@@ -94,22 +100,41 @@ struct ChatView: View {
           }
         }
         .scrollIndicators(.hidden)
-        .disabled(busy || a.menu != nil)
+        .disabled(busy || a.menu != nil || dictation.listening)
       }
       HStack(alignment: .bottom, spacing: 10) {
         TextField("Add a comment…", text: $words, axis: .vertical)
           .lineLimit(1...5)
           .textFieldStyle(.roundedBorder)
-          .disabled(a.menu != nil)
+          .disabled(a.menu != nil || dictation.listening)
           .accessibilityIdentifier("chat field")
+        Button {
+          if dictation.listening {
+            dictation.stop()
+          } else {
+            before = words
+            dictation.start { heard in words = Spoken.join(before, heard) }
+          }
+        } label: {
+          Image(systemName: dictation.listening ? "stop.circle.fill" : "mic.circle").font(.title)
+            .foregroundStyle(dictation.listening ? Color.red : Color.accentColor)
+        }
+        // Stop works always, also when a menu opens while you speak.
+        .disabled(!dictation.listening && (busy || a.menu != nil))
+        .accessibilityLabel(dictation.listening ? "Stop" : "Speak")
+        .accessibilityIdentifier("chat mic")
         Button {
           Task { await send(a, words, saved: false) }
         } label: {
           Image(systemName: "arrow.up.circle.fill").font(.title)
         }
-        .disabled(busy || a.menu != nil || words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        .disabled(busy || dictation.listening || a.menu != nil || words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         .accessibilityLabel("Send")
         .accessibilityIdentifier("chat send")
+      }
+      if let problem = dictation.problem {
+        Text(problem).font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+          .accessibilityIdentifier("chat mic problem")
       }
     }
     .padding()

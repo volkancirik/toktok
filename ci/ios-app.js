@@ -87,7 +87,7 @@ try {
     }
     if (flows.some((f) => f.ok && /buttons/.test(f.name))) {
       const snake = await agent('demo-3'), said = (t) => (snake?.steps ?? []).some((s) => s.kind === 'user' && s.text === t);
-      for (const [bad, what] of [[(snake?.hearts ?? 0) < 1, 'the heart'], [!said('Run the tests again'), 'your message in the chat'], [!said('Explain it shorter'), 'the saved reply'], [!snake?.pinned, 'the pin'], [snake?.snoozed !== false, 'the wake of the snoozed card']]) {
+      for (const [bad, what] of [[(snake?.hearts ?? 0) < 1, 'the heart'], [!said('Run the tests again'), 'your message in the chat'], [!said('Explain it shorter'), 'the saved reply'], [!said('Make the tests faster'), 'the spoken message'], [!snake?.pinned, 'the pin'], [snake?.snoozed !== false, 'the wake of the snoozed card']]) {
         if (bad) missed.push(what);
       }
     }
