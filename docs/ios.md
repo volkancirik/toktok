@@ -1,11 +1,11 @@
 # TokTok for iPhone: the design
 
-This is the plan for an iPhone app in the App Store. The server part of this plan (version 1 of the API) is in TokTok now. The app is not in the App Store yet. Today it pairs with a scan of the QR code of `toktok phone`, or with its link, and shows the feed with the last steps of each agent. Before you approve, a card shows what the command deletes, or the lines of the change. It sends answers, hearts, snoozes, pins and stops, and it has the chat with the `/` commands and the saved replies of the computer.
+This is the plan for an iPhone app in the App Store. The server part of this plan (version 1 of the API) is in TokTok now. The app is not in the App Store yet. Today it pairs with a scan of the QR code of `toktok phone`, or with its link, talks to the computer with TLS also in the Wi-Fi, and shows the feed with the last steps of each agent. Before you approve, a card shows what the command deletes, or the lines of the change. It sends answers, hearts, snoozes, pins and stops, and it has the chat with the `/` commands and the saved replies of the computer.
 
 ## The parts
 
 ```
-TokTok on your computer ──── signed requests and live events (Wi-Fi or Tailscale) ────▶ the app
+TokTok on your computer ──── signed requests and live events, with TLS (Wi-Fi or Tailscale) ────▶ the app
         │
         └── encrypted message (Web Push) ──▶ relay ──▶ Apple (APNs) ──▶ notification extension on the iPhone
 ```
@@ -20,16 +20,18 @@ TokTok on your computer ──── signed requests and live events (Wi-Fi or T
 
 ## Pairing
 
-1. `toktok phone` shows a QR code. It holds `http://<address>:<port>/#k=<id>.<key>`, or an `https` address when Tailscale gives certificates.
+1. `toktok phone` shows a QR code. It holds `http://<address>:<port>/#k=<id>.<key>&tls=<fingerprint>`, or an `https` address without `tls` when Tailscale gives certificates.
    - `id`: 8 hex characters. `key`: 32 hex characters.
+   - `tls`: the SHA-256 of the own certificate of TokTok, 64 hex characters. A browser does not use it.
 2. The app scans the code with its own camera view. It keeps the address, the id and the key in the keychain, in a group that the notification extension can also read while the phone is locked.
 3. The first signed request makes the key work for good. A code that nobody uses ends after 10 minutes.
 4. The phone shows in the Settings of TokTok, under "Phones with access". Remove it there and its key stops at once. "New key" stops all phones.
 
 How the app reaches the computer:
 
-- **The same Wi-Fi:** plain `http` to a local address. The app needs `NSAllowsLocalNetworking` and `NSLocalNetworkUsageDescription` in `Info.plist`. iOS asks you one time.
-- **Tailscale:** the Tailscale app on the iPhone. With "HTTPS Certificates" on in Tailscale, the address is `https://<name>.<tailnet>.ts.net:<port>`. Else it is the `100.x` address.
+- **The same Wi-Fi:** TLS to the local address and port of the link. The port of the page speaks both: plain `http` for a browser, and TLS for the app. The app trusts only the certificate with the fingerprint of the link, and sends nothing to another one. So other people in the Wi-Fi cannot read or change what goes between the app and the computer. The app needs `NSAllowsLocalNetworking` and `NSLocalNetworkUsageDescription` in `Info.plist`. iOS asks you one time.
+- **Tailscale:** the Tailscale app on the iPhone. With "HTTPS Certificates" on in Tailscale, the address is `https://<name>.<tailnet>.ts.net:<port>`, with the certificate of Tailscale. Else it is the `100.x` address, with TLS and the fingerprint as in the Wi-Fi.
+- **The certificate:** TokTok makes it one time, with a P-256 key, and keeps it in `tls.json` in its home folder (`~/.toktok`), which only you can read. It is good for 20 years. When the file is gone or broken, TokTok makes a new one, and each app must pair again: it shows "The computer at this address has another certificate".
 
 ## Signed requests
 

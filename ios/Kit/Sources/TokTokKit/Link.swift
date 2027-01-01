@@ -1,4 +1,6 @@
+import CryptoKit
 import Foundation
+import Security
 import Synchronization
 
 /// The way to the computer. The app uses `WebTransport`, and the tests use their own.
@@ -35,6 +37,8 @@ public actor Link {
     case silent
     /// TokTok did not do it, and says why.
     case refused(String)
+    /// The computer at the address shows another certificate than the one in the link.
+    case otherCertificate
 
     public var words: String {
       switch self {
@@ -45,6 +49,8 @@ public actor Link {
       case .tooOld: "TokTok on your computer is too old for this app. Update it with: npm install -g toktok"
       case .silent: "The line to your computer is quiet. TokTok connects again."
       case .refused(let text): text
+      case .otherCertificate:
+        "The computer at this address has another certificate than the one in your link, so the app sends nothing to it. Pair the phone again with the code on your computer."
       }
     }
   }
@@ -52,9 +58,10 @@ public actor Link {
   /// A request that types into a terminal is good for this long. A computer that wakes up later does nothing with it.
   public static let typingTime: Int64 = 30_000
 
-  public init(_ pairing: Pairing, transport: any Transport = WebTransport(), userAgent: String) {
+  /// Without a transport, the link uses `WebTransport`, which trusts only the certificate of the pairing when it has one.
+  public init(_ pairing: Pairing, transport: (any Transport)? = nil, userAgent: String) {
     self.pairing = pairing
-    self.transport = transport
+    self.transport = transport ?? WebTransport(pin: pairing.tls)
     self.userAgent = userAgent
   }
 
@@ -79,7 +86,7 @@ public actor Link {
     r.timeoutInterval = 15
     r.httpBody = Data(#"{"id":"\#(pairing.id)","ask":"\#(ask)"}"#.utf8)
     let (data, http): (Data, HTTPURLResponse)
-    do { (data, http) = try await transport.send(r) } catch { throw .unreachable }
+    do { (data, http) = try await transport.send(r) } catch { throw Self.problem(error) }
     // A TokTok from before version 1 of the API has no /api/v1/.
     if http.statusCode == 404 { throw .tooOld }
     guard http.statusCode == 200, let h = try? JSONDecoder().decode(Hello.self, from: data) else { throw .stranger }
@@ -92,8 +99,11 @@ public actor Link {
     return h.session
   }
 
+  /// A transport says `otherCertificate` itself. Each other error means that the computer is out of reach.
+  static func problem(_ error: any Error) -> Problem { (error as? Problem) ?? .unreachable }
+
   func request(_ method: String, _ path: String) -> URLRequest {
-    var r = URLRequest(url: URL(string: pairing.base + path)!)
+    var r = URLRequest(url: URL(string: pairing.address + path)!)
     r.httpMethod = method
     r.setValue(userAgent, forHTTPHeaderField: "User-Agent")
     if method == "POST" { r.setValue("application/json", forHTTPHeaderField: "Content-Type") }
@@ -143,7 +153,7 @@ public actor Link {
     while true {
       let r = try await signed(method, path, body: body, until: until)
       let (data, http): (Data, HTTPURLResponse)
-      do { (data, http) = try await transport.send(r) } catch { throw .unreachable }
+      do { (data, http) = try await transport.send(r) } catch { throw Self.problem(error) }
       if (200..<300).contains(http.statusCode) { return data }
       if let p = trouble(http.statusCode, data, again: again) { throw p }
       again = true
@@ -176,7 +186,7 @@ public actor Link {
     while true {
       let r = try await signed("GET", "/api/v1/stream?parts=1", body: nil, until: nil)
       let (http, lines): (HTTPURLResponse, AsyncThrowingStream<String, any Error>)
-      do { (http, lines) = try await transport.lines(r) } catch { throw .unreachable }
+      do { (http, lines) = try await transport.lines(r) } catch { throw Self.problem(error) }
       if http.statusCode == 200 { return lines }
       var text = ""
       do { for try await line in lines where text.count < 2000 { text += line } } catch {}
@@ -228,26 +238,45 @@ public actor Link {
 
 /// The transport of the app: URLSession, with no cookies and no cache.
 public struct WebTransport: Transport {
-  let session: URLSession
+  let owner: Owner
+  var session: URLSession { owner.session }
+  let pin: Pin?
 
-  public init() {
+  /// With `pin`, the SHA-256 of a certificate as 64 hex characters, the transport trusts that certificate and no other.
+  public init(pin sha256: String? = nil) {
     let c = URLSessionConfiguration.ephemeral
     c.httpCookieAcceptPolicy = .never
     c.urlCache = nil
     c.waitsForConnectivity = false
     c.timeoutIntervalForRequest = 60
-    session = URLSession(configuration: c)
+    pin = sha256.map(Pin.init)
+    owner = Owner(URLSession(configuration: c, delegate: pin, delegateQueue: nil))
+  }
+
+  /// A session keeps its delegate until it ends. This ends it when the last copy of the transport goes.
+  final class Owner: Sendable {
+    let session: URLSession
+    init(_ session: URLSession) { self.session = session }
+    deinit { session.finishTasksAndInvalidate() }
+  }
+
+  /// A refused certificate ends the request as cancelled. Then the words say why.
+  func problem(_ error: any Error) -> any Error {
+    guard let pin, pin.refused, (error as? URLError)?.code == .cancelled else { return error }
+    return Link.Problem.otherCertificate
   }
 
   public func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-    let (data, response) = try await session.data(for: request)
+    let (data, response): (Data, URLResponse)
+    do { (data, response) = try await session.data(for: request) } catch { throw problem(error) }
     guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
     return (data, http)
   }
 
   /// The lines of the answer, as they come. URLSession gives no empty lines, but an event ends with one, so this reads the bytes itself.
   public func lines(_ request: URLRequest) async throws -> (HTTPURLResponse, AsyncThrowingStream<String, any Error>) {
-    let (bytes, response) = try await session.bytes(for: request)
+    let (bytes, response): (URLSession.AsyncBytes, URLResponse)
+    do { (bytes, response) = try await session.bytes(for: request) } catch { throw problem(error) }
     guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
     let stream = AsyncThrowingStream<String, any Error> { c in
       let task = Task {
@@ -271,5 +300,31 @@ public struct WebTransport: Transport {
       c.onTermination = { _ in task.cancel() }
     }
     return (http, stream)
+  }
+}
+
+/// Trusts one certificate: the one with this SHA-256. It does not ask the system, because nobody else signed the certificate of TokTok.
+final class Pin: NSObject, URLSessionDelegate, Sendable {
+  let sha256: String
+  let last = Mutex(false)
+
+  init(_ sha256: String) { self.sha256 = sha256 }
+
+  /// True when the last certificate was another one.
+  var refused: Bool { last.withLock { $0 } }
+
+  static func hex(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
+
+  func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge) async -> (
+    URLSession.AuthChallengeDisposition, URLCredential?
+  ) {
+    let space = challenge.protectionSpace
+    guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust, let trust = space.serverTrust else {
+      return (.performDefaultHandling, nil)
+    }
+    let leaf = (SecTrustCopyCertificateChain(trust) as? [SecCertificate])?.first
+    let same = leaf.map { Self.hex(SecCertificateCopyData($0) as Data) == sha256 } ?? false
+    last.withLock { $0 = !same }
+    return same ? (.useCredential, URLCredential(trust: trust)) : (.cancelAuthenticationChallenge, nil)
   }
 }

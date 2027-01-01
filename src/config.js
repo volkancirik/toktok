@@ -81,6 +81,9 @@ export const saveComputers = (l) => write('computers.json', l);
 export const loadPush = () => { const k = read('push.json'); return k.open ? k : null; };
 export const savePush = (k) => { write('push.json', k); return k; };
 export const saveToken = (t) => write('token', t);
+// The own certificate of TokTok and its key, for the apps. src/tls.js makes it.
+export const loadTls = () => read('tls.json');
+export const saveTls = (t) => write('tls.json', t);
 
 export function token() {
   try { const t = readFileSync(file('token'), 'utf8').trim(); if (/^[0-9a-f]{48}$/.test(t)) return t; } catch { /* first start */ }

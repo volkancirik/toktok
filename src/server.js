@@ -10,6 +10,7 @@ import { MIME } from './facts.js';
 import { KINDS } from './kinds.js';
 import { firewall, tailHelp } from './phone.js';
 import { qr } from './qr.js';
+import { both } from './tls.js';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
@@ -28,7 +29,7 @@ export const API = 1;
 export const V1 = ['POST /api/hello', 'GET /api/stream', 'GET /api/config', 'GET /api/image', 'GET /api/picture', 'GET /api/commands', 'POST /api/answer', 'POST /api/say', 'POST /api/continue',
   'POST /api/heart', 'POST /api/later', 'POST /api/snooze', 'POST /api/seen', 'POST /api/pin', 'POST /api/stop', 'GET /api/push', 'POST /api/push', 'POST /api/here'];
 
-export function createServer({ apps = null, computers = null, collector, auth, getConfig, setConfig, port, phone = null, push = null, awake = null, quit = () => {}, build = '', demo = false, only = '' }) {
+export function createServer({ apps = null, computers = null, collector, auth, getConfig, setConfig, port, phone = null, push = null, awake = null, quit = () => {}, build = '', demo = false, only = '', tls = null }) {
   // far: lines to other computers with TokTok. They get only the agents of this one. slow: they wait for messages, and nobody looks there now.
   const clients = new Map(), far = new Set(), slow = new Set(), sent = new WeakMap(), hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
   // A phone that you removed loses its lines here, and the app doors that your other computers opened for it.
@@ -99,7 +100,7 @@ export function createServer({ apps = null, computers = null, collector, auth, g
       if (typeof b.secure === 'boolean') await phone.setSecure(b.secure);
       if (b.remove) { auth.remove(b.remove); drop(b.remove); }
       const now = await phoneNow(); if (!b.invite || !phone.at) return now;
-      const { id, key } = auth.invite(), url = `${phone.address()}/#k=${id}.${key}`;
+      const { id, key } = auth.invite(), at = phone.address(), url = `${at}/#k=${id}.${key}${tls && at.startsWith('http:') ? `&tls=${tls.sha256}` : ''}`;
       return { ...now, invite: id, url, qr: qr(url) };
     },
     'POST /api/computers': (b) => { if (!computers) throw new Refused(demo ? 'The demo cannot add a computer.' : 'TokTok shows only one folder now, so it shows no other computer.', 'off'); return b.remove ? computers.remove(String(b.remove)) : computers.add(b.link); },
@@ -195,7 +196,9 @@ export function createServer({ apps = null, computers = null, collector, auth, g
   }
 
   // Lines stay open for a while, because a new one costs a phone in a weak Wi-Fi some time.
-  const make = (cert) => (cert ? https : http).createServer({ keepAliveTimeout: 75000, ...cert }, (req, res) => handle(req, res).catch((e) => { if (!res.headersSent) { res.writeHead(500, HEADERS); } res.end(); console.error(e.message); }));
+  const one = (cert) => (cert ? https : http).createServer({ keepAliveTimeout: 75000, ...cert }, (req, res) => handle(req, res).catch((e) => { if (!res.headersSent) { res.writeHead(500, HEADERS); } res.end(); console.error(e.message); }));
+  // A port without a certificate of Tailscale speaks plain HTTP for the page, and TLS with the own certificate of TokTok for the apps.
+  const make = (cert) => (cert || !tls ? one(cert) : both(one(), one({ cert: tls.cert, key: tls.key }), (ip) => isLocal(ip) || Boolean(phone?.allows(ip))));
   // open: somebody looks now. slow: only a computer that waits for messages. people: a page of a person, and not a line to another computer.
   return { make, open: (id) => (id ? [...clients.values()].includes(id) && Date.now() - (last.get(id) ?? 0) < 75000 : clients.size > slow.size), slow: () => slow.size > 0, people: () => clients.size > far.size };
 }

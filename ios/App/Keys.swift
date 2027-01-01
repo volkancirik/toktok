@@ -29,7 +29,7 @@ enum Keys {
     guard p != DemoComputer.pairing else { return false }
     forget()
     var q = query
-    q[kSecValueData as String] = Data("\(p.base)/#k=\(p.id).\(p.key)".utf8)
+    q[kSecValueData as String] = Data(p.link.utf8)
     q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
     return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
   }
