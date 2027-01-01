@@ -37,13 +37,15 @@ if (!sim) {
 const started = sim.state !== 'Booted', work = temp('ios', Boolean(process.env.KEEP));
 let flows = [], failed = [], missed = [];
 
-// The demo computer, and a new phone link of it. The app reaches it at 127.0.0.1, as a phone reaches a computer in its Wi-Fi.
+// The demo computer, and a new phone link of it. The app reaches it at 127.0.0.1 with TLS and the certificate of the demo, as a phone reaches a computer in its Wi-Fi.
+// OTHER is the same link with the fingerprint of another certificate: the app must refuse it.
 process.env.TOKTOK_HOME = temp('home');
 const { serve } = await import('../src/serve.js'), { token } = await import('../src/config.js');
 const port = await freePort(), base = `http://127.0.0.1:${port}`, mac = new Link(`mac.${token()}`, base);
 await serve({ port, demo: true, wait: 200, find: { tailscale: async () => ({ ip: '::1', mask: '' }), tailPhone: async () => 'on' } });
 await mac.json('phone', { mode: 'tailscale' });
-const [, invite] = /#(k=[0-9a-f]{8}\.[0-9a-f]{32})$/.exec((await mac.json('phone', { invite: true })).url), link = `${base}/#${invite}`;
+const [, invite, tls] = /#(k=[0-9a-f]{8}\.[0-9a-f]{32})&tls=([0-9a-f]{64})$/.exec((await mac.json('phone', { invite: true })).url), link = `${base}/#${invite}&tls=${tls}`;
+const other = `${base}/#${invite}&tls=${tls.startsWith('ab') ? 'cd' : 'ab'}${tls.slice(2)}`;
 // One agent as the computer has it now.
 // An agent that is not there gives undefined after 20 seconds, so the check does not wait forever.
 const agent = (key) => new Promise((ok) => {
@@ -65,7 +67,7 @@ try {
     // Maestro says "passed" also when it found no flow. The report says how many ran.
     const test = async (dir, out) => {
       const file = path.join(work, `${out}.xml`);
-      await low([maestro, '--device', sim.udid, 'test', dir, '-e', `LINK=${link}`, '--format', 'junit', '--output', file,
+      await low([maestro, '--device', sim.udid, 'test', dir, '-e', `LINK=${link}`, '-e', `OTHER=${other}`, '--format', 'junit', '--output', file,
         '--test-output-dir', path.join(work, out), '--debug-output', path.join(work, `${out}-debug`), '--flatten-debug-output']);
       const xml = existsSync(file) ? readFileSync(file, 'utf8') : '';
       return [...xml.matchAll(/<testcase\b[^>]*\bname="([^"]*)"[^>]*?(\/>|>([\s\S]*?)<\/testcase>)/g)].map((m) => ({ name: m[1], ok: !/<(failure|error)\b/.test(m[3] ?? '') }));

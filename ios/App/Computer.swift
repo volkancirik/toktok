@@ -102,7 +102,7 @@ final class Computer {
         line = .away(TokTokKit.Link.Problem.unreachable.words)
       } catch let problem as TokTokKit.Link.Problem {
         switch problem {
-        case .revoked, .stranger, .tooOld:
+        case .revoked, .stranger, .tooOld, .otherCertificate:
           // The old cards are not true any more, and the empty feed shows "Pair again".
           agents = []
           line = .stopped(problem.words)

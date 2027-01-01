@@ -17,8 +17,9 @@ export const thisName = () => hostname().replace(/\.(local|lan|home)$/i, '').rep
 // Takes the link of "toktok computer". Only an address in your own network or in Tailscale is good, so the key cannot go to a place on the internet.
 export function parse(text) {
   let url; try { url = new URL(String(text).trim()); } catch { throw wrong(); }
-  const who = /^#k=([0-9a-f]{8})\.([0-9a-f]{32})$/.exec(url.hash), host = url.hostname;
-  if (!who || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw wrong();
+  // After the key, a link with http can have the fingerprint of the own certificate of TokTok (src/tls.js), for the apps. This computer does not use it.
+  const who = /^#k=([0-9a-f]{8})\.([0-9a-f]{32})(&tls=[0-9a-f]{64})?$/.exec(url.hash), host = url.hostname;
+  if (!who || !['http:', 'https:'].includes(url.protocol) || (who[3] && url.protocol !== 'http:') || url.username || url.password) throw wrong();
   if (!(isIPv4(host) ? near.check(host) : host === 'localhost' || (url.protocol === 'https:' && host.endsWith('.ts.net')))) throw new Refused('This address is not in your own network and not in Tailscale.', 'link');
   return { id: who[1], key: who[2], base: url.origin };
 }

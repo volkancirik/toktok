@@ -7,4 +7,4 @@ TokTok can type into your terminals, so please report a safety problem in privat
 
 Do not open a public issue for it. We will answer as soon as we can.
 
-The [safety rules](docs/guide.md#safety) tell what TokTok does and does not protect. One known limit: phone access in your Wi-Fi is not encrypted.
+The [safety rules](docs/guide.md#safety) tell what TokTok does and does not protect. One known limit: the TokTok page on a phone in your Wi-Fi is not encrypted. The iPhone app in `ios/` uses TLS for the same connection, with the own certificate of TokTok ([docs/ios.md](docs/ios.md#pairing)).

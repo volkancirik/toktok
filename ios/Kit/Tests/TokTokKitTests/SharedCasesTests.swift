@@ -26,6 +26,8 @@ struct SharedCasesTests {
     let k: String?
     let base: String?
     let why: String?
+    let tls: String?
+    let address: String?
   }
 
   struct Proof: Decodable {
@@ -71,7 +73,10 @@ struct SharedCasesTests {
       do throws(Pairing.Refusal) {
         let p = try Pairing.parse(c.link)
         #expect(c.ok, "\(c.about): the server refuses this link")
-        #expect(p == Pairing(id: c.id ?? "", key: c.k ?? "", base: c.base ?? ""), "\(c.about)")
+        #expect(p == Pairing(id: c.id ?? "", key: c.k ?? "", base: c.base ?? "", tls: c.tls), "\(c.about)")
+        #expect(p.address == (c.address ?? c.base), "\(c.about)")
+        // The keychain keeps the link in this form, and gives back the same pairing.
+        #expect((try? Pairing.parse(p.link)) == p, "\(c.about)")
       } catch {
         #expect(!c.ok, "\(c.about): the server takes this link")
         #expect((error == .notNear ? "near" : "link") == c.why, "\(c.about)")

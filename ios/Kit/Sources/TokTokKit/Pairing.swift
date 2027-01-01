@@ -1,6 +1,6 @@
 import Foundation
 
-/// The link in the QR code of `toktok phone`, for example `http://192.168.1.20:4747/#k=<id>.<key>`.
+/// The link in the QR code of `toktok phone`, for example `http://192.168.1.20:4747/#k=<id>.<key>&tls=<fingerprint>`.
 public struct Pairing: Equatable, Sendable {
   /// The id of the key: 8 hex characters.
   public let id: String
@@ -8,6 +8,25 @@ public struct Pairing: Equatable, Sendable {
   public let key: String
   /// The address of the computer: the scheme, the host and the port, without the default port.
   public let base: String
+  /// The SHA-256 of the own certificate of TokTok: 64 hex characters, or nil.
+  /// With it, the app uses TLS on the same port and trusts only that certificate, so nobody else in the Wi-Fi can read or change what goes to the computer.
+  public let tls: String?
+
+  public init(id: String, key: String, base: String, tls: String? = nil) {
+    self.id = id
+    self.key = key
+    self.base = base
+    self.tls = tls
+  }
+
+  /// Where the requests go: with a fingerprint, https on the same host and port.
+  public var address: String {
+    guard tls != nil, let u = URLComponents(string: base), let host = u.host else { return base }
+    return "https://\(host):\(u.port ?? 80)"
+  }
+
+  /// The link again, as the keychain keeps it.
+  public var link: String { "\(base)/#k=\(id).\(key)" + (tls.map { "&tls=\($0)" } ?? "") }
 
   /// Why a link is not good.
   public enum Refusal: Error, Equatable, Sendable {
@@ -29,12 +48,14 @@ public struct Pairing: Equatable, Sendable {
       // The system gives the name with %2F, %23 or %3F read as / # ?, and then the address goes to another host. The server refuses these too.
       host.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || ".-:[]".contains($0)) }),
       let fragment = url.percentEncodedFragment,
-      let match = fragment.wholeMatch(of: /k=([0-9a-f]{8})\.([0-9a-f]{32})/)
+      let match = fragment.wholeMatch(of: /k=([0-9a-f]{8})\.([0-9a-f]{32})(?:&tls=([0-9a-f]{64}))?/),
+      // With https the certificate of Tailscale is the one to trust, so a fingerprint is only for http.
+      match.3 == nil || scheme == "http"
     else { throw .notALink }
     let near = ipv4(host).map(isNear) ?? (host == "localhost" || (scheme == "https" && host.hasSuffix(".ts.net")))
     guard near else { throw .notNear }
     let port = url.port.flatMap { $0 == (scheme == "https" ? 443 : 80) ? nil : ":\($0)" } ?? ""
-    return Pairing(id: String(match.1), key: String(match.2), base: "\(scheme)://\(host)\(port)")
+    return Pairing(id: String(match.1), key: String(match.2), base: "\(scheme)://\(host)\(port)", tls: match.3.map(String.init))
   }
 
   /// The four numbers of an IPv4 address, or nil for anything else.

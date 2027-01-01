@@ -1,5 +1,5 @@
 {
- "about": "Cases that the server and each app must agree on. test/vectors.test.js checks them against the server, and each app checks them against its own code. The keys are made up.",
+ "about": "Cases that the server and each app must agree on. test/vectors.test.js checks them against the server, and each app checks them against its own code. The keys are made up. tls and address say what the app does with the fingerprint of the certificate of TokTok: the server does not use them.",
  "cases": [
   {
    "about": "the same Wi-Fi",
@@ -98,6 +98,36 @@
    "base": "http://192.168.1.20:4747"
   },
   {
+   "about": "the same Wi-Fi, with the fingerprint of the certificate of TokTok: the app uses TLS on the same port",
+   "link": "http://192.168.1.20:4747/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef&tls=abababababababababababababababababababababababababababababababab",
+   "ok": true,
+   "id": "0a1b2c3d",
+   "k": "deadbeefdeadbeefdeadbeefdeadbeef",
+   "base": "http://192.168.1.20:4747",
+   "tls": "abababababababababababababababababababababababababababababababab",
+   "address": "https://192.168.1.20:4747"
+  },
+  {
+   "about": "a fingerprint and no port: the app keeps port 80",
+   "link": "http://10.0.0.5/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef&tls=abababababababababababababababababababababababababababababababab",
+   "ok": true,
+   "id": "0a1b2c3d",
+   "k": "deadbeefdeadbeefdeadbeefdeadbeef",
+   "base": "http://10.0.0.5",
+   "tls": "abababababababababababababababababababababababababababababababab",
+   "address": "https://10.0.0.5:80"
+  },
+  {
+   "about": "a Tailscale address with a fingerprint",
+   "link": "http://100.101.102.103:4747/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef&tls=abababababababababababababababababababababababababababababababab",
+   "ok": true,
+   "id": "0a1b2c3d",
+   "k": "deadbeefdeadbeefdeadbeefdeadbeef",
+   "base": "http://100.101.102.103:4747",
+   "tls": "abababababababababababababababababababababababababababababababab",
+   "address": "https://100.101.102.103:4747"
+  },
+  {
    "about": "not http",
    "link": "ftp://192.168.1.20/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef",
    "ok": false,
@@ -124,6 +154,36 @@
   {
    "about": "more after the key",
    "link": "http://192.168.1.20:4747/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef&x=1",
+   "ok": false,
+   "why": "link"
+  },
+  {
+   "about": "a short fingerprint",
+   "link": "http://192.168.1.20:4747/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef&tls=ababababababababababababababababababababababababababababababab",
+   "ok": false,
+   "why": "link"
+  },
+  {
+   "about": "capital letters in the fingerprint",
+   "link": "http://192.168.1.20:4747/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef&tls=ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB",
+   "ok": false,
+   "why": "link"
+  },
+  {
+   "about": "a fingerprint with https, where the certificate of Tailscale is the one to trust",
+   "link": "https://mac.example.ts.net:4747/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef&tls=abababababababababababababababababababababababababababababababab",
+   "ok": false,
+   "why": "link"
+  },
+  {
+   "about": "the fingerprint before the key",
+   "link": "http://192.168.1.20:4747/#tls=abababababababababababababababababababababababababababababababab&k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef",
+   "ok": false,
+   "why": "link"
+  },
+  {
+   "about": "more after the fingerprint",
+   "link": "http://192.168.1.20:4747/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef&tls=abababababababababababababababababababababababababababababababab&x=1",
    "ok": false,
    "why": "link"
   },

@@ -8,11 +8,12 @@ import { Awake } from './awake.js';
 import { Collector, lsof } from './collector.js';
 import { clearFiles, clearNotes, clearPhotos } from './photos.js';
 import { Computers } from './computers.js';
-import { clean, loadComputers, loadConfig, loadDevices, loadPush, loadState, saveComputers, saveConfig, saveDevices, savePush, saveState, saveToken, token } from './config.js';
+import { clean, loadComputers, loadConfig, loadDevices, loadPush, loadState, loadTls, saveComputers, saveConfig, saveDevices, savePush, saveState, saveTls, saveToken, token } from './config.js';
 import { Demo } from './demo.js';
 import { Phone } from './phone.js';
 import { newKeys, Push } from './push.js';
 import { createServer } from './server.js';
+import { makeCert, ownCert } from './tls.js';
 
 const ROOT = path.join(fileURLToPath(new URL('.', import.meta.url)), '..');
 // Changes with each new version of the files, so that a new "toktok" can replace an old one that still runs.
@@ -39,7 +40,7 @@ export async function serve({ port, only, demo, find, ...more }) {
   // The Settings page cannot change these: a phone could use it to keep itself in.
   const setConfig = (c) => { keep({ ...config, ...c, ...(only && { onlyFolders: config.onlyFolders }), phone: config.phone, phoneNet: config.phoneNet, phoneSecure: config.phoneSecure, port: config.port }); return getConfig(); };
   const apps = demo ? null : new Apps({ lsof, allowed: (d) => collector.may(d), phone, known: (id) => auth.devices.some((d) => d.id === id), port }); phone.moved = () => apps?.check();
-  const web = createServer({ apps, computers, collector, auth, port, getConfig, setConfig, phone, push, awake, quit, demo, only: only ? path.resolve(only) : '', build: build() });
+  const web = createServer({ apps, computers, collector, auth, port, getConfig, setConfig, phone, push, awake, quit, demo, only: only ? path.resolve(only) : '', build: build(), tls: demo ? makeCert() : ownCert({ load: loadTls, save: saveTls }) });
 
   await new Promise((ok, no) => web.make().once('error', no).listen(port, '127.0.0.1', ok));
   process.on('SIGTERM', quit); process.on('SIGINT', quit);
