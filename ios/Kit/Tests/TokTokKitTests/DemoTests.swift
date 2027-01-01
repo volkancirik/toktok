@@ -30,6 +30,8 @@ struct DemoTests {
     let feed = try await Self.until(Self.link()) { !$0.agents.isEmpty }
     #expect(feed.agents.count == 9)
     #expect(feed.agents.first?.key == "demo-1" && feed.agents.first?.menu?.kind == "approval")
+    // The approval says what it deletes, so App Review sees that too.
+    #expect(feed.agents.first?.menu?.loss?.words == "This deletes 3 files, 1,284 lines")
     #expect(feed.agents.contains { $0.group == .working })
     #expect(feed.agents.contains { !$0.replies.isEmpty })
   }

@@ -10,6 +10,13 @@ struct FeedView: View {
   @State private var seen: [String] = []
   @State private var own: Own?
   @State private var chat: ChatOf?
+  @State private var full: Full?
+
+  /// All of the text of an approval. The sheet opens from the feed, not from the card, so its letters have the size of the phone.
+  struct Full: Identifiable {
+    let id: String
+    let menu: Agent.Menu
+  }
 
   /// The option "Type something else" of a menu: your own words go into the field of the menu.
   struct Own: Identifiable {
@@ -26,7 +33,8 @@ struct FeedView: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      bar
+      // The bar takes room from each card, so its letters stop at the size of the cards.
+      bar.dynamicTypeSize(...DynamicTypeSize.xxLarge)
       if shown.isEmpty {
         empty
       } else {
@@ -39,7 +47,7 @@ struct FeedView: View {
               ForEach(shown) { a in
                 CardView(
                   agent: a, buttons: computer.settings.buttons, choose: { choose(a, $0) }, reply: { r in Task { await computer.reply(a, r) } },
-                  chat: { chat = ChatOf(id: a.key) }
+                  chat: { chat = ChatOf(id: a.key) }, showAll: { full = Full(id: a.key, menu: $0) }
                 )
                 .padding(.bottom, bottom)
                 .containerRelativeFrame([.horizontal, .vertical])
@@ -65,6 +73,7 @@ struct FeedView: View {
     .overlay(alignment: .bottom) { note }
     .sheet(item: $own) { o in OwnAnswer(own: o) }
     .sheet(item: $chat) { c in ChatView(key: c.id) }
+    .sheet(item: $full) { f in FullApproval(menu: f.menu) }
   }
 
   func see(_ key: String?) {
@@ -149,6 +158,8 @@ struct CardView: View {
   let choose: (Int) -> Void
   let reply: (Agent.Reply) -> Void
   let chat: () -> Void
+  /// Opens all of the text of the approval.
+  let showAll: (Agent.Menu) -> Void
   @Environment(Computer.self) private var computer
   @Environment(\.colorScheme) private var scheme
   @State private var stopping = false
@@ -168,14 +179,17 @@ struct CardView: View {
         }
       }
       HStack(alignment: .bottom, spacing: 12) {
+        // The middle takes only the room that the other parts leave, so the card is never taller than the screen.
         middle
-          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+          .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
+          .clipped()
           .contentShape(.rect)
           // A double tap is a heart, or what the settings of the computer say. The buttons inside still take one tap.
           .onTapGesture(count: 2) { double() }
           .accessibilityElement(children: .contain)
           .accessibilityIdentifier("\(agent.key) scene")
-        rail
+        // The buttons at the side set the least height of this row, so their letters stay small. VoiceOver reads them as usual.
+        rail.dynamicTypeSize(...DynamicTypeSize.large)
       }
       choices
       VStack(alignment: .leading, spacing: 4) {
@@ -185,10 +199,13 @@ struct CardView: View {
         }
         if !agent.title.isEmpty { Text(agent.title).font(.subheadline).lineLimit(2) }
         Text([agent.branch, agent.facts, agent.computer ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
-          .font(.footnote).foregroundStyle(.secondary)
+          .font(.footnote).foregroundStyle(.secondary).lineLimit(1)
       }
     }
     .fontDesign(.monospaced)
+    // A card is one screen and does not scroll. Above this size the letters stay the same, and the chat and "Show all" show the text
+    // at the size of the phone.
+    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     .padding(24)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     .overlay {
@@ -215,13 +232,11 @@ struct CardView: View {
     if let menu = agent.menu {
       VStack(alignment: .leading, spacing: 14) {
         Text(menu.title).font(.title3.weight(.semibold))
-        if let command = menu.command {
-          Text(command).font(.system(.title2, design: .monospaced).weight(.semibold)).textSelection(.enabled)
-        }
+        ApprovalView(menu: menu, folder: agent.folder, place: agent.place) { showAll(menu) }
       }
     } else {
       VStack(alignment: .leading, spacing: 12) {
-        if let error = agent.error, agent.group == .trouble { Text(error).foregroundStyle(.red).lineLimit(4) }
+        if let error = agent.error, agent.group == .trouble { Text(error).foregroundStyle(Palette.removed).lineLimit(4) }
         Spacer(minLength: 0)
         ForEach(Array(agent.steps.suffix(4).enumerated()), id: \.offset) { _, s in StepView(step: s) }
       }
@@ -347,6 +362,195 @@ struct CardView: View {
   }
 }
 
+/// What an approval allows, before you answer, as `approvalScene` in `public/clip.js`: the command and the files that it deletes, the change
+/// of a file, or the folder that the agent may work in.
+struct ApprovalView: View {
+  let menu: Agent.Menu
+  let folder: String
+  /// The folder where it works, with ~ for the home folder.
+  let place: String
+  /// Opens the sheet with all of the text, for a text that the card cuts.
+  let all: () -> Void
+
+  var body: some View {
+    Group {
+      if menu.kind == "trust" {
+        VStack(alignment: .leading, spacing: 6) {
+          Text("May it work in this folder?").font(.subheadline).foregroundStyle(.secondary)
+          Text(folder).font(.title.weight(.semibold)).lineLimit(2)
+          if !place.isEmpty { Text(place).font(.footnote).foregroundStyle(.secondary).lineLimit(3) }
+        }
+      } else if let change = menu.edit {
+        // The first one that fits the card: a small iPhone or large letters get fewer lines.
+        ViewThatFits(in: .vertical) {
+          ChangeView(change: change, room: 10, all: all)
+          ChangeView(change: change, room: 6, all: all)
+          ChangeView(change: change, room: 3, all: all)
+          ChangeView(change: change, room: 0, all: all)
+        }
+      } else if let command = menu.command {
+        ViewThatFits(in: .vertical) {
+          run(command, lines: 12, files: 5)
+          run(command, lines: 6, files: 3)
+          run(command, lines: 3, files: 1)
+          run(command, lines: 1, files: 0, label: false)
+        }
+      } else if !menu.context.isEmpty {
+        ViewThatFits(in: .vertical) {
+          context(12)
+          context(6)
+          context(3)
+        }
+      }
+    }
+  }
+
+  func run(_ command: String, lines: Int, files: Int, label: Bool = true) -> some View {
+    VStack(alignment: .leading, spacing: 8) {
+      // With `part`, the start of the command is not in the menu at all: the agent shows only the end of it.
+      if label || menu.part {
+        Text(menu.part ? "Wants to run. Its start is above the screen of the agent: read it in the terminal on your computer" : "Wants to run")
+          .font(.subheadline).foregroundStyle(.secondary).lineLimit(label ? nil : 1)
+      }
+      // A long command gets smaller letters, as on the web page.
+      Text(command).font(command.count <= 34 ? .title2 : command.count <= 130 ? .title3 : .footnote).fontWeight(.semibold).lineLimit(lines)
+      if let loss = menu.loss { LossView(loss: loss, room: files).padding(.top, files > 0 ? 8 : 0) }
+      if Self.long(command, lines) || (menu.loss?.files.count ?? 0) > files { more }
+    }
+  }
+
+  func context(_ lines: Int) -> some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Text("Wants your approval").font(.subheadline).foregroundStyle(.secondary)
+      Text(menu.context.joined(separator: "\n")).font(.footnote).lineLimit(lines)
+      if Self.long(menu.context.joined(separator: "\n"), lines) { more }
+    }
+  }
+
+  var more: some View { ShowAll(all: all) }
+
+  /// The card can cut this text: it has more lines, or more letters than these lines hold on a small iPhone.
+  static func long(_ text: String, _ lines: Int) -> Bool { text.split(separator: "\n").count > lines || text.count > lines * 22 }
+}
+
+/// The button that opens all of the text of an approval.
+struct ShowAll: View {
+  let all: () -> Void
+
+  var body: some View {
+    Button("Show all", action: all).font(.footnote.weight(.semibold)).accessibilityIdentifier("show all")
+  }
+}
+
+/// All of the text of an approval, in a sheet that scrolls: the card has no room for a long command or change.
+struct FullApproval: View {
+  let menu: Agent.Menu
+  @Environment(\.dismiss) private var dismiss
+
+  var body: some View {
+    NavigationStack {
+      ScrollView {
+        VStack(alignment: .leading, spacing: 14) {
+          if let change = menu.edit {
+            ChangeView(change: change, room: change.add.count + change.del.count, cut: false)
+          } else if let command = menu.command {
+            Text(command).font(.footnote.weight(.semibold)).textSelection(.enabled)
+            if let loss = menu.loss { LossView(loss: loss, room: loss.files.count) }
+          } else {
+            Text(menu.context.joined(separator: "\n")).font(.footnote).textSelection(.enabled)
+          }
+        }
+        .fontDesign(.monospaced)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding()
+      }
+      .navigationTitle(menu.title)
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.accessibilityIdentifier("show all done") }
+      }
+    }
+  }
+}
+
+/// The change of a file that the agent wants to make: its name, how many lines come and go, and the first of them.
+struct ChangeView: View {
+  let change: Agent.Change
+  /// How many lines of the change the card has room for: up to 6 that go, and the rest for the lines that come.
+  let room: Int
+  var all: () -> Void = {}
+  /// On the card, one line of text for each line of the file. In the sheet, the full lines.
+  var cut = true
+
+  var body: some View {
+    let gone = Array(change.del.prefix(cut ? min(6, room) : room))
+    let come = Array(change.add.prefix(max(0, room - gone.count)))
+    let rest = change.plus + change.minus - gone.count - come.count
+    VStack(alignment: .leading, spacing: 6) {
+      Text(change.words).font(.subheadline).foregroundStyle(.secondary)
+      Text(change.name).font(.title2.weight(.semibold)).lineLimit(cut ? 1 : nil).truncationMode(.middle)
+      Text(change.lines).font(.subheadline).foregroundStyle(.secondary)
+      VStack(alignment: .leading, spacing: 2) {
+        ForEach(Array(gone.enumerated()), id: \.offset) { _, line in Sign(sign: "−", color: Palette.removed, text: line, gone: true) }
+        ForEach(Array(come.enumerated()), id: \.offset) { _, line in Sign(sign: "+", color: Palette.added, text: line) }
+      }
+      .font(.footnote).lineLimit(cut ? 1 : nil)
+      if rest > 0 { Text("and \(Agent.Loss.count(rest, "more line"))").font(.footnote).foregroundStyle(.secondary) }
+      // The sheet shows each line that TokTok sent, in full.
+      if cut && (change.add.count + change.del.count > gone.count + come.count || (gone + come).contains { $0.count > 30 }) { ShowAll(all: all) }
+    }
+  }
+}
+
+/// One line of a change. The sign has the color, and the line has the color of the text, so that it is easy to read, also without the color.
+struct Sign: View {
+  let sign: String
+  let color: Color
+  let text: String
+  var gone = false
+
+  var body: some View {
+    HStack(alignment: .firstTextBaseline, spacing: 0) {
+      Text("\(sign) ").foregroundStyle(color).fontWeight(.bold)
+      Text(text).strikethrough(gone, color: color)
+    }
+  }
+}
+
+/// The files that a command deletes, with a bar for the lines of each, as on the web page.
+struct LossView: View {
+  let loss: Agent.Loss
+  /// How many files the card has room for.
+  let room: Int
+
+  var body: some View {
+    let files = Array(loss.files.prefix(room))
+    let most = max(1, files.compactMap(\.lines).max() ?? 0)
+    let shared = loss.shared
+    VStack(alignment: .leading, spacing: 8) {
+      Text(loss.words).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.removed).lineLimit(room > 0 ? nil : 1)
+      if !files.isEmpty {
+        Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 4) {
+          // The same file can come two times, as in `rm a.txt a.txt`: the place in the list is the name of the row.
+          ForEach(Array(files.enumerated()), id: \.offset) { _, f in
+            GridRow {
+              Text(String(f.file.dropFirst(shared.count))).lineLimit(1).truncationMode(.head)
+              Capsule().fill(Palette.removed.opacity(0.7)).frame(width: 84 * CGFloat(f.lines ?? 0) / CGFloat(most), height: 6)
+              Text(f.lines.map { $0.formatted(.number.locale(Locale(identifier: "en_US"))) } ?? "\((f.bytes + 1023) / 1024) KB")
+                .monospacedDigit().gridColumnAlignment(.trailing)
+            }
+          }
+        }
+        .font(.footnote)
+      }
+      // Without rows, the words above already give the number of files.
+      if !files.isEmpty && loss.count > files.count {
+        Text(loss.more ? "and more files" : "and \(Agent.Loss.count(loss.count - files.count, "more file"))").font(.footnote).foregroundStyle(.secondary)
+      }
+    }
+  }
+}
+
 /// One step of the session on the card: your message, an answer, a command or an edit.
 struct StepView: View {
   let step: Agent.Step
@@ -372,11 +576,11 @@ struct StepView: View {
       VStack(alignment: .leading, spacing: 2) {
         HStack(spacing: 8) {
           Text(step.file ?? "").lineLimit(1)
-          Text("+\(step.plus)").foregroundStyle(.green)
-          Text("−\(step.minus)").foregroundStyle(.red)
+          Text("+\(step.plus)").foregroundStyle(Palette.added)
+          Text("−\(step.minus)").foregroundStyle(Palette.removed)
         }
         ForEach(Array(step.add.prefix(2).enumerated()), id: \.offset) { _, line in
-          Text("+ \(line)").font(.footnote).foregroundStyle(.green).lineLimit(1)
+          Sign(sign: "+", color: Palette.added, text: line).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
         }
       }
     case "screen":
@@ -461,6 +665,17 @@ enum Palette {
     "antigravity": (0x7aabfc, 0x1957bb), "grok": (0xbd8eac, 0x97297b), "opencode": (0x82dfeb, 0x2e918c),
   ]
   static let edge: (dark: UInt32, light: UInt32) = (0x666769, 0x878581)
+  /// Lines that come and go, and what you would lose, from `public/themes.css`. In light mode they are dark enough for small text.
+  static let added = dynamic(0x8fbf92, 0x39703f)
+  static let removed = dynamic(0xdc938a, 0xa8443a)
+
+  static func rgb(_ v: UInt32) -> UIColor {
+    UIColor(red: CGFloat(v >> 16 & 0xff) / 255, green: CGFloat(v >> 8 & 0xff) / 255, blue: CGFloat(v & 0xff) / 255, alpha: 1)
+  }
+
+  static func dynamic(_ dark: UInt32, _ light: UInt32) -> Color {
+    Color(UIColor { $0.userInterfaceStyle == .dark ? rgb(dark) : rgb(light) })
+  }
 
   static func agent(_ label: String, _ scheme: ColorScheme) -> Color {
     let c = colors[label] ?? edge

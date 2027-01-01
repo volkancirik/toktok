@@ -1,0 +1,29 @@
+appId: com.volkancirik.toktok
+name: With large letters, an approval fits its card, and Show all gives all of it
+---
+# ci/ios-app.js runs this flow with the largest letters that are not for accessibility. The card stops at a smaller size.
+- launchApp:
+    clearState: true
+- tapOn:
+    id: "demo"
+- extendedWaitUntil:
+    visible:
+      id: "line"
+      text: "Demo"
+    timeout: 15000
+# The whole card is on the screen: its first line, its last choice and its last lines.
+- assertVisible: "Waits for approval.*"
+- assertVisible:
+    id: "demo-1 option 2"
+- assertVisible: "Remove the old price tables"
+# The card has room only for the short form: the words of the loss, without the files, and a button for all of it.
+- assertNotVisible: "2023.json"
+- tapOn:
+    id: "show all"
+- assertVisible: "2023.json"
+- assertVisible: "902"
+- takeScreenshot: large-all
+- tapOn:
+    id: "show all done"
+- assertVisible:
+    id: "demo-1 option 0"

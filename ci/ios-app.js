@@ -34,7 +34,7 @@ if (!sim) {
   if (!type) { console.error('Xcode has no iPhone simulator. Add one in Xcode > Settings > Components.'); process.exit(1); }
   run('xcrun', ['simctl', 'create', NAME, type.identifier, runtime.identifier]); sim = devices().find((d) => d.name === NAME);
 }
-const started = sim.state !== 'Booted', work = temp('ios', Boolean(process.env.KEEP)), report = path.join(work, 'maestro.xml');
+const started = sim.state !== 'Booted', work = temp('ios', Boolean(process.env.KEEP));
 let flows = [], failed = [], missed = [];
 
 // The demo computer, and a new phone link of it. The app reaches it at 127.0.0.1, as a phone reaches a computer in its Wi-Fi.
@@ -62,11 +62,19 @@ try {
     '-derivedDataPath', path.join(work, 'build'), '-jobs', '2', 'CODE_SIGN_IDENTITY=-', 'CODE_SIGN_STYLE=Manual', 'DEVELOPMENT_TEAM=', ...(process.env.VERBOSE ? [] : ['-quiet'])])) {
     run('xcrun', ['simctl', 'install', sim.udid, path.join(work, 'build', 'Build', 'Products', 'Debug-iphonesimulator', 'TokTok.app')]);
     console.log(`\n== the Maestro flows of ios/maestro on the simulator ${NAME}`);
-    await low([maestro, '--device', sim.udid, 'test', path.join(ios, 'maestro'), '-e', `LINK=${link}`, '--format', 'junit', '--output', report,
-      '--test-output-dir', path.join(work, 'maestro'), '--debug-output', path.join(work, 'maestro-debug'), '--flatten-debug-output']);
     // Maestro says "passed" also when it found no flow. The report says how many ran.
-    const xml = existsSync(report) ? readFileSync(report, 'utf8') : '';
-    flows = [...xml.matchAll(/<testcase\b[^>]*\bname="([^"]*)"[^>]*?(\/>|>([\s\S]*?)<\/testcase>)/g)].map((m) => ({ name: m[1], ok: !/<(failure|error)\b/.test(m[3] ?? '') }));
+    const test = async (dir, out) => {
+      const file = path.join(work, `${out}.xml`);
+      await low([maestro, '--device', sim.udid, 'test', dir, '-e', `LINK=${link}`, '--format', 'junit', '--output', file,
+        '--test-output-dir', path.join(work, out), '--debug-output', path.join(work, `${out}-debug`), '--flatten-debug-output']);
+      const xml = existsSync(file) ? readFileSync(file, 'utf8') : '';
+      return [...xml.matchAll(/<testcase\b[^>]*\bname="([^"]*)"[^>]*?(\/>|>([\s\S]*?)<\/testcase>)/g)].map((m) => ({ name: m[1], ok: !/<(failure|error)\b/.test(m[3] ?? '') }));
+    };
+    flows = await test(path.join(ios, 'maestro'), 'maestro');
+    // The same app with the largest letters that are not for accessibility: a card must still fit the screen. The size goes back after.
+    console.log('\n== the Maestro flows of ios/maestro/large, with large letters');
+    run('xcrun', ['simctl', 'ui', sim.udid, 'content_size', 'extra-extra-extra-large']);
+    try { flows.push(...(await test(path.join(ios, 'maestro', 'large'), 'maestro-large'))); } finally { run('xcrun', ['simctl', 'ui', sim.udid, 'content_size', 'large']); }
     failed = flows.filter((f) => !f.ok);
     // What the computer got from the app. Maestro sees only the screen.
     if (flows.some((f) => f.ok && /pairs/.test(f.name))) {
