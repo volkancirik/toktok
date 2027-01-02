@@ -2,8 +2,10 @@
 // It needs a Mac with Xcode, xcodegen (brew install xcodegen) and Maestro (https://maestro.dev). "npm run test:ios-app -- --kit" checks only the format and the shared code, without a simulator.
 // It uses its own simulator, "toktok-check". Nothing goes to Apple, and Maestro sends no analytics. The app gets only an ad-hoc signature of this Mac, with no Apple account: iOS keeps no keychain entry for an app without a signature. The build goes in a temporary folder, and the project in ios/TokTok.xcodeproj, which git ignores.
 // The app pairs with a demo computer in this program: TokTok with made-up agents and its own home folder. Its phone link is on a made-up Tailscale address (::1), so it opens nothing in your network.
+// The demo announces itself as TokTok does in a Wi-Fi, but only on the loopback interface of this Mac: nothing goes into the Wi-Fi.
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
+import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,7 +40,7 @@ if (!sim) {
   run('xcrun', ['simctl', 'create', NAME, type.identifier, runtime.identifier]); sim = devices().find((d) => d.name === NAME);
 }
 const started = sim.state !== 'Booted', work = temp('ios', Boolean(process.env.KEEP));
-let flows = [], failed = [], missed = [];
+let flows = [], failed = [], missed = [], wrong = [];
 
 // The demo computer, and a new phone link of it. The app reaches it at 127.0.0.1 with TLS and the certificate of the demo, as a phone reaches a computer in its Wi-Fi.
 // OTHER is the same link with the fingerprint of another certificate: the app must refuse it.
@@ -49,6 +51,12 @@ await serve({ port, demo: true, wait: 200, find: { tailscale: async () => ({ ip:
 await mac.json('phone', { mode: 'tailscale' });
 const [, invite, tls] = /#(k=[0-9a-f]{8}\.[0-9a-f]{32})&tls=([0-9a-f]{64})$/.exec((await mac.json('phone', { invite: true })).url), link = `${base}/#${invite}&tls=${tls}`;
 const other = `${base}/#${invite}&tls=${tls.startsWith('ab') ? 'cd' : 'ab'}${tls.slice(2)}`;
+// GONE is an address where nothing listens: the old address of a computer that moved. The app finds the demo again by its announcement.
+// A false computer announces the same fingerprint, with another certificate. The app must send it nothing: no request gets to it.
+const { announce } = await import('../src/phone.js'), { makeCert } = await import('../src/tls.js'), gone = `http://127.0.0.1:${await freePort()}`;
+let falseAsks = 0; const stranger = makeCert(), decoy = https.createServer({ cert: stranger.cert, key: stranger.key }, (req, res) => { falseAsks++; res.end('{}'); });
+await new Promise((ok) => decoy.listen(0, '127.0.0.1', ok));
+const said = [announce({ ip: '127.0.0.1', port, tls, only: true }), announce({ ip: '127.0.0.1', port: decoy.address().port, tls, only: true, label: 'TokTok false', host: 'toktok-false.local' })];
 // One agent as the computer has it now.
 // An agent that is not there gives undefined after 20 seconds, so the check does not wait forever.
 const agent = (key) => new Promise((ok) => {
@@ -80,7 +88,7 @@ try {
     // Maestro says "passed" also when it found no flow. The report says how many ran.
     const test = async (dir, out) => {
       const file = path.join(work, `${out}.xml`);
-      await low([maestro, '--device', sim.udid, 'test', dir, '-e', `LINK=${link}`, '-e', `OTHER=${other}`, '--format', 'junit', '--output', file,
+      await low([maestro, '--device', sim.udid, 'test', dir, '-e', `LINK=${link}`, '-e', `OTHER=${other}`, '-e', `GONE=${gone}`, '--format', 'junit', '--output', file,
         '--test-output-dir', path.join(work, out), '--debug-output', path.join(work, `${out}-debug`), '--flatten-debug-output']);
       const xml = existsSync(file) ? readFileSync(file, 'utf8') : '';
       return [...xml.matchAll(/<testcase\b[^>]*\bname="([^"]*)"[^>]*?(\/>|>([\s\S]*?)<\/testcase>)/g)].map((m) => ({ name: m[1], ok: !/<(failure|error)\b/.test(m[3] ?? '') }));
@@ -106,6 +114,7 @@ try {
       const got = step && await mac.whole(`image?key=demo-7&n=${step.n}`, null, 10_000).catch(() => null), bytes = got?.status === 200 ? Buffer.from(got.data) : Buffer.alloc(0), side = jpegSize(bytes);
       if (!side || Math.max(...side) > 2000) missed.push(`the photo with your words (${side ? side.join(' x ') : 'no JPEG'})`);
     }
+    if (falseAsks) wrong.push(`the false computer got ${falseAsks} requests of the app`);
     if (flows.some((f) => f.ok && /buttons/.test(f.name))) {
       const snake = await agent('demo-3'), said = (t) => (snake?.steps ?? []).some((s) => s.kind === 'user' && s.text === t);
       for (const [bad, what] of [[(snake?.hearts ?? 0) < 1, 'the heart'], [!said('Run the tests again'), 'your message in the chat'], [!said('Explain it shorter'), 'the saved reply'], [!said('Make the tests faster'), 'the spoken message'], [!snake?.pinned, 'the pin'], [snake?.snoozed !== false, 'the wake of the snoozed card']]) {
@@ -115,11 +124,14 @@ try {
   }
   try { run('xcrun', ['simctl', 'uninstall', sim.udid, 'com.volkancirik.toktok']); } catch { /* the build failed, so the app is not there */ }
 } finally {
+  for (const a of said) a.stop();
+  decoy.close();
   if (started) run('xcrun', ['simctl', 'shutdown', sim.udid]);
 }
 for (const f of failed) console.error(`  failed: ${f.name}`);
 for (const m of missed) console.error(`  the computer did not get ${m}`);
-const ok = flows.length > 0 && !failed.length && !missed.length;
+for (const w of wrong) console.error(`  ${w}`);
+const ok = flows.length > 0 && !failed.length && !missed.length && !wrong.length;
 console.log(`\nMaestro flows: ${flows.length - failed.length} of ${flows.length} passed`);
 console.log(ok ? `ok: the iPhone app${FLOW ? ` (only ${FLOW}.yaml)` : ''}` : `The iPhone app check FAILED.${process.env.KEEP ? ` Pictures and logs: ${work}` : ' KEEP=1 keeps the pictures and logs of Maestro.'}`);
 process.exit(ok ? 0 : 1);

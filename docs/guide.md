@@ -263,6 +263,7 @@ Two things leave your computer when you turn this on:
 - `toktok phone` uses Tailscale if your own phone is in your Tailscale network. If not, it uses the Wi-Fi. To choose, use `toktok phone --tailscale` or `toktok phone --wifi`.
 - TokTok uses one way at a time. If you change it, the address of TokTok changes, so scan a new code with each phone.
 - The code is for one phone, and it works for 10 minutes. The phone keeps access until you remove it in Settings.
+- In a Wi-Fi, TokTok announces itself with Bonjour while phone access is on, so the TokTok app for iPhone finds your computer again when the router gives it a new address. Other devices in that Wi-Fi can see that TokTok runs on your computer, and its address. They see no agents. On Linux, avahi announces it in each network where avahi runs.
 - You can also connect a phone from the page: Settings, "Use TokTok on my phone".
 - "New key" in Settings ends the access of all phones.
 

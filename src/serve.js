@@ -29,7 +29,8 @@ export async function serve({ port, only, demo, find, ...more }) {
   const collector = demo ? new Demo({ getConfig }) : new Collector({ getConfig, state, save });
   const auth = new Auth({ key: token(), devices: demo ? [] : loadDevices(), save: (key) => { if (demo) return; if (key) saveToken(key); saveDevices(auth.devices); } });
   const quit = () => { if (!demo) saveState(state); process.exit(0); };
-  const phone = new Phone({ ...(find && { find }), make: (cert) => web.make(cert), port, getConfig: () => config, setConfig: (c) => keep({ ...config, ...c }) });
+  const tls = demo ? makeCert() : ownCert({ load: loadTls, save: saveTls });
+  const phone = new Phone({ ...(find && { find }), make: (cert) => web.make(cert), port, getConfig: () => config, setConfig: (c) => keep({ ...config, ...c }), fingerprint: tls.sha256 });
   let mine; const keys = () => (mine ??= (!demo && loadPush()) || (demo ? newKeys() : savePush(newKeys())));
   collector.watched = () => web.open() || web.slow() || push.wanted;
   // With "--only", TokTok shows one folder and nothing else.
@@ -40,7 +41,7 @@ export async function serve({ port, only, demo, find, ...more }) {
   // The Settings page cannot change these: a phone could use it to keep itself in.
   const setConfig = (c) => { keep({ ...config, ...c, ...(only && { onlyFolders: config.onlyFolders }), phone: config.phone, phoneNet: config.phoneNet, phoneSecure: config.phoneSecure, port: config.port }); return getConfig(); };
   const apps = demo ? null : new Apps({ lsof, allowed: (d) => collector.may(d), phone, known: (id) => auth.devices.some((d) => d.id === id), port }); phone.moved = () => apps?.check();
-  const web = createServer({ apps, computers, collector, auth, port, getConfig, setConfig, phone, push, awake, quit, demo, only: only ? path.resolve(only) : '', build: build(), tls: demo ? makeCert() : ownCert({ load: loadTls, save: saveTls }) });
+  const web = createServer({ apps, computers, collector, auth, port, getConfig, setConfig, phone, push, awake, quit, demo, only: only ? path.resolve(only) : '', build: build(), tls });
 
   await new Promise((ok, no) => web.make().once('error', no).listen(port, '127.0.0.1', ok));
   process.on('SIGTERM', quit); process.on('SIGINT', quit);

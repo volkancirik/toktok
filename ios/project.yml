@@ -36,10 +36,11 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.volkancirik.toktok
-        # Local addresses, for TLS with the own certificate of TokTok in your own network. The rest of the Info.plist comes from these keys.
+        # Local addresses, for TLS with the own certificate of TokTok in your own network, and the announcement of TokTok in the Wi-Fi. The rest of
+        # the Info.plist comes from these keys.
         INFOPLIST_FILE: App/Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: TokTok
-        INFOPLIST_KEY_NSLocalNetworkUsageDescription: TokTok connects to TokTok on your computer, in your own network, to show your agents.
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: TokTok connects to TokTok on your computer, in your own network, to show your agents. When the address of your computer changes, TokTok finds it again in the same Wi-Fi.
         INFOPLIST_KEY_NSCameraUsageDescription: TokTok reads the QR code of toktok phone with the camera. In the chat, you can also take a photo for your agent. It goes only to your computer.
         INFOPLIST_KEY_NSMicrophoneUsageDescription: When you tap the mic in the chat, TokTok hears your words and makes them text on this phone. It keeps no sound.
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: TokTok makes your words text on this phone only. No sound and no words go to Apple or to another place.

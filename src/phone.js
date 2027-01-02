@@ -1,6 +1,8 @@
 // Opens TokTok for your phone: in the same Wi-Fi, or over Tailscale.
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 
 const MAC = process.platform === 'darwin';
 const sh = (cmd, args) => new Promise((res) => execFile(cmd, args, { timeout: 3000, maxBuffer: 32e6 }, (e, out) => res(e ? '' : String(out))));
@@ -72,8 +74,27 @@ export async function wifi() {
 export const localName = async () => (MAC ? (await sh('/usr/sbin/scutil', ['--get', 'LocalHostName'])).trim() : '');
 export const firewall = async () => MAC && /State = [12]/.test(await sh('/usr/libexec/ApplicationFirewall/socketfilterfw', ['--getglobalstate']));
 
+// The app finds TokTok again in the Wi-Fi after the router gives this computer a new number. The system announces "_toktok._tcp" with the
+// address and the port where TokTok listens, and the start of the fingerprint of its certificate. Anybody in the Wi-Fi can make such an
+// announcement, so the app uses a new address only when the computer there shows the certificate of its link and the proof of its key.
+// The shell waits on its input. When the input closes, with stop() or when TokTok ends in any way, "kill 0" ends the shell and the
+// helper: all of its own process group, and nothing else. The group is its own (detached), so Ctrl+C in the terminal of TokTok does not end
+// the shell before the helper. The arguments go to the shell as "$@", never as code.
+// "only" keeps the announcement on this computer (the loopback interface), for the tests. On Linux, avahi has no choice of the network.
+const onPath = (cmd) => (process.env.PATH || '').split(path.delimiter).some((d) => d && existsSync(path.join(d, cmd)));
+export function announce({ ip, port, name, tls, only = false, label = 'TokTok', host = `toktok-${tls.slice(0, 8)}.local` }, { run = spawn, system = process.platform, has = onPath } = {}) {
+  const txt = ['v=1', `tls=${tls.slice(0, 16)}`];
+  const jobs = system === 'darwin' ? [['/usr/bin/dns-sd', '-i', only ? 'lo0' : name, '-P', label, '_toktok._tcp', 'local', String(port), host, ip, ...txt]]
+    : system === 'linux' && !only && has('avahi-publish') ? [['avahi-publish', '-a', '-R', host, ip], ['avahi-publish', '-s', '-H', host, label, '_toktok._tcp', String(port), ...txt]] : [];
+  const helpers = jobs.map((cmd) => {
+    const h = run('/bin/sh', ['-c', '"$@" & read -r _; kill 0', 'sh', ...cmd], { stdio: ['pipe', 'ignore', 'ignore'], detached: true });
+    h.on('error', () => {}); h.stdin.on('error', () => {}); return h;
+  });
+  return { stop: () => { for (const h of helpers) h.stdin.end(); } };
+}
+
 export class Phone {
-  constructor({ make, port, getConfig, setConfig, find = { wifi, tailscale, tailPhone, tailName, certificate }, name = localName }) { Object.assign(this, { make, port, getConfig, setConfig, find, name, at: null, state: 'off', odd: 0, lock: null, lockNext: 0, lockError: '' }); }
+  constructor({ make, port, getConfig, setConfig, find = { wifi, tailscale, tailPhone, tailName, certificate }, name = localName, fingerprint = '', tell = announce }) { Object.assign(this, { make, port, getConfig, setConfig, find, name, fingerprint, tell, at: null, state: 'off', odd: 0, lock: null, lockNext: 0, lockError: '', said: null }); }
 
   // Tailscale works from any place, so it comes first when your phone can use it.
   async best() { return (await this.find.tailscale()) && (['on', 'off'].includes(await this.find.tailPhone()) || !(await this.find.wifi())) ? 'tailscale' : 'wifi'; }
@@ -112,10 +133,12 @@ export class Phone {
     this.state = mode === 'off' ? 'off' : !a ? 'offline' : away ? 'away' : 'on';
     const ip = this.state === 'on' ? a.ip : null; this.error = null;
     if (ip === (this.at?.ip ?? null)) return;
-    if (this.server) { for (const s of [this.server, this.lock?.server]) { s?.close(); s?.closeAllConnections(); } this.server = this.at = this.lock = null; this.lockNext = 0; this.moved?.(); }
+    if (this.server) { for (const s of [this.server, this.lock?.server]) { s?.close(); s?.closeAllConnections(); } this.said?.stop(); this.server = this.at = this.lock = this.said = null; this.lockNext = 0; this.moved?.(); }
     if (!ip) return;
     const server = this.make(); this.host ??= await this.name();
-    try { await new Promise((ok, no) => server.once('error', no).listen(this.port, ip, ok)); this.server = server; this.at = { ...a, mode }; } catch (e) { this.state = 'offline'; this.error = e; }
+    try { await new Promise((ok, no) => server.once('error', no).listen(this.port, ip, ok)); this.server = server; this.at = { ...a, mode }; } catch (e) { this.state = 'offline'; this.error = e; return; }
+    // Over Tailscale the address stays the same, and no announcement goes through it.
+    if (mode === 'wifi' && this.fingerprint) this.said = this.tell({ ip, port: server.address().port, name: a.name, tls: this.fingerprint });
   }
 
   allows(ip) { return Boolean(this.at) && (this.at.mode === 'tailscale' ? isTailnet(ip) : sameNet(ip, this.at.ip, this.at.mask)); }
