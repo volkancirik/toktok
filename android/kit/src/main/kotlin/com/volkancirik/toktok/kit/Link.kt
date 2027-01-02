@@ -15,8 +15,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** A request to the computer. [timeoutMs] is null for the live events, which stay open. */
-class Request(val method: String, val url: String, val headers: Map<String, String>, val body: ByteArray?, val timeoutMs: Long?) {
+/** A request to the computer. [timeoutMs] is the longest wait for each read: for the live events, a wait for the next beat. */
+class Request(val method: String, val url: String, val headers: Map<String, String>, val body: ByteArray?, val timeoutMs: Long) {
   /** The path with its query, as the signature covers it. */
   val path: String get() = url.substringAfter("://").let { rest -> rest.indexOf('/').let { if (it < 0) "/" else rest.substring(it) } }
 }
@@ -87,6 +87,9 @@ class Link(val pairing: Pairing, private val userAgent: String, private val tran
     /** TokTok gives pictures of up to 12 MB (src/facts.js). */
     const val MOST_PICTURE = 16_000_000
 
+    /** The longest wait for the next line of the live events. The computer sends a beat each 20 seconds (src/server.js). */
+    const val STREAM_WAIT = 60_000L
+
     private val random = SecureRandom()
 
     /** The name of the app and the phone for the `User-Agent`. TokTok shows "Android phone" in its list of phones. */
@@ -109,7 +112,7 @@ class Link(val pairing: Pairing, private val userAgent: String, private val tran
     internal fun query(value: String) = Pairing.query(value)
   }
 
-  private fun request(method: String, path: String, body: ByteArray?, timeoutMs: Long?, sign: String? = null): Request {
+  private fun request(method: String, path: String, body: ByteArray?, timeoutMs: Long, sign: String? = null): Request {
     val headers = buildMap {
       put("User-Agent", userAgent)
       if (method == "POST") put("Content-Type", "application/json")
@@ -140,8 +143,9 @@ class Link(val pairing: Pairing, private val userAgent: String, private val tran
     val s = session ?: hello()
     n += 1
     val full = until?.let { path + (if ('?' in path) "&" else "?") + "until=${it + ahead}" } ?: path
-    // The live events stay open. Each other request gets an answer soon, or it failed.
-    val timeout = if (path.startsWith("/api/v1/stream")) null else wait(body, long)
+    // The live events stay open, and the computer sends a beat each 20 seconds: after 60 seconds without one, the line is dead, as in the
+    // iPhone app. Each other request gets an answer soon, or it failed.
+    val timeout = if (path.startsWith("/api/v1/stream")) STREAM_WAIT else wait(body, long)
     val sign = Signer.header(pairing.id, pairing.key, s, n, method, full, body?.toString(Charsets.UTF_8) ?: "")
     request(method, full, body, timeout, sign)
   }

@@ -37,7 +37,7 @@ class FakeComputer(val key: String = "deadbeef".repeat(4), val id: String = "0a1
   var events = listOf<String>()
   var stays = false
 
-  data class Signed(val path: String, val n: Long, val body: String, val agent: String?, val timeout: Long?)
+  data class Signed(val path: String, val n: Long, val body: String, val agent: String?, val timeout: Long)
 
   val signed = mutableListOf<Signed>()
 
@@ -211,7 +211,7 @@ class LinkTest {
     assertEquals(listOf("claude:1", "codex:2"), feeds[1].agents.map { it.key })
     assertEquals(Agent.Group.Waiting, feeds[1].agents[0].group)
     assertEquals("/api/v1/stream?parts=1", c.signed.single().path)
-    assertEquals(null, c.signed.single().timeout)
+    assertEquals(Link.STREAM_WAIT, c.signed.single().timeout)
   }
 
   @Test

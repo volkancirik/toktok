@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.HostnameVerifier
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLException
 import javax.net.ssl.SSLSession
 import javax.net.ssl.SSLSocketFactory
 import javax.net.ssl.X509TrustManager
@@ -34,6 +35,11 @@ import kotlinx.coroutines.withContext
  * because nobody else signed the certificate of TokTok. A coroutine that stops closes its connection at once.
  */
 class WebTransport(pin: String? = null) : Transport {
+  companion object {
+    /** The largest answer: a picture of [Link.MOST_PICTURE] bytes, with room to spare. */
+    const val MOST_ANSWER = Link.MOST_PICTURE + 1_000_000
+  }
+
   private val pin = pin?.let(::Pin)
   private val sockets: SSLSocketFactory? = this.pin?.let { p -> SSLContext.getInstance("TLS").apply { init(null, arrayOf(p), null) }.socketFactory }
 
@@ -49,13 +55,16 @@ class WebTransport(pin: String? = null) : Transport {
     // A redirect could send the request to another host.
     c.instanceFollowRedirects = false
     c.connectTimeout = 15_000
-    c.readTimeout = r.timeoutMs?.toInt() ?: 0
+    c.readTimeout = r.timeoutMs.toInt()
     for ((k, v) in r.headers) c.setRequestProperty(k, v)
     return c
   }
 
-  /** A refused certificate ends the request with an error of TLS. Then the words say why. */
-  private fun problem(e: Exception): Exception = if (pin?.refused == true) Problem.OtherCertificate() else e
+  /**
+   * A refused certificate ends the request with an error of TLS. Then the words say why. Another error, such as a computer that does not
+   * answer, keeps its own words, also after a refusal of an earlier request.
+   */
+  private fun problem(e: Exception): Exception = if (e is SSLException && pin?.refused == true) Problem.OtherCertificate() else e
 
   /** Runs [job] on a thread for network work, and closes the connection when the coroutine stops before the job ends. */
   private suspend fun <T> guarded(c: HttpURLConnection, job: () -> T): T = coroutineScope {
@@ -92,18 +101,33 @@ class WebTransport(pin: String? = null) : Transport {
 
   private fun answer(c: HttpURLConnection, status: Int): InputStream? = if (status >= 400) c.errorStream else c.inputStream
 
+  /** All of an answer, up to [MOST_ANSWER]. A device that sends more, before or after the proof, cannot fill the memory of the phone. */
+  private fun read(c: HttpURLConnection, input: InputStream): ByteArray {
+    fun large() = Problem.Refused("The computer sent an answer that is too large for the phone.")
+    if (c.contentLengthLong > MOST_ANSWER) throw large()
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(16_384)
+    while (true) {
+      val count = input.read(buffer)
+      if (count < 0) return out.toByteArray()
+      if (out.size() + count > MOST_ANSWER) throw large()
+      out.write(buffer, 0, count)
+    }
+  }
+
   override suspend fun send(r: Request): Response {
     val c = open(r)
     return guarded(c) {
       val status = start(c, r)
-      val body = try { answer(c, status)?.use { it.readBytes() } ?: ByteArray(0) } catch (e: Exception) { throw problem(e) }
+      val body = try { answer(c, status)?.use { read(c, it) } ?: ByteArray(0) } catch (e: Exception) { throw problem(e) }
       Response(status, body)
     }
   }
 
   override suspend fun stream(r: Request): Lines {
     val c = open(r)
-    val status = guarded(c) { start(c, r) }
+    // A coroutine that stops just after the answer came would leave the line open with nobody who reads it.
+    val status = try { guarded(c) { start(c, r) } } catch (e: Throwable) { Thread({ c.disconnect() }, "toktok-close").start(); throw e }
     return object : Lines {
       override val status = status
 

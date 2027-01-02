@@ -92,9 +92,11 @@ data class Pairing(val id: String, val key: String, val base: String, val tls: S
       // A user name or a password in the address.
       if ('@' in authority) throw Refused(Refusal.NotALink)
       val (rawHost, port) = hostAndPort(authority) ?: throw Refused(Refusal.NotALink)
-      // The name is read with %2F, %23 or %3F as / # ?, and then the address would go to another host. The server refuses these too.
+      // The name is read with %2F, %23, %3F or %3A as / # ? :, and then the address would go to another host. The server refuses these too.
+      // A letter written as %6D is that letter. The : and the brackets of an IPv6 address are good only as they are, not as %XX.
       val host = decode(rawHost)?.lowercase() ?: throw Refused(Refusal.NotALink)
-      if (host.isEmpty() || !host.all { it in 'a'..'z' || it in '0'..'9' || it in ".-:[]" }) throw Refused(Refusal.NotALink)
+      val plain = '%' !in rawHost
+      if (host.isEmpty() || !host.all { it in 'a'..'z' || it in '0'..'9' || it in ".-" || (plain && it in ":[]") }) throw Refused(Refusal.NotALink)
       val f = fragment.matchEntire(hash) ?: throw Refused(Refusal.NotALink)
       val tls = f.groups[3]?.value
       // With https the certificate of Tailscale is the one to trust, so a fingerprint is only for http.

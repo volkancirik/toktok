@@ -266,6 +266,12 @@
    "why": "link"
   },
   {
+   "about": "a : in the name, written as %3A, would send the key to another host",
+   "link": "https://evil.example%3A.ts.net/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef",
+   "ok": false,
+   "why": "link"
+  },
+  {
    "about": "a letter written as %6D is that letter",
    "link": "https://na%6De.example.ts.net/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef",
    "ok": true,

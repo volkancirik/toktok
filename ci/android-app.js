@@ -39,16 +39,29 @@ if (!run(path.join(sdk, 'emulator', 'emulator'), ['-list-avds']).split('\n').inc
 // The flows test the build that ships: small, after R8, but with the debug key (the build type "check").
 await step('Android Lint and the build of the app', () => gradle(':app:lintDebug', ':app:assembleCheck'));
 
-// The emulator: started if this virtual phone is off, and shut down at the end only if this check started it.
+// The emulator: started if this virtual phone is off, and shut down only if this check started it, also when the check fails or you stop it.
 const name = (s) => { try { return adb('-s', s, 'shell', 'getprop', 'ro.boot.qemu.avd_name'); } catch { return ''; } };
-const running = () => adb('devices').split('\n').slice(1).map((l) => l.split('\t')).filter((p) => p[1] === 'device').map((p) => p[0]).find((s) => name(s) === AVD);
-let serial = running(), emulator = null;
+const ready = () => adb('devices').split('\n').slice(1).map((l) => l.split('\t')).filter((p) => p[1] === 'device').map((p) => p[0]);
+let serial = ready().find((s) => name(s) === AVD), emulator = null, own = [], down = false;
 const started = !serial;
+// It runs in the event 'exit', so it must not wait: also after process.exit() or an error. One time is enough.
+const shutDown = () => {
+  if (down || !emulator || emulator.exitCode !== null || emulator.signalCode !== null) return;
+  down = true;
+  try { adb('-s', own[0], 'emu', 'kill'); } catch { emulator.kill(); }
+};
+process.on('exit', shutDown);
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(130));
 if (started) {
   const port = 5600 + 2 * Math.floor(Math.random() * 40);
+  own = [`emulator-${port}`, `127.0.0.1:${port + 1}`];
   emulator = spawn('nice', ['-n', '15', path.join(sdk, 'emulator', 'emulator'), '-avd', AVD, '-port', String(port), '-no-window', '-no-audio', '-no-boot-anim', '-no-snapshot', '-no-metrics'], { stdio: 'ignore', env: quiet });
-  // The emulator tells adb where it is. An older adb finds it only with connect.
-  const look = () => { try { return running() ?? (adb('connect', `127.0.0.1:${port + 1}`), running()); } catch { return undefined; } };
+  // Only this emulator, by its port: a copy of the same virtual phone that another check started is not this one. The emulator tells adb
+  // where it is; an older adb finds it only with connect.
+  const look = () => {
+    if (emulator.exitCode !== null) throw new Error(`The emulator stopped at once. Does another check use the virtual phone "${AVD}"?`);
+    try { const on = ready(); return own.find((s) => on.includes(s)) ?? (adb('connect', own[1]), own.find((s) => ready().includes(s))); } catch { return undefined; }
+  };
   serial = await until('the emulator starts', look, 180000);
 }
 // Maestro finds only the phones of the adb server on port 5037 and of the ports 5555 to 5585. So it goes straight to the adb port of this
@@ -109,8 +122,7 @@ try {
     if (fontScale && fontScale !== 'null') shell('settings', 'put', 'system', 'font_scale', fontScale);
     if (reversed !== null) adb('-s', serial, 'reverse', '--remove', `tcp:${port}`);
   } catch { /* the emulator ended */ }
-  // Only the emulator of this check, by its own process: adb can stop only an emulator that it found by itself.
-  if (started) { try { adb('-s', serial, 'emu', 'kill'); } catch { emulator?.kill(); } }
+  shutDown();
 }
 for (const f of failed) console.error(`  failed: ${f.name}`);
 for (const m of missed) console.error(`  the computer did not get ${m}`);

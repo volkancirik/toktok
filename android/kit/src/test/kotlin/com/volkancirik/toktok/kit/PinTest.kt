@@ -80,11 +80,45 @@ class PinTest {
     assertEquals(1, asks())
   }
 
+  /** After a refusal of another certificate, a computer that does not answer is not "another certificate": the app must try again. */
+  @Test
+  fun aWrongCertificateDoesNotChangeTheWordsOfALaterError() = runBlocking {
+    val (ctx, _) = certificate("own")
+    val (port, _) = server(ctx)
+    val (_, other) = certificate("other")
+    val t = WebTransport(other)
+    assertFailsWith<Problem.OtherCertificate> { t.send(request(port)) }
+    servers.forEach { it.stop(0) }
+    val e = assertFailsWith<Exception> { t.send(request(port)) }
+    assertTrue(e !is Problem.OtherCertificate, "got $e")
+  }
+
+  /** A device at the address cannot fill the memory of the phone with one answer. */
+  @Test
+  fun anAnswerThatIsTooLargeIsRefused() = runBlocking {
+    val (ctx, sha) = certificate("own")
+    val s = HttpsServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+    s.httpsConfigurator = HttpsConfigurator(ctx)
+    val chunk = ByteArray(1_000_000) { 'a'.code.toByte() }
+    s.createContext("/said") { x -> x.sendResponseHeaders(200, WebTransport.MOST_ANSWER + 1L); x.responseBody.use { it.write(chunk) } }
+    // Without a length: the app stops reading at the limit.
+    s.createContext("/long") { x ->
+      x.sendResponseHeaders(200, 0)
+      try { x.responseBody.use { o -> repeat(WebTransport.MOST_ANSWER / chunk.size + 2) { o.write(chunk) } } } catch (_: java.io.IOException) {}
+    }
+    s.start()
+    servers.add(s)
+    for (path in listOf("/said", "/long")) {
+      val e = assertFailsWith<Problem.Refused> { withTimeout(20_000) { WebTransport(sha).send(request(s.address.port, path)) } }
+      assertTrue("too large" in e.words, e.words)
+    }
+  }
+
   @Test
   fun theLiveEventsComeLineByLineAlsoTheEmptyOne() = runBlocking {
     val (ctx, sha) = certificate("own")
     val (port, _) = server(ctx)
-    val lines = WebTransport(sha).stream(request(port, "/api/v1/stream").let { Request(it.method, it.url, it.headers, null, null) })
+    val lines = WebTransport(sha).stream(request(port, "/api/v1/stream").let { Request(it.method, it.url, it.headers, null, Link.STREAM_WAIT) })
     assertEquals(200, lines.status)
     // The line stays open after the event: the app takes the first two lines and stops, so the connection closes.
     val got = withTimeout(5_000) { lines.lines.take(2).toList() }

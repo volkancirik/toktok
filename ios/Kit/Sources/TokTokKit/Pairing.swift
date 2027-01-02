@@ -77,8 +77,10 @@ public struct Pairing: Equatable, Sendable {
       let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
       url.user == nil, url.password == nil,
       let host = url.host?.lowercased(), !host.isEmpty,
-      // The system gives the name with %2F, %23 or %3F read as / # ?, and then the address goes to another host. The server refuses these too.
-      host.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || ".-:[]".contains($0)) }),
+      // The system gives the name with %2F, %23, %3F or %3A read as / # ? :, and then the address goes to another host. The server refuses
+      // these too. A letter written as %6D is that letter. The : and the brackets of an IPv6 address are good only as they are, not as %XX.
+      let written = url.percentEncodedHost,
+      host.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || ".-".contains($0) || (!written.contains("%") && ":[]".contains($0))) }),
       let fragment = url.percentEncodedFragment,
       let match = fragment.wholeMatch(of: /k=([0-9a-f]{8})\.([0-9a-f]{32})(?:&tls=([0-9a-f]{64}))?/),
       // With https the certificate of Tailscale is the one to trust, so a fingerprint is only for http.
