@@ -28,6 +28,31 @@ public struct Pairing: Equatable, Sendable {
   /// The link again, as the keychain keeps it.
   public var link: String { "\(base)/#k=\(id).\(key)" + (tls.map { "&tls=\($0)" } ?? "") }
 
+  /// The screens of the TokTok page that the app opens inside it, as `SCREENS` in public/app.js. A test checks that they are the same.
+  public enum Screen: String, CaseIterable, Sendable {
+    case terminal, changes, files, apps, points, next, limits, me, inbox, projects
+
+    /// The screen shows one agent.
+    public var ofAgent: Bool { ![.limits, .me, .inbox, .projects].contains(self) }
+  }
+
+  /// The page shows the key to its own script. So the app opens it only with encryption: TLS with the fingerprint of the link, https,
+  /// or an address of Tailscale (100.64.0.0/10, or a name of *.ts.net), which encrypts all its traffic. An old link for plain http in the
+  /// Wi-Fi gives no page: a person in the same Wi-Fi could change the script.
+  public var safePage: Bool {
+    guard tls == nil else { return true }
+    guard let u = URLComponents(string: base), let host = u.host?.lowercased() else { return false }
+    if u.scheme == "https" || host.hasSuffix(".ts.net") { return true }
+    let part = host.split(separator: ".", omittingEmptySubsequences: false).map { Int($0) }
+    guard part.count == 4, let a = part[0], let b = part[1] else { return false }
+    return a == 100 && (64...127).contains(b)
+  }
+
+  /// The address of one screen of the page. The key is in the part after #, which the web view does not send.
+  public func page(_ screen: Screen, agent: String? = nil) -> URL? {
+    URL(string: "\(address)/#k=\(id).\(key)" + (agent.map { "&a=\(Link.query($0))" } ?? "") + "&open=\(screen.rawValue)")
+  }
+
   /// Why a link is not good.
   public enum Refusal: Error, Equatable, Sendable {
     /// The text is not a link of TokTok.

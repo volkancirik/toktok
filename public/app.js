@@ -17,6 +17,10 @@ const mark = (a) => `${a.group === 'idle' ? 'done' : a.group}|${a.since}|${a.men
 
 // The address brings the key once, after the "#", which a browser never sends. Then this browser keeps it for this page only.
 const HOME = ['127.0.0.1', 'localhost'].includes(location.hostname), FAR = /^100\./.test(location.hostname) || location.protocol === 'https:', hash = new URLSearchParams(location.hash.slice(1)), given = hash.get('k')?.match(/^\w+\.[0-9a-f]+$/)?.[0], who = given || localStorage.getItem('toktok-key') || '';
+// Inside the iPhone app: the app shows one screen of this page (#k=…&a=<agent>&open=<screen>), and closes when you close it. The app has its own notifications.
+const SCREENS = ['terminal', 'changes', 'files', 'apps', 'points', 'next', 'limits', 'me', 'inbox', 'projects'];
+const APP = Boolean(window.webkit?.messageHandlers?.toktok), tellApp = (what) => window.webkit?.messageHandlers?.toktok?.postMessage(what);
+document.documentElement.classList.toggle('app', APP);
 const PHONE = !HOME && matchMedia('(pointer: coarse)').matches, ICON = Boolean(navigator.standalone) || matchMedia('(display-mode: standalone)').matches, APPLE = /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 if (given) localStorage.setItem('toktok-key', given);
 // The service worker answers from a notification without this page, so it needs the key too. The key stays in this browser, as in localStorage.
@@ -26,7 +30,7 @@ function keep(key) {
   db.onsuccess = () => { const s = db.result.transaction('keys', 'readwrite').objectStore('keys'); if (key) s.put(key, 'who'); else s.delete('who'); };
 }
 keep(who);
-S.want = hash.get('a');                                      // a tap on a notification opens the page with the name of an agent
+S.want = APP ? null : hash.get('a'); const screen = APP ? SCREENS.find((n) => n === hash.get('open')) : undefined; S.open = screen ? { name: screen, key: hash.get('a') } : null;      // the name comes from the list, not from the address                                      // a tap on a notification opens the page with the name of an agent
 // On a phone the key stays in the address, because a home screen icon keeps only the address.
 if (HOME || who) history.replaceState(null, '', HOME ? '/' : `/#k=${who}`);
 addEventListener('hashchange', () => location.reload());
@@ -48,7 +52,7 @@ const rows = (list, f) => (Array.isArray(list) ? list : []).flatMap((x) => { try
 const attempt = (p) => p.catch((e) => { toast(e.message || 'TokTok does not answer.'); return null; });
 
 let toastTimer;
-function toast(text, stay) { const t = $('toast'); t.textContent = text; t.hidden = false; clearTimeout(toastTimer); if (!stay) toastTimer = setTimeout(() => (t.hidden = true), Math.max(2600, text.length * 55)); }
+function toast(text, stay) { if (APP) tellApp(`note:${text}`); const t = $('toast'); t.textContent = text; t.hidden = false; clearTimeout(toastTimer); if (!stay) toastTimer = setTimeout(() => (t.hidden = true), Math.max(2600, text.length * 55)); }
 // A page that comes over plain http has no clipboard of its own.
 async function copy(text) {
   if (navigator.clipboard) return navigator.clipboard.writeText(text);
@@ -85,6 +89,7 @@ function plan() {
 
 let settling = 0;
 function render() {
+  if (APP) return;                                              // the app shows the cards, so the feed of the page stays empty
   const list = plan(), h = feed.clientHeight, before = feed.scrollTop, oldIndex = [...feed.children].findIndex((c) => c.dataset.key === currentKey());
   for (const [k, c] of cards) if (!list.includes(k)) { c.stop(); c.room?.disconnect(); c.root.remove(); cards.delete(k); }
   list.forEach((k, i) => {
@@ -101,7 +106,8 @@ function render() {
 
 function activate() {
   const k = currentKey();
-  for (const [key, c] of cards) key === k && !S.page && !S.term ? c.play() : c.stop();
+  // Inside the app, the feed of the page stays still behind the screen: the app shows the cards, and says which ones you saw.
+  for (const [key, c] of cards) key === k && !S.page && !S.term && !APP ? c.play() : c.stop();
 }
 
 // Called when a scroll comes to rest on a card.
@@ -125,6 +131,8 @@ const still = () => { const h = feed.clientHeight; return h > 0 && Math.abs(feed
 function go(by) { settle(); const i = Math.round(feed.scrollTop / feed.clientHeight) + by; if (i >= 0 && i < feed.children.length) feed.scrollTo({ top: i * feed.clientHeight, behavior: 'smooth' }); }
 
 function jump(key) {
+  // Inside the app, a tap on an agent opens its card in the app.
+  if (APP) return S.byKey.has(key) && tellApp(`agent:${key}`);
   closePage(); closeSheet(); closeTerm(); $('banner').hidden = true;
   const a = S.byKey.get(key);
   if (!a) return;
@@ -350,7 +358,15 @@ function openSheet(title, tall, ...kids) {
   s.replaceChildren(el('header', {}, title, el('button.x', { onclick: closeSheet, 'aria-label': 'Close' }, icon('x', 20))), ...kids.flat().filter(Boolean)); return s;
 }
 // Words that you typed stay as a draft. A new version of the page waits until you close the chat.
-function closeSheet() { S.chat?.keep(); silence(); if ($('sheet').contains(document.activeElement)) document.activeElement.blur(); S.chat = null; S.sheet = null; S.phoneSheet = null; $('sheet').hidden = true; $('shade').hidden = true; }
+function closeSheet() { S.chat?.keep(); silence(); if ($('sheet').contains(document.activeElement)) document.activeElement.blur(); S.chat = null; S.sheet = null; S.phoneSheet = null; $('sheet').hidden = true; $('shade').hidden = true; closed(); }
+// The screens that the iPhone app opens. An agent that closed gives "gone", and the app says so.
+function openScreen(name, a) {
+  if (PAGES[name]) openPage(name); else if (!a) return tellApp('gone');
+  else ({ terminal: openTerm, changes: openChanges, files: openFiles, apps: openApps, points: openPoints, next: openNext })[name](a);
+  S.shown = true; tellApp('open');
+}
+// After a close, one screen can open the next one. When nothing of the page is open at the end, the app closes it.
+function closed() { if (APP && S.shown) queueMicrotask(() => { if (!S.sheet && !S.page && !S.term) tellApp('closed'); }); }
 // A new version of the page loads at a quiet moment: nothing is open, nothing goes out, and you did nothing for 10 seconds. Typed words come back after it. A chosen picture would be lost, so the page waits for it.
 function update() {
   if (!S.reload || S.chat || S.term || S.page || !$('sheet').hidden || S.sending > 0 || (!document.hidden && Date.now() - (S.touched ?? 0) < 10000) || [...S.drafts.values()].some((d) => d.photo)) return false;
@@ -625,7 +641,7 @@ function removeCopy(c, on, then) {
 /* ---------- pages ---------- */
 const PAGES = { inbox: inboxPage, projects: projectsPage, me: mePage, limits: limitsPage };
 function openPage(name, arg) { closeSheet(); $('screen').classList.add('paged'); S.page = { name, arg, was: '' }; $('page').hidden = false; $('page').scrollTop = 0; drawPage(true); drawNav(); activate(); }
-function closePage() { if (!S.page) return; S.page = null; $('screen').classList.remove('paged'); $('page').hidden = true; $('page').replaceChildren(); drawNav(); activate(); }
+function closePage() { if (!S.page) return; S.page = null; $('screen').classList.remove('paged'); $('page').hidden = true; $('page').replaceChildren(); drawNav(); activate(); closed(); }
 const drawPage = holdWhileDown(window, (t) => $('page').contains(t), (force) => { if (S.page && (force || S.page.name !== 'me')) PAGES[S.page.name](S.page.arg, force); });
 
 function inboxPage(focus) {
@@ -719,8 +735,9 @@ function mePage() {
   $('page').replaceChildren(el('h2', {}, 'Settings'),
     ...(S.own ? [el('h4', {}, 'Your phone'), row('Use TokTok on my phone', S.phoneState === 'away' ? 'Closed, because this computer is in another network' : S.phones ? `${count(S.phones, 'device')} with access` : 'In the same Wi-Fi, or over Tailscale', el('button.do', { onclick: openPhone }, S.phones ? 'Change' : 'Set up')), ...(S.awake ? [sw('awake', 'Keep this Mac awake', 'While a phone has access. Keep the lid open. Without the power cable, it stops at 20% battery')] : []), ...(S.demo ? [] : [row('Key', 'A new key ends the access of all phones, of other computers, and of all other open pages', renew)])] : []),
     ...(S.own || S.computers.length ? [el('h4', {}, 'Other computers'), S.own ? row('Agents of my other computers', S.computers.length ? S.computers.map((c) => c.name).join(', ') : 'All in one feed, also on your phone', el('button.do', { onclick: openComputers }, S.computers.length ? 'Change' : 'Set up')) : el('div', {}, S.computers.map((c) => row(c.name, computerState(c))))] : []),
-    ...(canNotify ? [el('h4', {}, 'Notifications'), ...(perm === 'granted' ? [sw('notify', 'Mac notifications', 'When an agent needs you and you do not look at this page. Keep it open in a tab'), sw('notifyDone', 'Also when an agent finishes')] : [row('Mac notifications', perm === 'denied' ? 'Your browser blocks them. Change this in its settings for 127.0.0.1' : 'When an agent needs you and you do not look at this page', perm === 'default' ? el('button.do', { onclick: allowNotify }, 'Turn on') : '')])] : HOME ? [] : [el('h4', {}, 'This phone'), ...pushRows(row, toggle)]),
-    el('h4', {}, 'Look'), row('Colors', 'Only in this browser', sel(theme(), THEMES, useTheme)), el('p.note', {}, 'Solarized, Nord, Gruvbox, Tokyo Night, Catppuccin, Dracula, Rosé Pine, One Light and GitHub are the colors of their own projects.'),
+    ...(canNotify ? [el('h4', {}, 'Notifications'), ...(perm === 'granted' ? [sw('notify', 'Mac notifications', 'When an agent needs you and you do not look at this page. Keep it open in a tab'), sw('notifyDone', 'Also when an agent finishes')] : [row('Mac notifications', perm === 'denied' ? 'Your browser blocks them. Change this in its settings for 127.0.0.1' : 'When an agent needs you and you do not look at this page', perm === 'default' ? el('button.do', { onclick: allowNotify }, 'Turn on') : '')])] : HOME || APP ? [] : [el('h4', {}, 'This phone'), ...pushRows(row, toggle)]),
+    // Inside the app, the page keeps nothing after it closes, and the app has its own notifications.
+    ...(APP ? [] : [el('h4', {}, 'Look'), row('Colors', 'Only in this browser', sel(theme(), THEMES, useTheme)), el('p.note', {}, 'Solarized, Nord, Gruvbox, Tokyo Night, Catppuccin, Dracula, Rosé Pine, One Light and GitHub are the colors of their own projects.')]),
     el('h4', {}, 'Buttons'), ...[['heart', 'Heart'], ['doubleTap', 'Double tap'], ['comment', 'Comment'], ['save', 'Bookmark'], ['share', 'Share'], ['picture', 'Profile picture']].map(([k, t]) => row(t, '', sel(c.buttons[k], every, (v) => save({ buttons: { ...S.config.buttons, [k]: v } })))),
     row('Thumbs up sends', '', txt('thumbsText')), row('Continue sends', '', txt('continueText')), lines('savedReplies', 'Saved replies', 'One on each line. In Chat, one tap sends one'),
     el('h4', {}, 'Order of the feed'), order, row('Agents that wait', 'Which one comes first', sel(c.waitingFirst, [['oldest', 'Longest wait'], ['newest', 'Newest']], (v) => save({ waitingFirst: v }))),
@@ -777,14 +794,14 @@ const seenSoon = () => { for (const ms of [0, 150, 400, 800, 1500]) setTimeout(s
 visualViewport?.addEventListener('resize', seenPart); visualViewport?.addEventListener('scroll', seenPart);
 addEventListener('resize', () => { if (S.term) { S.term.was = ''; seenSoon(); } });
 addEventListener('focusin', (e) => { if (S.term && $('term').contains(e.target)) seenSoon(); });
-function closeTerm() { if (!S.term) return; clearTimeout(S.term.timer); S.term = null; if ($('term').contains(document.activeElement)) document.activeElement.blur(); $('term').hidden = true; $('phone').classList.remove('wide'); activate(); }
+function closeTerm() { if (!S.term) return; clearTimeout(S.term.timer); S.term = null; if ($('term').contains(document.activeElement)) document.activeElement.blur(); $('term').hidden = true; $('phone').classList.remove('wide'); activate(); closed(); }
 
 /* ---------- sound, banner, nav ---------- */
 let audio;
 addEventListener('pointerdown', () => { audio ||= new AudioContext(); audio.resume(); }, { capture: true });
 addEventListener('keydown', () => { audio ||= new AudioContext(); audio.resume(); }, { capture: true });
 function ding() {
-  if (!audio || audio.state !== 'running') return;
+  if (APP || !audio || audio.state !== 'running') return;
   [[880, 0], [1318.5, .11]].forEach(([f, d]) => { const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + d; o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.16, t + .012); g.gain.exponentialRampToValueAtTime(.0001, t + .42); o.connect(g).connect(audio.destination); o.start(t); o.stop(t + .45); });
 }
 let bannerTimer;
@@ -815,6 +832,7 @@ function onData(snap) {
   document.title = waits.size ? `(${waits.size}) TokTok` : 'TokTok';
   render(); drawNav(); drawChat(); drawPage();
   if (S.want && !snap.loading) { const k = S.want; S.want = null; jump(k); }
+  if (S.open && !snap.loading) { const { name, key } = S.open; S.open = null; openScreen(name, S.byKey.get(key)); }
   if (S.push?.on && S.badge !== waits.size) { S.badge = waits.size; navigator.setAppBadge?.(waits.size).catch(() => {}); }
   const err = (snap.errors || []).join(); if (err !== S.err) { S.err = err; if (err && S.agents.length) toast(snap.errors[0]); }
 }
@@ -836,6 +854,7 @@ async function connect() {
   }
 }
 function locked() {
+  tellApp('locked');
   localStorage.removeItem('toktok-key'); keep(''); S.reload = false; closeTerm(); closeSheet(); closePage(); S.drafts.clear(); sessionStorage.removeItem('toktok-drafts'); $('screen').classList.add('locked'); $('toast').hidden = true; for (const c of cards.values()) c.stop(); cards.clear(); S.agents = [];      // no old text stays on a phone without access
   const say = (t, ...p) => feed.replaceChildren(el('section.card.end', {}, el('div.big', {}, t), p));
   if (HOME) say('Open TokTok from a terminal', el('p', {}, 'Run this command. It opens the page with your key.'), el('code.cmdline', {}, 'toktok')); else say('This phone has no access', el('p', {}, 'Run this command on your computer, and scan the code with the camera of the phone.'), el('code.cmdline', {}, 'toktok phone'));
@@ -857,7 +876,7 @@ async function allowNotify() {
 
 /* ---------- notifications on a phone ---------- */
 // The browser gives them only to a page with an encrypted address, and an iPhone gives them only to a page on the Home Screen.
-const canPush = !HOME && isSecureContext && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const canPush = !HOME && !APP && isSecureContext && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 if (canPush) {
   navigator.serviceWorker.register('/sw.js').catch((e) => console.error(e.message));
   navigator.serviceWorker.addEventListener('message', (e) => { S.want = e.data.open; if (S.byKey.has(S.want)) { S.want = null; jump(e.data.open); } });
@@ -968,7 +987,7 @@ navigator.getBattery?.().then((b) => { const d = () => $('battery').replaceChild
 addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
   if (e.key === 'Escape') { S.term ? closeTerm() : !$('sheet').hidden ? closeSheet() : closePage(); return; }
-  if (S.term || S.page || !$('sheet').hidden) return;
+  if (S.term || S.page || !$('sheet').hidden || APP) return;      // inside the app, the keys do not answer a card that you do not see
   if (still()) settle(); const a = S.byKey.get(currentKey()), n = +e.key;
   if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); go(1); } else if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); go(-1); }
   else if (e.key === 'u') openPage('limits');      // no card needed
@@ -980,6 +999,6 @@ addEventListener('keydown', (e) => {
 });
 async function begin() {
   if (!who) return locked();
-  for (;;) try { const r = await api('config'); Object.assign(S, { name: r.name, computers: S.computers ?? [], config: r.config, kinds: r.kinds, own: r.own, phones: r.phones, awake: r.awake }); if (r.demo) { S.demo = true; $('demo').hidden = false; } drawNav(); connect(); if (!HOME) settlePhone(r.nice).catch((e) => console.error(e.message)); return; } catch (e) { if (e.code === 'key') return locked(); toast(e.message); await new Promise((r) => setTimeout(r, 2000)); }
+  for (;;) try { const r = await api('config'); Object.assign(S, { name: r.name, computers: S.computers ?? [], config: r.config, kinds: r.kinds, own: r.own, phones: r.phones, awake: r.awake }); if (r.demo) { S.demo = true; $('demo').hidden = false; } drawNav(); connect(); if (!HOME && !APP) settlePhone(r.nice).catch((e) => console.error(e.message)); return; } catch (e) { if (e.code === 'key') return locked(); toast(e.message); await new Promise((r) => setTimeout(r, 2000)); }
 }
 begin();

@@ -11,6 +11,10 @@ struct FeedView: View {
   @State private var own: Own?
   @State private var chat: ChatOf?
   @State private var full: Full?
+  /// A screen of the TokTok page, inside the app.
+  @State private var web: Web?
+  /// The agent that you tapped in the page. A snoozed one comes back to the feed a moment after the wake.
+  @State private var want: String?
 
   /// All of the text of an approval. The sheet opens from the feed, not from the card, so its letters have the size of the phone.
   struct Full: Identifiable {
@@ -47,7 +51,7 @@ struct FeedView: View {
               ForEach(shown) { a in
                 CardView(
                   agent: a, buttons: computer.settings.buttons, choose: { choose(a, $0) }, reply: { r in Task { await computer.reply(a, r) } },
-                  chat: { chat = ChatOf(id: a.key) }, showAll: { full = Full(id: a.key, menu: $0) }
+                  chat: { chat = ChatOf(id: a.key) }, showAll: { full = Full(id: a.key, menu: $0) }, open: { web = computer.web($0, a) }
                 )
                 .padding(.bottom, bottom)
                 .containerRelativeFrame([.horizontal, .vertical])
@@ -74,6 +78,28 @@ struct FeedView: View {
     .sheet(item: $own) { o in OwnAnswer(own: o) }
     .sheet(item: $chat) { c in ChatView(key: c.id) }
     .sheet(item: $full) { f in FullApproval(menu: f.menu) }
+    .sheet(item: $web) { w in
+      WebScreen(web: w, show: show)
+    }
+    .onChange(of: shown.map(\.key)) {
+      if let want, shown.contains(where: { $0.key == want }) {
+        current = want
+        self.want = nil
+      }
+    }
+  }
+
+  /// A tap on an agent in the page shows its card here, as the page does: it wakes a snoozed agent. False for an agent that the app
+  /// does not know.
+  func show(_ key: String) -> Bool {
+    guard let a = computer.agents.first(where: { $0.key == key }) else { return false }
+    if shown.contains(where: { $0.key == key }) {
+      current = key
+    } else {
+      want = key
+      if a.snoozed { Task { await computer.wake(a) } }
+    }
+    return true
   }
 
   func see(_ key: String?) {
@@ -99,6 +125,13 @@ struct FeedView: View {
           Section("Snoozed") {
             ForEach(snoozed) { a in
               Button("Wake \(a.label) · \(a.folder)", systemImage: "alarm") { Task { await computer.wake(a) } }
+            }
+          }
+        }
+        if computer.hasPage {
+          Section {
+            ForEach(Pairing.Screen.allCases.filter { !$0.ofAgent }, id: \.self) { s in
+              Button(s.title, systemImage: s.icon) { web = computer.web(s) }
             }
           }
         }
@@ -160,6 +193,8 @@ struct CardView: View {
   let chat: () -> Void
   /// Opens all of the text of the approval.
   let showAll: (Agent.Menu) -> Void
+  /// Opens a screen of the TokTok page for this agent.
+  let open: (Pairing.Screen) -> Void
   @Environment(Computer.self) private var computer
   @Environment(\.colorScheme) private var scheme
   @State private var stopping = false
@@ -331,14 +366,20 @@ struct CardView: View {
   /// The menu of the share button.
   @ViewBuilder var more: some View {
     Button(agent.pinned ? "Remove pin" : "Pin", systemImage: "pin") { Task { await computer.pin(agent) } }
-    if let last = agent.lastAnswer {
-      Button("Copy last answer", systemImage: "doc.on.doc") {
-        UIPasteboard.general.string = last
-        computer.note = "Copied"
+    // The items stay the same while the agent works: a menu that changes while it is open can lose your tap.
+    Button("Copy last answer", systemImage: "doc.on.doc") {
+      UIPasteboard.general.string = agent.lastAnswer
+      computer.note = "Copied"
+    }
+    .disabled(agent.lastAnswer == nil)
+    Button("Snooze", systemImage: "moon.zzz") { Task { await computer.snooze(agent) } }
+    Button("Stop", systemImage: "stop.circle", role: .destructive) { stopping = true }.disabled(agent.group != .working)
+    // The demo, and a link without encryption, have no page.
+    if computer.hasPage {
+      Section {
+        ForEach(Pairing.Screen.allCases.filter(\.ofAgent), id: \.self) { s in Button(s.title, systemImage: s.icon) { open(s) } }
       }
     }
-    Button("Snooze", systemImage: "moon.zzz") { Task { await computer.snooze(agent) } }
-    if agent.group == .working { Button("Stop", systemImage: "stop.circle", role: .destructive) { stopping = true } }
   }
 
   func double() {

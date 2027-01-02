@@ -352,13 +352,24 @@ final class Pin: NSObject, URLSessionDelegate, Sendable {
   func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge) async -> (
     URLSession.AuthChallengeDisposition, URLCredential?
   ) {
+    let (answer, same) = Certificate.decide(challenge, sha256: sha256)
+    if let same { last.withLock { $0 = !same } }
+    return answer
+  }
+}
+
+/// The check of the one certificate that the pairing link names, for the requests and for the web view of the app.
+public enum Certificate {
+  /// The answer to a question for the certificate. same: nil when the question is of another kind.
+  public static func decide(_ challenge: URLAuthenticationChallenge, sha256: String) -> (
+    answer: (URLSession.AuthChallengeDisposition, URLCredential?), same: Bool?
+  ) {
     let space = challenge.protectionSpace
     guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust, let trust = space.serverTrust else {
-      return (.performDefaultHandling, nil)
+      return ((.performDefaultHandling, nil), nil)
     }
     let leaf = (SecTrustCopyCertificateChain(trust) as? [SecCertificate])?.first
-    let same = leaf.map { Self.hex(SecCertificateCopyData($0) as Data) == sha256 } ?? false
-    last.withLock { $0 = !same }
-    return same ? (.useCredential, URLCredential(trust: trust)) : (.cancelAuthenticationChallenge, nil)
+    let same = leaf.map { Pin.hex(SecCertificateCopyData($0) as Data) == sha256 } ?? false
+    return (same ? (.useCredential, URLCredential(trust: trust)) : (.cancelAuthenticationChallenge, nil), same)
   }
 }

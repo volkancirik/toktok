@@ -221,6 +221,15 @@ final class Computer {
   /// The `/` commands of the agent, or none when the computer does not answer.
   func commands(_ a: Agent) async -> [Command] { (try? await link?.commands(a.key)) ?? [] }
 
+  /// The app can open the screens of the TokTok page: not in the demo, and only with encryption.
+  var hasPage: Bool { !demo && pairing?.safePage == true }
+
+  /// One screen of the TokTok page of this computer, with the key of the app.
+  func web(_ screen: Pairing.Screen, _ agent: Agent? = nil) -> Web? {
+    guard hasPage, let pairing, let url = pairing.page(screen, agent: agent?.key) else { return nil }
+    return Web(screen: screen, url: url, pin: pairing.tls)
+  }
+
   /// Removes the link from this phone. The computer still lists the phone until you remove it there.
   func forget() {
     // The demo has no link in the keychain. A link that is there stays.

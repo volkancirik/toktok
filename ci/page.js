@@ -213,12 +213,45 @@ async function notifications() {
   await send('Page.navigate', { url: `${origin}/#a=demo-5` }, p.session); await p.see('a tap opens TokTok with the card', `${now} === 'demo-5'`); assert.match(await p.js('location.hash'), /^#k=/);
   await p.end();
 }
+// Inside the iPhone app: a web view with a message handler. The page opens one screen, and says when it opens and closes. On a machine of
+// GitHub, it comes over phone access, as on a real phone. At 127.0.0.1 it would be the page of the computer.
+async function inApp(name) {
+  const first = 'window.said = []; window.webkit = { messageHandlers: { toktok: { postMessage: (m) => window.said.push(m) } } };';
+  const x = process.env.CI ? await demo() : t;
+  try {
+    const at = process.env.CI ? (await new Link(x.key, x.base).json('phone', { mode: 'wifi', invite: true })).url : `${x.base}/#k=${x.key}`;
+    const p = await visit(name, 'phone', `${at}&a=demo-3&open=files`, { first }), go = (hash) => send('Page.navigate', { url: `${at}${hash}` }, p.session);
+    const said = (...m) => `JSON.stringify(window.said) === '${JSON.stringify(m)}'`;
+    await p.see('the files of the agent', "document.querySelector('#sheet:not([hidden]) header')?.textContent.includes('Files of game-of-snakes')");
+    await p.see('the app hears that the screen is open', said('open'));
+    // Only the screen shows: the app has the title, the Done button and the feed. The feed of the page stays empty.
+    assert.deepEqual(await p.js("['feed', 'nav', 'shade'].map((id) => getComputedStyle(document.getElementById(id)).display)"), ['none', 'none', 'none'], `${name}: the page around the screen`);
+    assert.equal(await p.js("document.querySelectorAll('#feed .card').length"), 0, `${name}: the cards of the page`);
+    await p.picture('files');
+    await p.js("document.querySelector('#sheet .x').click()");
+    await p.see('the app hears the close', said('open', 'closed'));
+    // A page screen, with no agent. The page asks nothing about the Home Screen or notifications, and keeps no colors: the app has its own.
+    await go('&open=me'); await p.see('the settings', `!document.getElementById('page').hidden && ${said('open')}`);
+    assert.ok(!(await p.js("document.body.innerText.includes('Keep TokTok on your phone') || document.body.innerText.includes('Only in this browser') || document.body.innerText.includes('Add to Home Screen')")), `${name}: advice for a browser`);
+    // An agent that closed, and a screen that the app does not know.
+    await go('&a=nobody&open=files'); await p.see('the app hears that the agent is gone', said('gone'));
+    await go('&a=demo-3&open=nothing'); await wait(1500); assert.equal(await p.js('window.said.length'), 0, `${name}: an unknown screen`);
+    // A tap on an agent in the search opens its card in the app.
+    await go('&open=inbox'); await p.tap('an agent in the search', "document.querySelector('#page .list button.item')");
+    await p.see('the app hears the agent', "window.said.length === 2 && window.said[1].startsWith('agent:demo-')");
+    await p.end();
+    // A key that the computer does not take.
+    const no = await visit(`${name}, with a wrong key`, 'phone', `${x.base}/#k=mac.${'0'.repeat(48)}&open=limits`, { first, allowed: /403/ });
+    await no.see('the app hears that the key is refused', "window.said.includes('locked')"); await no.end();
+  } finally { if (x !== t) await x.stop(); }
+}
 // ONLY="More of" runs only the parts with these words in the name, while you work on them.
 const part = async (name, job) => { if (name.includes(process.env.ONLY ?? '')) await job(name); };
 try {
   await Promise.all([
     part('notifications', notifications),
     part('TokTok on a computer', (n) => use(n, 'computer', `${t.base}/#k=${t.key}`)), part('More of TokTok on a computer', (n) => around(n, 'computer', `${u.base}/#k=${u.key}`)), part('More of TokTok on a phone', (n) => around(n, 'phone', `${v.base}/#k=${v.key}`)), part('TokTok on a phone, by touch', (n) => byTouch(n, `${w.base}/#k=${w.key}`)),
+    part('TokTok inside the iPhone app', inApp),
     part('TokTok with a wrong key', async () => { const p = await visit('TokTok with a wrong key', 'computer', `${t.base}/#k=mac.${'0'.repeat(48)}`, { allowed: /403/ }); await p.see('no access', "document.body.textContent.includes('Open TokTok from a terminal')"); await p.end(); }),
     ...['computer', 'phone'].map((size) => part(`landing page on a ${size}`, async (name) => {
       const p = await visit(name, size, web('index.html'));

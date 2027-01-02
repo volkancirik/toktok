@@ -11,6 +11,9 @@ import { Link } from '../public/link.js';
 import { freePort, temp } from './start.js';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url))), ios = path.join(root, 'ios'), NAME = 'toktok-check', kitOnly = process.argv.includes('--kit');
+// FLOW=web runs only ios/maestro/web.yaml, while you work on it. It is not the whole check.
+const FLOW = process.env.FLOW?.replace(/[^\w-]/g, '');
+if (FLOW && !existsSync(path.join(import.meta.dirname, '..', 'ios', 'maestro', `${FLOW}.yaml`))) { console.error(`There is no flow ios/maestro/${FLOW}.yaml.`); process.exit(1); }
 const maestro = [process.env.MAESTRO, path.join(os.homedir(), '.maestro', 'bin', 'maestro')].find((f) => f && existsSync(f)) ?? 'maestro';
 const quiet = { ...process.env, MAESTRO_CLI_NO_ANALYTICS: '1', MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: 'true' };
 const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: quiet, ...opts });
@@ -82,11 +85,13 @@ try {
       const xml = existsSync(file) ? readFileSync(file, 'utf8') : '';
       return [...xml.matchAll(/<testcase\b[^>]*\bname="([^"]*)"[^>]*?(\/>|>([\s\S]*?)<\/testcase>)/g)].map((m) => ({ name: m[1], ok: !/<(failure|error)\b/.test(m[3] ?? '') }));
     };
-    flows = await test(path.join(ios, 'maestro'), 'maestro');
+    flows = await test(FLOW ? path.join(ios, 'maestro', `${FLOW}.yaml`) : path.join(ios, 'maestro'), 'maestro');
     // The same app with the largest letters that are not for accessibility: a card must still fit the screen. The size goes back after.
-    console.log('\n== the Maestro flows of ios/maestro/large, with large letters');
-    run('xcrun', ['simctl', 'ui', sim.udid, 'content_size', 'extra-extra-extra-large']);
-    try { flows.push(...(await test(path.join(ios, 'maestro', 'large'), 'maestro-large'))); } finally { run('xcrun', ['simctl', 'ui', sim.udid, 'content_size', 'large']); }
+    if (!FLOW) {
+      console.log('\n== the Maestro flows of ios/maestro/large, with large letters');
+      run('xcrun', ['simctl', 'ui', sim.udid, 'content_size', 'extra-extra-extra-large']);
+      try { flows.push(...(await test(path.join(ios, 'maestro', 'large'), 'maestro-large'))); } finally { run('xcrun', ['simctl', 'ui', sim.udid, 'content_size', 'large']); }
+    }
     failed = flows.filter((f) => !f.ok);
     // What the computer got from the app. Maestro sees only the screen.
     if (flows.some((f) => f.ok && /pairs/.test(f.name))) {
@@ -116,5 +121,5 @@ for (const f of failed) console.error(`  failed: ${f.name}`);
 for (const m of missed) console.error(`  the computer did not get ${m}`);
 const ok = flows.length > 0 && !failed.length && !missed.length;
 console.log(`\nMaestro flows: ${flows.length - failed.length} of ${flows.length} passed`);
-console.log(ok ? 'ok: the iPhone app' : `The iPhone app check FAILED.${process.env.KEEP ? ` Pictures and logs: ${work}` : ' KEEP=1 keeps the pictures and logs of Maestro.'}`);
+console.log(ok ? `ok: the iPhone app${FLOW ? ` (only ${FLOW}.yaml)` : ''}` : `The iPhone app check FAILED.${process.env.KEEP ? ` Pictures and logs: ${work}` : ' KEEP=1 keeps the pictures and logs of Maestro.'}`);
 process.exit(ok ? 0 : 1);
