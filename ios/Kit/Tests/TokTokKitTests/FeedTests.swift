@@ -150,6 +150,26 @@ struct FeedTests {
     #expect(feed.agents.last?.group == .idle)
   }
 
+  @Test func theStepsSayWhichOnesHaveAPicture() throws {
+    var feed = Feed()
+    // As `steps` in `view` of src/collector.js: your photo, a picture of the agent, and the screenshot of a run.
+    let steps = #"""
+      [{"kind":"user","text":"Look at this picture.","image":true,"photo":true,"n":1},
+       {"kind":"image","image":true,"n":2},
+       {"kind":"run","cmd":"npm run shot","pic":"shots/home.png","n":3},
+       {"kind":"say","text":"Here it is.","image":{"odd":1},"n":4}]
+      """#
+    try feed.take(#"{"agents":[{"key":"demo-5","group":"done","state":"done","steps":\#(steps)}]}"#)
+    let a = try #require(feed.agents.first)
+    #expect(a.steps.map(\.hasPicture) == [true, true, true, false])
+    #expect(a.steps.map(\.photo) == [true, false, false, false])
+    #expect(a.steps[2].pic == "shots/home.png")
+    // The last picture of the agent is the screenshot. Your own photo does not count.
+    #expect(a.lastPicture?.n == 3)
+    try feed.take(#"{"agents":[{"key":"demo-5","group":"done","state":"done","steps":[{"kind":"user","image":true,"photo":true,"n":1}]}]}"#)
+    #expect(feed.agents.first?.lastPicture == nil)
+  }
+
   @Test func theStepsGiveTheChatAndTheLastAnswer() throws {
     var feed = Feed()
     // The steps of demo-3 in src/demo.js, with one step that the app cannot read.

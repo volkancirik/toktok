@@ -64,6 +64,35 @@ struct DemoTests {
     #expect(feed.agents.first { $0.key == "demo-2" }?.menu == nil)
   }
 
+  @Test func aPhotoGoesToTheDemoAndComesBack() async throws {
+    let link = Self.link()
+    _ = try await Self.until(link) { !$0.agents.isEmpty }
+    let photo = try #require(Picture.jpeg(cameraFile(300, 200)))
+    await #expect(throws: Link.Problem.refused("This is not a picture that TokTok can send.")) {
+      try await link.say("demo-3", "", with: .photo(Data("no".utf8)))
+    }
+    try await link.say("demo-3", "", with: .photo(photo))
+    let feed = try await Self.until(link) { f in f.agents.first { $0.key == "demo-3" }?.steps.contains { $0.photo } == true }
+    let step = try #require(feed.agents.first { $0.key == "demo-3" }?.steps.last { $0.photo })
+    #expect(step.text == "Look at this picture." && step.image && step.hasPicture)
+    #expect(try await link.image("demo-3", n: step.n) == photo)
+    await #expect(throws: Link.Problem.refused("No image.")) { try await link.image("demo-3", n: 0) }
+    try await link.say("demo-9", "", with: .file(name: "../plan.md", data: Data("# Plan".utf8)))
+    _ = try await Self.until(link) { f in
+      f.agents.first { $0.key == "demo-9" }?.steps.contains { $0.text == "Look at this file.\n\nFile: /demo/files/1-00000000/plan.md" } == true
+    }
+  }
+
+  @Test func aFileGetsTheNameThatTokTokGivesIt() {
+    // The cases of fileOf in src/photos.js.
+    #expect(DemoComputer.fileName("../plan.md") == "plan.md")
+    #expect(DemoComputer.fileName("C:\\Users\\me\\a b?.txt") == "a-b-.txt")
+    #expect(DemoComputer.fileName(".env") == "env")
+    #expect(DemoComputer.fileName("....") == "file")
+    #expect(DemoComputer.fileName("") == "file")
+    #expect(DemoComputer.fileName(String(repeating: "x", count: 80) + ".swift") == String(repeating: "x", count: 60) + ".swift")
+  }
+
   @Test func theButtonsChangeTheDemo() async throws {
     let link = Self.link()
     _ = try await Self.until(link) { !$0.agents.isEmpty }

@@ -216,8 +216,16 @@ public struct Agent: Decodable, Equatable, Identifiable, Sendable {
     public var minus: Int
     public var add: [String]
     public var del: [String]
+    /// The step has a picture, which `Link.image` gives: your photo (photo is true then), or a picture of the agent.
+    public var image: Bool
+    public var photo: Bool
+    /// The picture file of a run, for example a screenshot that a test made.
+    public var pic: String?
 
-    enum CodingKeys: String, CodingKey { case n, kind, t, text, cmd, out, ok, file, plus, minus, add, del }
+    /// The step has a picture that the chat shows.
+    public var hasPicture: Bool { image || photo || pic != nil }
+
+    enum CodingKeys: String, CodingKey { case n, kind, t, text, cmd, out, ok, file, plus, minus, add, del, image, photo, pic }
     public init(from decoder: any Decoder) throws {
       let c = try decoder.container(keyedBy: CodingKeys.self)
       n = try c.decodeIfPresent(Int.self, forKey: .n) ?? 0
@@ -232,6 +240,9 @@ public struct Agent: Decodable, Equatable, Identifiable, Sendable {
       minus = (try? c.decodeIfPresent(Int.self, forKey: .minus)) ?? 0
       add = (try? c.decodeIfPresent([String].self, forKey: .add)) ?? []
       del = (try? c.decodeIfPresent([String].self, forKey: .del)) ?? []
+      image = (try? c.decodeIfPresent(Bool.self, forKey: .image)) ?? false
+      photo = (try? c.decodeIfPresent(Bool.self, forKey: .photo)) ?? false
+      pic = try? c.decodeIfPresent(String.self, forKey: .pic)
     }
   }
 
@@ -240,6 +251,9 @@ public struct Agent: Decodable, Equatable, Identifiable, Sendable {
 
   /// The last answer of the agent, for "Copy last answer".
   public var lastAnswer: String? { steps.last { $0.kind == "say" }?.text }
+
+  /// The last picture of the agent, for example a screenshot, so that you can draw on it and send it back. As `onIt` in `public/app.js`.
+  public var lastPicture: Step? { steps.last { ($0.image && $0.kind == "image") || $0.pic != nil } }
 
   /// The folder where the agent works, with ~ for the home folder, as on the web page.
   public var place: String { cwd.replacing(#/^/(Users|home)/[^/]+/#, with: "~") }

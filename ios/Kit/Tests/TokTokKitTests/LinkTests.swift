@@ -187,6 +187,28 @@ struct LinkTests {
     }
   }
 
+  @Test func aPhotoOrAFileGoesWithTheMessageAndGetsMoreTime() async throws {
+    let mac = FakeComputer()
+    let link = Link(Self.pairing, transport: mac, userAgent: Self.agent)
+    let before = Link.phoneNow
+    let photo = Data(repeating: 0xAB, count: 300_000)
+    try await link.say("demo-6", "", with: .photo(photo))
+    try await link.say("demo-6", "Read it", with: .file(name: "notes.txt", data: Data("hi".utf8)))
+    _ = try await link.image("claude:a b", n: 7)
+    let signed = await mac.signed
+    #expect(signed[0].body == #"{"key":"demo-6","photo":"\#(photo.base64EncodedString())","text":""}"#)
+    #expect(signed[1].body == #"{"file":{"data":"aGk=","name":"notes.txt"},"key":"demo-6","text":"Read it"}"#)
+    // A photo or a file can take 3 minutes, also a small one: TokTok saves it first. So TokTok can type it until then.
+    let until = signed.prefix(2).map { Int64($0.path.split(separator: "=").last ?? "") ?? 0 }
+    #expect(abs(until[0] - (before + mac.ahead + 180_000)) < 2000)
+    #expect(abs(until[1] - (before + mac.ahead + 180_000)) < 2000)
+    #expect(Link.wait(Data(count: 300_000)) == 180 && Link.wait(nil) == 30 && Link.wait(Data(count: 10), long: true) == 180)
+    // A file of 10 MB is a body of 13.3 MB, which takes 266 s at 50 KB each second.
+    #expect(Link.wait(Data(count: 13_300_000), long: true) == 266)
+    // The key goes into the address with only safe signs, and the signature covers that address.
+    #expect(signed[2].path == "/api/v1/image?key=claude%3Aa%20b&n=7")
+  }
+
   @Test func theEventsGiveTheFeedAfterEachEvent() async throws {
     let mac = FakeComputer()
     let link = Link(Self.pairing, transport: mac, userAgent: Self.agent)

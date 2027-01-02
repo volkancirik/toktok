@@ -113,7 +113,7 @@ public actor Link {
   }
 
   /// A signed request. The number goes up for each one, and the signature covers the path with its query and the exact body.
-  func signed(_ method: String, _ path: String, body: Data?, until: Int64?) async throws(Problem) -> URLRequest {
+  func signed(_ method: String, _ path: String, body: Data?, until: Int64?, long: Bool = false) async throws(Problem) -> URLRequest {
     let s: String
     if let session { s = session } else { s = try await hello() }
     n += 1
@@ -121,7 +121,7 @@ public actor Link {
     var r = request(method, full)
     r.httpBody = body
     // The live events stay open. Each other request gets an answer soon, or it failed.
-    if !path.hasPrefix("/api/v1/stream") { r.timeoutInterval = body.map { $0.count > 1_000_000 } == true ? 180 : 30 }
+    if !path.hasPrefix("/api/v1/stream") { r.timeoutInterval = Self.wait(body, long: long) }
     let text = body.map { String(decoding: $0, as: UTF8.self) } ?? ""
     r.setValue(Signer.header(id: pairing.id, key: pairing.key, session: s, n: n, method: method, path: full, body: text), forHTTPHeaderField: "x-toktok")
     return r
@@ -147,11 +147,13 @@ public actor Link {
 
   /// Sends a signed request and gives the answer. typing: the request types into a terminal, so it gets a last moment.
   @discardableResult
-  public func call(_ method: String, _ path: String, body: Data? = nil, typing: Bool = false) async throws(Problem) -> Data {
-    let until = typing ? Self.phoneNow + Self.typingTime : nil
+  /// long: the body carries a photo or a file, which can take long on the computer and on a slow line.
+  public func call(_ method: String, _ path: String, body: Data? = nil, typing: Bool = false, long: Bool = false) async throws(Problem) -> Data {
+    // The phone waits that long for a photo, so TokTok can still type it then, but not after the phone gave up.
+    let until = typing ? Self.phoneNow + max(Self.typingTime, Int64(Self.wait(body, long: long) * 1000)) : nil
     var again = false
     while true {
-      let r = try await signed(method, path, body: body, until: until)
+      let r = try await signed(method, path, body: body, until: until, long: long)
       let (data, http): (Data, HTTPURLResponse)
       do { (data, http) = try await transport.send(r) } catch { throw Self.problem(error) }
       if (200..<300).contains(http.statusCode) { return data }
@@ -174,10 +176,42 @@ public actor Link {
     try await call("POST", "/api/v1/answer", body: Self.json(Body(key: agent, sig: sig, index: index, text: text)), typing: true)
   }
 
-  /// Types a message to the agent, for example a short reply.
-  public func say(_ agent: String, _ text: String) async throws(Problem) {
-    struct Body: Encodable { let key: String, text: String }
-    try await call("POST", "/api/v1/say", body: Self.json(Body(key: agent, text: text)), typing: true)
+  /// What goes with a message. TokTok saves it on the computer, and the agent gets its path.
+  public enum Extra: Equatable, Sendable {
+    /// A JPEG of `Picture.jpeg`.
+    case photo(Data)
+    /// Any other file, with up to 10 MB (`fileOf` in `src/photos.js`).
+    case file(name: String, data: Data)
+
+    public static let mostFile = 10_000_000
+  }
+
+  /// Types a message to the agent, for example a short reply. With a photo or a file, the text can be empty.
+  public func say(_ agent: String, _ text: String, with extra: Extra? = nil) async throws(Problem) {
+    struct File: Encodable { let name: String, data: String }
+    struct Body: Encodable { let key: String, text: String, photo: String?, file: File? }
+    var body = Body(key: agent, text: text, photo: nil, file: nil)
+    switch extra {
+    case .photo(let data): body = Body(key: agent, text: text, photo: data.base64EncodedString(), file: nil)
+    case .file(let name, let data): body = Body(key: agent, text: text, photo: nil, file: File(name: name, data: data.base64EncodedString()))
+    case nil: break
+    }
+    try await call("POST", "/api/v1/say", body: Self.json(body), typing: true, long: extra != nil)
+  }
+
+  /// The picture of a step: a photo that you sent, or a picture of the agent.
+  public func image(_ agent: String, n: Int) async throws(Problem) -> Data {
+    let data = try await call("GET", "/api/v1/image?key=\(Self.query(agent))&n=\(n)")
+    // TokTok gives pictures of up to 12 MB (src/facts.js).
+    guard data.count <= 16_000_000 else { throw .refused("This picture is too large for the phone.") }
+    return data
+  }
+
+  /// How long the phone waits for an answer, in seconds. A photo or a file takes some seconds on the computer, and on a slow line
+  /// (50 KB each second) a large body takes more than 3 minutes.
+  static func wait(_ body: Data?, long: Bool = false) -> TimeInterval {
+    let size = body?.count ?? 0
+    return long || size > 200_000 ? max(180, Double(size) / 50_000) : 30
   }
 
   /// Opens the live events, and says hello again one time if the session is old.
