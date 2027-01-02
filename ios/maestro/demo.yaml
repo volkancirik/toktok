@@ -53,7 +53,10 @@ name: The demo works without a computer
     id: "chat done"
 - tapOn:
     id: "more"
-- tapOn: "Leave the demo"
+- tapOn:
+    text: "Leave the demo"
+    # The menu still moves after it opens, and a tap then can miss. Maestro taps again if the screen stays the same.
+    retryTapIfNoChange: true
 - assertVisible:
     id: "scan"
 # The demo does not come back by itself: the next start shows the first screen. (Keys.save refuses the demo pairing.)

@@ -5,8 +5,11 @@
 appId: com.volkancirik.toktok
 name: The buttons of a card and the chat
 ---
+# A test build hears the words of "speech" when you tap the mic, because the simulator has nobody who speaks.
 - launchApp:
     clearState: true
+    arguments:
+      speech: "Make the tests faster"
 - tapOn:
     id: "link"
 - inputText: ${LINK}
@@ -52,12 +55,44 @@ name: The buttons of a card and the chat
       text: "Explain it shorter"
       index: 1
     timeout: 15000
+# The mic: the words go into the field. The second tap stops it, and you send them as your own.
+- extendedWaitUntil:
+    visible:
+      id: "chat mic"
+      enabled: true
+    timeout: 15000
+- tapOn:
+    id: "chat mic"
+- extendedWaitUntil:
+    visible:
+      id: "chat field"
+      text: "Make the tests faster"
+    timeout: 10000
+- tapOn:
+    id: "chat mic"
+- extendedWaitUntil:
+    visible:
+      id: "chat send"
+      enabled: true
+    timeout: 10000
+- tapOn:
+    id: "chat send"
+- extendedWaitUntil:
+    visible: "Make the tests faster"
+    timeout: 15000
 - tapOn:
     id: "chat done"
+# The agent works on the spoken message for some seconds, and its menu changes when it ends. So the menu opens after that.
+- extendedWaitUntil:
+    visible: "Finished.*"
+    timeout: 30000
 # The share button opens a menu with the pin.
 - tapOn:
     id: "demo-3 share"
-- tapOn: "Pin"
+- tapOn:
+    text: "Pin"
+    # The menu still moves after it opens, and a tap then can miss. Maestro taps again if the screen stays the same.
+    retryTapIfNoChange: true
 - extendedWaitUntil:
     visible: "Pinned"
     timeout: 10000
@@ -73,7 +108,10 @@ name: The buttons of a card and the chat
     timeout: 10000
 - tapOn:
     id: "more"
-- tapOn: "Wake codex · game-of-snakes"
+- tapOn:
+    text: "Wake codex · game-of-snakes"
+    # The menu still moves after it opens, and a tap then can miss. Maestro taps again if the screen stays the same.
+    retryTapIfNoChange: true
 - extendedWaitUntil:
     visible: "codex is in the feed again"
     timeout: 10000
@@ -81,6 +119,9 @@ name: The buttons of a card and the chat
 - tapOn:
     id: "more"
 - assertNotVisible: "Wake codex · game-of-snakes"
-- tapOn: "Forget this computer"
+- tapOn:
+    text: "Forget this computer"
+    # The menu still moves after it opens, and a tap then can miss. Maestro taps again if the screen stays the same.
+    retryTapIfNoChange: true
 - assertVisible:
     id: "link"
