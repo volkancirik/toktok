@@ -58,6 +58,15 @@ struct PinTests {
     #expect(refused.problem(URLError(.timedOut)) is URLError)
   }
 
+  @Test func theWebViewOfTheAppTrustsTheSameCertificate() {
+    let (yes, same) = Certificate.decide(Self.challenge(), sha256: Self.sha256)
+    #expect(yes.0 == .useCredential && yes.1 != nil && same == true)
+    let (no, other) = Certificate.decide(Self.challenge(), sha256: String(repeating: "ab", count: 32))
+    #expect(no.0 == .cancelAuthenticationChallenge && no.1 == nil && other == false)
+    let (password, none) = Certificate.decide(Self.challenge(NSURLAuthenticationMethodHTTPBasic), sha256: Self.sha256)
+    #expect(password.0 == .performDefaultHandling && none == nil)
+  }
+
   @Test func aQuestionForAPasswordIsNotForThePin() async {
     let (what, _) = await Pin(Self.sha256).urlSession(URLSession.shared, didReceive: Self.challenge(NSURLAuthenticationMethodHTTPBasic))
     #expect(what == .performDefaultHandling)

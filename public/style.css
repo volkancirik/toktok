@@ -238,3 +238,7 @@ a.item { color: inherit; text-decoration: none; } .item > svg { flex: none; }
 /* Code has no tighter letters: each character of a command must stand clear. */
 .pane, .msg pre, .msg code, .line, .bars, .path, .cmdline, .suggest b, .tbar textarea, .set textarea, .form textarea.few { letter-spacing: 0; }
 @media (prefers-reduced-motion: reduce) { .play .w, .play .c, .play .g, .disc, .shot img, .live::before { animation: none; } .phone, .sheet, .banner { transition: none; animation: none; } }
+/* Inside the iPhone app: only the screen that the app opened. The app shows the feed, the title of the screen and its Done button. */
+.app .feed, .app .top, .app .nav, .app .shade, .app .demo, .app .banner, .app .sheet header .x { display: none; }
+.app .sheet, .app .sheet.tall { inset: 0; height: auto; max-height: none; border-radius: 0; animation: none; padding-bottom: env(safe-area-inset-bottom); }
+.app .page { inset: 0; padding-top: 14px; }

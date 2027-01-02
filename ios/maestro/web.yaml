@@ -1,0 +1,70 @@
+# The screens of the TokTok page inside the app, with the demo computer of npm run test:ios-app: the files of an agent, the limits and
+# the search. The page comes over TLS, with the certificate of the link. The test of ci/page.js checks the page part.
+appId: com.volkancirik.toktok
+name: The screens of the page open inside the app
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: "link"
+- inputText: ${LINK}
+- tapOn:
+    id: "connect"
+- extendedWaitUntil:
+    visible:
+      id: "line"
+      text: "Live"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: "demo-6 share"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "demo-6 share"
+- tapOn:
+    text: "Files"
+    # The menu still moves after it opens, and a tap then can miss. Maestro taps again if the screen stays the same.
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible: "Files of team-notes"
+    timeout: 20000
+- assertVisible: "README.md.*"
+- takeScreenshot: web-files
+- tapOn:
+    id: "web done"
+- extendedWaitUntil:
+    notVisible:
+      id: "web done"
+    timeout: 10000
+- assertVisible:
+    id: "demo-6 share"
+# The limits of the computer, from the menu of the top bar.
+- tapOn:
+    id: "more"
+- tapOn:
+    text: "Limits"
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible: ".*% used.*"
+    timeout: 20000
+- takeScreenshot: web-limits
+- tapOn:
+    id: "web done"
+# In the search, a tap on an agent shows its card in the app.
+- tapOn:
+    id: "more"
+- tapOn:
+    text: "Search"
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible: ".*Remove the old price tables.*"
+    timeout: 20000
+- tapOn: ".*Remove the old price tables.*"
+- extendedWaitUntil:
+    visible:
+      id: "demo-1 share"
+    timeout: 10000
+- assertNotVisible:
+    id: "web done"
+- takeScreenshot: web-search

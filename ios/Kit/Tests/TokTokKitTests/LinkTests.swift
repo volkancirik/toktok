@@ -209,6 +209,26 @@ struct LinkTests {
     #expect(signed[2].path == "/api/v1/image?key=claude%3Aa%20b&n=7")
   }
 
+  @Test func aScreenOfThePageHasTheKeyAfterTheHash() {
+    let key = String(repeating: "ab", count: 16)
+    let tls = String(repeating: "cd", count: 32)
+    let wifi = Pairing(id: "0a1b2c3d", key: key, base: "http://192.168.1.20:4747", tls: tls)
+    // With a fingerprint, the page comes with TLS, as the requests do.
+    #expect(wifi.page(.files, agent: "claude:a b")?.absoluteString == "https://192.168.1.20:4747/#k=0a1b2c3d.\(key)&a=claude%3Aa%20b&open=files")
+    let far = Pairing(id: "0a1b2c3d", key: key, base: "https://mac.example.ts.net")
+    #expect(far.page(.limits)?.absoluteString == "https://mac.example.ts.net/#k=0a1b2c3d.\(key)&open=limits")
+    #expect(Pairing.Screen.files.ofAgent && Pairing.Screen.terminal.ofAgent && !Pairing.Screen.me.ofAgent && !Pairing.Screen.inbox.ofAgent)
+    // The page shows the key to its script, so it comes only with encryption.
+    let safe = ["https://mac.example.ts.net", "http://100.101.102.103:4747", "http://mac.example.ts.net:4747"].map {
+      Pairing(id: "0a1b2c3d", key: key, base: $0).safePage
+    }
+    #expect(safe == [true, true, true] && wifi.safePage)
+    let plain = ["http://192.168.1.20:4747", "http://100.200.1.2:4747", "http://mac.local:4747", "http://100.64"].map {
+      Pairing(id: "0a1b2c3d", key: key, base: $0).safePage
+    }
+    #expect(plain == [false, false, false, false])
+  }
+
   @Test func theEventsGiveTheFeedAfterEachEvent() async throws {
     let mac = FakeComputer()
     let link = Link(Self.pairing, transport: mac, userAgent: Self.agent)
