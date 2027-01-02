@@ -1,0 +1,40 @@
+# The first screen without a computer: the demo inside the app (DemoComputer in android/kit), which reacts to your taps.
+# Paste is not here: a check that fills the clipboard of the emulator can also change the clipboard of your computer.
+appId: com.volkancirik.toktok
+name: The demo works without a computer
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: "demo"
+- extendedWaitUntil:
+    visible:
+      id: "line"
+      text: "Demo"
+    timeout: 10000
+- assertVisible: "Do you want to proceed\\?"
+- assertVisible: "rm -r src/old-prices"
+# What the command deletes: the files, the longest first, without the folder that they share.
+- assertVisible: "This deletes 3 files, 1,284 lines"
+- assertVisible: "2023.json"
+- assertVisible: "902"
+- takeScreenshot: demo-approval
+- tapOn:
+    id: "demo-1 option 0"
+# The demo agent works for a moment, then it answers.
+- extendedWaitUntil:
+    visible: "This is a demo, so I only play a part.*"
+    timeout: 15000
+- takeScreenshot: demo-answered
+- tapOn:
+    id: "more"
+- tapOn:
+    text: "Leave the demo"
+    retryTapIfNoChange: true
+- assertVisible:
+    id: "demo"
+# The demo does not come back by itself: the next start shows the first screen. (Keys.save refuses the demo pairing.)
+- stopApp
+- launchApp
+- assertVisible:
+    id: "demo"

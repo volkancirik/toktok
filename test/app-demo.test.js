@@ -1,12 +1,13 @@
-// The demo of the iPhone app has the agents of src/demo.js. After a change there, run "node ci/ios-demo.js".
+// The demos of the phone apps have the agents of src/demo.js. After a change there, run "node ci/app-demo.js".
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { FILE, agents, swift } from '../ci/ios-demo.js';
+import { ANDROID, FILE, agents, json, swift } from '../ci/app-demo.js';
 import { DEFAULTS } from '../src/config.js';
 
-test('the demo agents of the iPhone app are those of src/demo.js', () => {
-  assert.equal(readFileSync(FILE, 'utf8'), swift(), 'Run "node ci/ios-demo.js" to make ios/Kit/Sources/TokTokKit/DemoAgents.swift again.');
+test('the demo agents of the phone apps are those of src/demo.js', () => {
+  assert.equal(readFileSync(FILE, 'utf8'), swift(), 'Run "node ci/app-demo.js" to make ios/Kit/Sources/TokTokKit/DemoAgents.swift again.');
+  assert.equal(readFileSync(ANDROID, 'utf8'), json(), 'Run "node ci/app-demo.js" to make android/kit/src/main/resources/toktok/demo-agents.json again.');
 });
 
 test('the demo of the app has an approval, a question, short replies and an agent at work', () => {
@@ -26,9 +27,13 @@ test('the demo of the app has an approval, a question, short replies and an agen
   assert.deepEqual(times, []);
 });
 
-test('the demo of the app has the usual saved replies of TokTok', () => {
+test('the demos of the apps have the usual saved replies of TokTok', () => {
   const code = readFileSync(new URL('../ios/Kit/Sources/TokTokKit/DemoComputer.swift', import.meta.url), 'utf8');
   const list = /static let savedReplies = (\[[^\]]*\])/.exec(code)?.[1];
   assert.ok(list, 'DemoComputer.swift has no savedReplies');
   assert.deepEqual(JSON.parse(list), DEFAULTS.savedReplies);
+  const kotlin = readFileSync(new URL('../android/kit/src/main/kotlin/com/volkancirik/toktok/kit/DemoComputer.kt', import.meta.url), 'utf8');
+  const listed = /val SAVED_REPLIES = listOf\(([^)]*)\)/.exec(kotlin)?.[1];
+  assert.ok(listed, 'DemoComputer.kt has no SAVED_REPLIES');
+  assert.deepEqual(JSON.parse(`[${listed}]`), DEFAULTS.savedReplies);
 });

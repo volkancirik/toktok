@@ -1,0 +1,12 @@
+# What Gradle and Android Studio make on one computer
+.gradle/
+.kotlin/
+build/
+local.properties
+.idea/
+*.iml
+captures/
+# The Firebase file and the keys of the Play Store stay out of git. CONTRIBUTING.md tells where each one lives.
+google-services.json
+*.jks
+*.keystore

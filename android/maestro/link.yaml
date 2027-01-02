@@ -1,0 +1,43 @@
+# The first screen: the app reads a link of toktok phone as the computer does, and keeps no link that is not good. Each case starts the app again, with no old text.
+# The keys are made up, but OTHER has the key of a new code of the demo computer. npm run test:android-app runs this file on the emulator toktok-android. feed.yaml pairs with a good link.
+appId: com.volkancirik.toktok
+name: The app refuses a link that is not good
+---
+- launchApp:
+    clearState: true
+- assertVisible: "TokTok"
+- tapOn:
+    id: "link"
+- inputText: "http://8.8.8.8:4747/#k=0a1b2c3d.deadbeefdeadbeefdeadbeefdeadbeef"
+- tapOn:
+    id: "connect"
+- assertVisible:
+    id: "result"
+    text: "This address is not in your own network and not in Tailscale."
+
+- launchApp:
+    clearState: true
+    stopApp: true
+- tapOn:
+    id: "link"
+- inputText: "http://192.168.1.20:4747/"
+- tapOn:
+    id: "connect"
+- assertVisible:
+    id: "result"
+    text: "This is not a link of TokTok. On your computer, run toktok phone."
+
+# The link has the fingerprint of another certificate: the app sends nothing to the computer at that address.
+- launchApp:
+    clearState: true
+    stopApp: true
+- tapOn:
+    id: "link"
+- inputText: "${OTHER}"
+- tapOn:
+    id: "connect"
+- extendedWaitUntil:
+    visible:
+      id: "result"
+      text: "The computer at this address has another certificate.*"
+    timeout: 20000

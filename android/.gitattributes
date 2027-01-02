@@ -1,0 +1,4 @@
+# The scripts of Gradle: git keeps plain line ends, and gives the Windows script its own ones.
+gradlew text eol=lf
+*.bat text eol=crlf
+*.jar binary
