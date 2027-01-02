@@ -1,4 +1,4 @@
-// Made by ci/ios-demo.js from src/demo.js. Do not change it by hand: run "node ci/ios-demo.js" again.
+// Made by ci/app-demo.js from src/demo.js. Do not change it by hand: run "node ci/app-demo.js" again.
 // swift-format-ignore-file
 
 extension DemoComputer {

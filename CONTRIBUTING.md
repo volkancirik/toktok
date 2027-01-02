@@ -33,6 +33,7 @@ Send your change as a pull request. Nobody can push to `main` directly. GitHub r
 | `npm run test:package` | installs TokTok in a new folder, and runs the command |
 | `npm run test:page` | uses the page in Chrome, as a computer and as a phone |
 | `npm run test:ios-app` | the iPhone app: the format of the Swift code, the tests of the shared code, and the app on an iPhone simulator with the [Maestro](https://maestro.dev) flows of `ios/maestro`, and of `ios/maestro/large` with the largest letters of the phone. The app pairs with a demo computer of the check, and the check then asks that computer what it got. It needs a Mac with Xcode, `xcodegen` and Maestro. GitHub does not run it, so run it before you push a change in `ios/` |
+| `npm run test:android-app` | the Android app: the tests of the shared code, Android Lint, the build, and the app on an Android emulator with the [Maestro](https://maestro.dev) flows of `android/maestro`, and of `android/maestro/large` with large letters. As in the check of the iPhone app, the app pairs with a demo computer, and the check then asks that computer what it got. It needs Java 17 or later, the Android SDK with an emulator, and Maestro. Set `TOKTOK_AVD` to the name of the emulator (the default is `toktok-check`). `-- --kit` runs only the tests of the shared code, which need no Android SDK. GitHub does not run it, so run it before you push a change in `android/` |
 | `npm run test:android` | the page in Chrome on an Android emulator, with the [Maestro](https://maestro.dev) flows of `ci/android`. Part 1: turn on the notifications, then Approve and Refuse in a notification. Part 2, by touch and with the keyboard of the phone: type in the full terminal, also in a turned phone, give your own answer to a question, and write in the chat. Between the flows, it makes sure that the keyboard does not cover the text box. It needs the Android SDK with an emulator, and Maestro. Set `TOKTOK_AVD` to the name of the emulator (the default is `toktok-check`), and `ONLY=notifications` or `ONLY=touch` to run one part. It clears Chrome on that emulator and turns it, so use one for tests only. GitHub does not run it, so run it before you push a change in `public/sw.js`, in the buttons of a notification, or in the phone page |
 
 GitHub also looks for keys and private text in all commits, and for unsafe code (CodeQL). The repo is public, so these checks cost nothing. The Mac job runs only for a pull request, because each account gets only 5 macOS runners at a time.
@@ -47,6 +48,7 @@ Chrome is not an iPhone. If you change how the page works on a phone, also run `
 | `test/` | the tests. A test makes a temp folder with `temp()` of `ci/temp.js`, which removes it when the test file ends |
 | `ci/` | the checks that need an installed package, a browser or a phone. `node ci/prices.js` gets the new list prices of the models |
 | `ios/` | the iPhone app. `ios/Kit` is the code that the app and its extensions share |
+| `android/` | the Android app. `android/kit` is the code that does not need Android |
 | `test/vectors/` | cases that the server and each app must agree on, such as the signature of a request |
 
 ### The iPhone app
@@ -61,11 +63,17 @@ open ios/TokTok.xcodeproj
 
 The simulator needs no Apple account: the check signs the app ad-hoc on this Mac, because iOS keeps the key in the keychain only for an app with a signature. A real iPhone needs your team ID in `ios/Local.xcconfig` (see [The Apple account](#the-apple-account)).
 
+### The Android app
+
+The app is in Kotlin and Jetpack Compose, for Android 10 (API 29) or later. Open the folder `android/` in Android Studio, or build it with `./gradlew` in that folder. [docs/android.md](docs/android.md) tells what it does, and how it keeps the link.
+
+The files of the build are in the repo: the Gradle wrapper, with the checksum of Gradle, and the versions of all libraries. A file with keys, such as `google-services.json` or a keystore, stays out of git (`android/.gitignore`).
+
 ## The iPhone app
 
 The plan for the iPhone app, and version 1 of the API that it uses, are in [docs/ios.md](docs/ios.md). An address under `/api/v1/` keeps its fields and what it does. If you change one of them, keep the old way too, or make version 2.
 
-"Try the demo" in the app uses the agents of `src/demo.js`, from the file `ios/Kit/Sources/TokTokKit/DemoAgents.swift`. After a change of `src/demo.js`, run `node ci/ios-demo.js` to make that file again. A test fails until you do.
+"Try the demo" in the apps uses the agents of `src/demo.js`, from the files `ios/Kit/Sources/TokTokKit/DemoAgents.swift` and `android/kit/src/main/resources/toktok/demo-agents.json`. After a change of `src/demo.js`, run `node ci/app-demo.js` to make both files again. A test fails until you do.
 
 ## Add an agent
 

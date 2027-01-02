@@ -1,0 +1,31 @@
+appId: com.volkancirik.toktok
+name: With large letters, an approval fits its card, and Show all gives all of it
+---
+# ci/android-app.js runs this flow with the letters of Android at 1.5 times their size.
+- launchApp:
+    clearState: true
+- tapOn:
+    id: "demo"
+- extendedWaitUntil:
+    visible:
+      id: "line"
+      text: "Demo"
+    timeout: 15000
+# The whole card is on the screen: its first line, its last choice and its last lines.
+- assertVisible: "Waits for approval.*"
+- assertVisible:
+    id: "demo-1 option 2"
+- assertVisible: "Remove the old price tables"
+# The card stops its letters at 1.3 times, and it shows the short form that fits: the command and the words of the loss.
+- assertVisible: "rm -r src/old-prices"
+- assertVisible: "This deletes 3 files, 1,284 lines"
+- takeScreenshot: large-card
+- tapOn:
+    id: "show all"
+- assertVisible: "2023.json"
+- assertVisible: "902"
+- takeScreenshot: large-all
+- tapOn:
+    id: "show all done"
+- assertVisible:
+    id: "demo-1 option 0"

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app talks only to your computer: in your own network, in Tailscale, or in the demo, which uses no network. The kit refuses each
+     other address before a request goes out. Plain http is for a Tailscale address (100.64.0.0/10), where Tailscale encrypts all traffic,
+     and for an old link without the fingerprint of the certificate. The app trusts the certificates of the system, never ones that a user
+     added, and the own certificate of TokTok only by its fingerprint (WebTransport.kt). -->
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+  <!-- The addresses of your network are not known when the app is built, so the rule is for all of them. Without more rules, an app for
+       Android 7 or later trusts only the certificates of the system. -->
+  <base-config cleartextTrafficPermitted="true" tools:ignore="InsecureBaseConfiguration" />
+</network-security-config>
