@@ -34,9 +34,14 @@ final class Computer {
   }()
   /// The pictures that load now: two rows with the same picture share one load.
   @ObservationIgnored private var loads: [String: Task<UIImage?, Never>] = [:]
+  /// The app looks for the computer in the Wi-Fi at most one time in 30 seconds.
+  @ObservationIgnored private var nextSearch = ContinuousClock.now
 
   init() {
     Keys.freshInstall()
+    #if DEBUG
+      Self.testAddress()
+    #endif
     if let p = Keys.load() { use(p, TokTokKit.Link(p, userAgent: Self.userAgent)) }
   }
 
@@ -114,6 +119,17 @@ final class Computer {
       } catch let problem as TokTokKit.Link.Problem {
         switch problem {
         case .revoked, .stranger, .tooOld, .otherCertificate:
+          // After a move, another machine can have the old address of your computer. One search after the problem decides.
+          if problem == .stranger || problem == .otherCertificate, canSearch {
+            line = .away(problem.words)
+            let rest = nextSearch - .now
+            if rest > .zero { try? await Task.sleep(for: rest) }
+            if await findAgain() {
+              wait = 1
+              continue
+            }
+            if Task.isCancelled { return }
+          }
           // The old cards are not true any more, and the empty feed shows "Pair again".
           agents = []
           line = .stopped(problem.words)
@@ -124,10 +140,67 @@ final class Computer {
         if Task.isCancelled { return }
         line = .away(TokTokKit.Link.Problem.unreachable.words)
       }
+      if await findAgain() {
+        wait = 1
+        continue
+      }
       try? await Task.sleep(for: .seconds(wait))
       wait = min(wait * 2, 15)
     }
   }
+
+  /// The app can look for the computer in the Wi-Fi: not in the demo, and only with a fingerprint and an address that is not of Tailscale.
+  private var canSearch: Bool { Self.mayFind && !demo && pairing?.findable == true }
+
+  /// Looks for the computer in this Wi-Fi at a new address, after the router gave it a new number. Gives true when the app moved there.
+  ///
+  /// TokTok announces itself in the Wi-Fi (`Nearby`). The app moves only after the computer at the new address showed the certificate of
+  /// the link and the proof of the key, with a signed request. A false announcement fails there and gets nothing. The app tries at most 3
+  /// addresses in one search, so false announcements cannot keep it busy.
+  private func findAgain() async -> Bool {
+    guard canSearch, let p = pairing, let old = link, ContinuousClock.now >= nextSearch, !Task.isCancelled else { return false }
+    nextSearch = .now + .seconds(30)
+    let before = line
+    line = .away("Your computer does not answer at its address. TokTok looks for it in this Wi-Fi…")
+    defer { if link === old, case .away = line { line = before } }
+    var tried = 0
+    for await found in Nearby.candidates(p) where found.base != p.base {
+      guard link === old, !Task.isCancelled else { break }
+      let l = TokTokKit.Link(found, userAgent: Self.userAgent)
+      if let s = try? await l.settings(), link === old, !Task.isCancelled {
+        pairing = found
+        link = l
+        settings = s
+        if !Keys.save(found) { note = "This phone could not keep the new address of your computer, so it looks for it again after the next start." }
+        return true
+      }
+      tried += 1
+      if tried == 3 { break }
+    }
+    // A search that stopped early, for example when the app left the screen, does not count.
+    if Task.isCancelled { nextSearch = .now }
+    return false
+  }
+
+  /// The search for the computer in the Wi-Fi. A test build turns it off with the launch argument `find` set to `no`.
+  private static var mayFind: Bool {
+    #if DEBUG
+      UserDefaults.standard.string(forKey: "find") != "no"
+    #else
+      true
+    #endif
+  }
+
+  #if DEBUG
+    /// A test build puts the old address of the launch argument `address` in the keychain, as after a move of the computer while the app
+    /// was closed.
+    private static func testAddress() {
+      guard let a = UserDefaults.standard.string(forKey: "address"), let p = Keys.load(), let tls = p.tls,
+        let moved = try? Pairing.parse("\(a)/#k=\(p.id).\(p.key)&tls=\(tls)")
+      else { return }
+      Keys.save(moved)
+    }
+  #endif
 
   func answer(_ a: Agent, _ index: Int, words: String? = nil) async -> Bool {
     guard let link, let menu = a.menu else { return false }

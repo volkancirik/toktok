@@ -27,11 +27,13 @@ enum Keys {
   static func save(_ p: Pairing) -> Bool {
     // The demo never goes into the keychain, and never takes the place of a real link there.
     guard p != DemoComputer.pairing else { return false }
-    forget()
-    var q = query
-    q[kSecValueData as String] = Data(p.link.utf8)
-    q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-    return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
+    let entry: [String: Any] = [kSecValueData as String: Data(p.link.utf8), kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+    // A change in place: when it does not work, the old link stays.
+    switch SecItemUpdate(query as CFDictionary, entry as CFDictionary) {
+    case errSecSuccess: return true
+    case errSecItemNotFound: return SecItemAdd(query.merging(entry) { $1 } as CFDictionary, nil) == errSecSuccess
+    default: return false
+    }
   }
 
   static func forget() { SecItemDelete(query as CFDictionary) }

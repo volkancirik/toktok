@@ -1,0 +1,49 @@
+# The app finds the computer again after it moved to a new address, with the demo computer of npm run test:ios-app.
+# In a Wi-Fi, TokTok announces itself (src/phone.js). The check announces the demo the same way, but only on the loopback interface of this Mac.
+# A test build takes two launch arguments: "address" puts an old address of the computer in the keychain, as after a move while the app was
+# closed, and "find: no" turns the search off. GONE is an address where nothing listens.
+# The tests of ios/Kit check that only an announcement with the fingerprint of the link counts.
+appId: com.volkancirik.toktok
+name: The app finds the computer at its new address
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: "link"
+- inputText: ${LINK}
+- tapOn:
+    id: "connect"
+- extendedWaitUntil:
+    visible:
+      id: "line"
+      text: "Live"
+    timeout: 20000
+# Without the search, the old address gives no line to the computer.
+- launchApp:
+    arguments:
+      address: ${GONE}
+      find: "no"
+- extendedWaitUntil:
+    visible:
+      id: "line"
+      text: "TokTok cannot reach your computer.*"
+    timeout: 30000
+- takeScreenshot: find-gone
+# With the search, the app finds the computer, checks it, and keeps the new address. The check also announces a false computer with the
+# same fingerprint: the app must refuse it, and it must not stop the app. A second search can come 30 seconds after the first one.
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: "line"
+      text: "Live"
+    timeout: 60000
+- takeScreenshot: find-live
+# The next start goes to the new address at once, also without the search.
+- launchApp:
+    arguments:
+      find: "no"
+- extendedWaitUntil:
+    visible:
+      id: "line"
+      text: "Live"
+    timeout: 20000

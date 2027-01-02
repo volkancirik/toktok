@@ -48,6 +48,13 @@ public struct Pairing: Equatable, Sendable {
     return a == 100 && (64...127).contains(b)
   }
 
+  /// The app can look for the computer in the Wi-Fi when its address changes (`Nearby`): the link has a fingerprint, and a number that is
+  /// not of Tailscale. An address of Tailscale does not change.
+  public var findable: Bool {
+    guard tls != nil, let host = URLComponents(string: base)?.host, let ip = Self.ipv4(host) else { return false }
+    return !(ip[0] == 100 && (64...127).contains(ip[1]))
+  }
+
   /// The address of one screen of the page. The key is in the part after #, which the web view does not send.
   public func page(_ screen: Screen, agent: String? = nil) -> URL? {
     URL(string: "\(address)/#k=\(id).\(key)" + (agent.map { "&a=\(Link.query($0))" } ?? "") + "&open=\(screen.rawValue)")
