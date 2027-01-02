@@ -1,0 +1,93 @@
+# A photo with a drawing in the chat, with the demo computer of npm run test:ios-app. The agents are made up (src/demo.js).
+# The photo comes from the photo picker of iOS: the simulator has the sample photos of Apple in its library. After the flows, the check asks
+# the computer for the photo, and looks at its size.
+# Not here: the camera, because the simulator has none, and the Files app, because it has no files. The tests of ios/Kit check the requests.
+appId: com.volkancirik.toktok
+name: A photo with a drawing goes to the agent in the chat
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: "link"
+- inputText: ${LINK}
+- tapOn:
+    id: "connect"
+- extendedWaitUntil:
+    visible:
+      id: "line"
+      text: "Live"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: "demo-7 comment"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "demo-7 comment"
+- extendedWaitUntil:
+    visible:
+      id: "chat add"
+      enabled: true
+    timeout: 10000
+- tapOn:
+    id: "chat add"
+- extendedWaitUntil:
+    visible: "Photo library"
+    timeout: 5000
+# The simulator has no camera, so the menu has no camera button.
+- assertNotVisible: "Take a photo"
+- tapOn:
+    text: "Photo library"
+    # The menu still moves after it opens, and a tap then can miss. Maestro taps again if the screen stays the same.
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible: "Photo, .*"
+    timeout: 15000
+- tapOn:
+    text: "Photo, .*"
+    index: 0
+# The phone makes the photo smaller, and shows it above the field.
+- extendedWaitUntil:
+    visible:
+      id: "chat held"
+    timeout: 20000
+- tapOn:
+    id: "chat draw"
+- extendedWaitUntil:
+    visible:
+      id: "draw picture"
+    timeout: 10000
+- assertVisible:
+    id: "draw back"
+    enabled: false
+- swipe:
+    start: 30%, 40%
+    end: 70%, 50%
+    duration: 800
+# There is a line now, so you can take it back.
+- assertVisible:
+    id: "draw back"
+    enabled: true
+- takeScreenshot: photo-drawn
+- tapOn:
+    id: "draw done"
+- extendedWaitUntil:
+    visible:
+      id: "chat held"
+    timeout: 10000
+- tapOn:
+    id: "chat field"
+- inputText: "The button is too small"
+- tapOn:
+    id: "chat send"
+# Your message comes back from the computer, and the app loads the photo from it. The grey copy while it goes out is "chat sending".
+- extendedWaitUntil:
+    visible:
+      id: "chat picture"
+    timeout: 20000
+- assertVisible: "The button is too small"
+- assertNotVisible:
+    id: "chat sending"
+- assertNotVisible:
+    id: "chat held"
+- takeScreenshot: photo-sent

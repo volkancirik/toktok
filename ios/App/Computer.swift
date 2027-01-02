@@ -25,6 +25,15 @@ final class Computer {
   /// The made-up agents of "Try the demo", inside the app. The demo goes into no keychain, so the next start shows the pairing again.
   private(set) var demo = false
   private var link: TokTokKit.Link?
+  /// Small copies of the pictures that the chat showed, so that it does not load them again each time. iOS empties it when the memory
+  /// is low.
+  @ObservationIgnored private let pictures = {
+    let c = NSCache<NSString, UIImage>()
+    c.totalCostLimit = 48_000_000
+    return c
+  }()
+  /// The pictures that load now: two rows with the same picture share one load.
+  @ObservationIgnored private var loads: [String: Task<UIImage?, Never>] = [:]
 
   init() {
     Keys.freshInstall()
@@ -45,6 +54,8 @@ final class Computer {
     // A note of the last computer or of the demo does not go to the next one.
     note = nil
     agents = []
+    pictures.removeAllObjects()
+    loads = [:]
     loading = true
     line = .connecting
   }
@@ -172,8 +183,40 @@ final class Computer {
   /// The card was on the screen for a moment. A problem here says nothing: it is not a tap of yours.
   func seen(_ a: Agent) async { try? await link?.seen(a.key) }
 
-  /// Types your message to the agent. Gives true when it went out.
-  func say(_ a: Agent, _ text: String) async -> Bool { await act { try await $0.say(a.key, text) } }
+  /// Types your message to the agent, with a photo or a file if you give one. Gives true when it went out.
+  func say(_ a: Agent, _ text: String, with extra: TokTokKit.Link.Extra? = nil) async -> Bool {
+    // A photo can take some time. iOS gives the app that time also when you leave it.
+    let task = extra == nil ? UIBackgroundTaskIdentifier.invalid : UIApplication.shared.beginBackgroundTask(withName: "message")
+    defer { if task != .invalid { UIApplication.shared.endBackgroundTask(task) } }
+    return await act { try await $0.say(a.key, text, with: extra) }
+  }
+
+  /// A small copy of the picture of a step, for the chat, or nil when the computer does not give it.
+  func picture(_ key: String, _ s: Agent.Step) async -> UIImage? {
+    let id = "\(key) \(s.n) \(s.t ?? 0)"
+    if let p = pictures.object(forKey: id as NSString) { return p }
+    if let load = loads[id] { return await load.value }
+    guard let link else { return nil }
+    let load = Task { () -> UIImage? in
+      guard let data = try? await link.image(key, n: s.n) else { return nil }
+      // The picture comes from the computer, so the app reads only the plain kinds.
+      let small = await Task.detached(priority: .utility) { Picture.image(data, side: 900, strict: true) }.value
+      return small.map { UIImage(cgImage: $0) }
+    }
+    loads[id] = load
+    let image = await load.value
+    // A slow answer of a computer that you left does not go into the pictures of the next one.
+    guard self.link === link else { return image }
+    loads[id] = nil
+    if let image { pictures.setObject(image, forKey: id as NSString, cost: Int(image.size.width * image.size.height * 4)) }
+    return image
+  }
+
+  /// The whole picture of a step, as a new JPEG, to draw on it. Nil when the computer does not give it.
+  func pictureToDraw(_ key: String, _ s: Agent.Step) async -> Data? {
+    guard let data = try? await link?.image(key, n: s.n) else { return nil }
+    return await Task.detached(priority: .userInitiated) { Picture.image(data, strict: true).flatMap { Picture.jpeg($0) } }.value
+  }
 
   /// The `/` commands of the agent, or none when the computer does not answer.
   func commands(_ a: Agent) async -> [Command] { (try? await link?.commands(a.key)) ?? [] }
@@ -187,6 +230,8 @@ final class Computer {
     pairing = nil
     link = nil
     agents = []
+    pictures.removeAllObjects()
+    loads = [:]
     line = .connecting
   }
 }

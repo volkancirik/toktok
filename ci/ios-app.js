@@ -53,6 +53,16 @@ const agent = (key) => new Promise((ok) => {
   line.stream(() => {}, (s) => { const a = s.agents?.find((x) => x.key === key); if (a) end(a); }).then(() => end(undefined), () => end(undefined));
 });
 
+// The width and the height of a JPEG, from its frame header, or null.
+const jpegSize = (b) => {
+  if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return null;
+  for (let i = 2; i + 9 < b.length; i += 2 + b.readUInt16BE(i + 2)) {
+    if (b[i] !== 0xff) return null;
+    const m = b[i + 1]; if (m >= 0xc0 && m <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(m)) return [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)];
+  }
+  return null;
+};
+
 // Not with step() from here: its exit would leave the simulator on.
 try {
   if (started) run('xcrun', ['simctl', 'boot', sim.udid]);
@@ -84,6 +94,12 @@ try {
       for (const [bad, what] of [[shop?.menu, 'the approval of the bakery shop'], [!JSON.stringify(weather?.steps ?? []).includes('Dots for each hour'), 'your own answer to the weather question'], [!phones.devices.some((d) => d.name === 'iPhone'), 'the iPhone in its list of phones']]) {
         if (bad) missed.push(what);
       }
+    }
+    if (flows.some((f) => f.ok && /photo/.test(f.name))) {
+      // The photo is a JPEG of at most 2000 pixels on its longest side, as the web page makes it.
+      const plan = await agent('demo-7'), step = (plan?.steps ?? []).findLast((s) => s.kind === 'user' && s.photo && s.text === 'The button is too small');
+      const got = step && await mac.whole(`image?key=demo-7&n=${step.n}`, null, 10_000).catch(() => null), bytes = got?.status === 200 ? Buffer.from(got.data) : Buffer.alloc(0), side = jpegSize(bytes);
+      if (!side || Math.max(...side) > 2000) missed.push(`the photo with your words (${side ? side.join(' x ') : 'no JPEG'})`);
     }
     if (flows.some((f) => f.ok && /buttons/.test(f.name))) {
       const snake = await agent('demo-3'), said = (t) => (snake?.steps ?? []).some((s) => s.kind === 'user' && s.text === t);

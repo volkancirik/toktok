@@ -25,6 +25,8 @@ public actor DemoComputer: Transport {
   static let savedReplies = ["Continue", "Run the tests", "Explain it shorter"]
 
   var agents: [[String: Any]]
+  /// Your photos, for each agent and step.
+  var pictures: [String: Data] = [:]
   var listeners: [UUID: AsyncThrowingStream<String, any Error>.Continuation] = [:]
   /// How long a demo agent works after your message.
   let pause: Duration
@@ -72,7 +74,8 @@ public actor DemoComputer: Transport {
       let proof = Signer.proof(key: Self.pairing.key, ask: body["ask"] as? String ?? "", session: session, now: now)
       return Self.reply(r, 200, ["session": session, "now": now, "build": "demo", "api": 1, "proof": proof])
     }
-    let key = body["key"] as? String ?? ""
+    let query = r.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems } ?? []
+    let key = body["key"] as? String ?? query.first { $0.name == "key" }?.value ?? ""
     switch path {
     case "/api/v1/config": return Self.reply(r, 200, ["name": "Demo", "config": ["savedReplies": Self.savedReplies], "demo": true])
     case "/api/v1/commands":
@@ -96,9 +99,26 @@ public actor DemoComputer: Transport {
       let free = options[index]["free"] as? Bool ?? false
       let words = free ? (body["text"] as? String ?? "") : options[index]["label"] as? String ?? ""
       work(i, words)
+    case "/api/v1/image":
+      let n = query.first { $0.name == "n" }?.value ?? ""
+      guard let data = pictures["\(key) \(n)"], let url = r.url else { return Self.reply(r, 404, ["error": "No image."]) }
+      return (data, HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "image/jpeg"])!)
     case "/api/v1/say":
+      // The rules of `say` in src/collector.js, and the file name of src/demo.js.
+      let photo = (body["photo"] as? String).flatMap { Data(base64Encoded: $0) }
+      if body["photo"] != nil, photo.map(Self.isJpeg) != true { return Self.refused(r, "This is not a picture that TokTok can send.", "photo") }
+      let file = body["file"] as? [String: Any]
+      let name = (file?["name"] as? String).map(Self.fileName) ?? ""
+      let bytes = (file?["data"] as? String).flatMap { Data(base64Encoded: $0) }?.count ?? 0
+      if file != nil, file?["name"] as? String == nil || bytes == 0 || bytes > Link.Extra.mostFile {
+        return Self.refused(r, "TokTok can send a file with up to 10 MB, and not an empty one.", "file")
+      }
       if agents[i]["menu"] is [String: Any] { return Self.refused(r, Self.menuOpen, "menu") }
-      work(i, body["text"] as? String ?? "")
+      var text = (body["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+      if text.isEmpty { text = photo != nil ? "Look at this picture." : file != nil ? "Look at this file." : "" }
+      if file != nil { text += "\n\nFile: /demo/files/1-00000000/\(name)" }
+      if text.isEmpty { return Self.refused(r, "The message is empty.", "empty") }
+      work(i, text, photo: photo)
     case "/api/v1/continue":
       if agents[i]["menu"] is [String: Any] { return Self.refused(r, Self.menuOpen, "menu") }
       work(i, Self.goOn)
@@ -133,11 +153,18 @@ public actor DemoComputer: Transport {
   }
 
   /// Your words go to the agent. It works for a moment, then it answers.
-  func work(_ i: Int, _ words: String) {
+  func work(_ i: Int, _ words: String, photo: Data? = nil) {
     // The key comes first: publish() puts the agents in a new order, so i is another agent after it.
     let key = agents[i]["key"] as? String ?? ""
     var steps = agents[i]["steps"] as? [[String: Any]] ?? []
-    steps.append(["n": next(steps), "kind": "user", "text": words])
+    let n = next(steps)
+    var step: [String: Any] = ["n": n, "kind": "user", "text": words]
+    if let photo {
+      pictures["\(key) \(n)"] = photo
+      step["image"] = true
+      step["photo"] = true
+    }
+    steps.append(step)
     agents[i]["steps"] = steps
     agents[i]["menu"] = nil
     agents[i]["replies"] = [[String: Any]]()
@@ -161,6 +188,18 @@ public actor DemoComputer: Transport {
     changed(i)
     publish()
   }
+
+  /// The name that TokTok gives a file, as `fileOf` in src/photos.js: only letters, numbers and ._- stay.
+  static func fileName(_ raw: String) -> String {
+    let last = raw.precomposedStringWithCanonicalMapping.split(omittingEmptySubsequences: false) { $0 == "/" || $0 == "\\" }.last.map(String.init) ?? ""
+    let all = last.replacing(/[^\p{L}\p{N}._\-]+/, with: "-").replacing(/^[.\-]+/, with: "")
+    let end = all.firstMatch(of: /\.[\p{L}\p{N}]{1,10}$/).map { String($0.output) } ?? ""
+    let base = String(all.dropLast(end.count).prefix(60))
+    return (base.isEmpty ? "file" : base) + end
+  }
+
+  /// A JPEG starts with these 3 bytes (`photoOf` in src/photos.js).
+  static func isJpeg(_ d: Data) -> Bool { d.count > 100 && d.count < Picture.most && d.prefix(3) == Data([0xFF, 0xD8, 0xFF]) }
 
   func next(_ steps: [[String: Any]]) -> Int { (steps.compactMap { $0["n"] as? Int }.max() ?? 0) + 1 }
 
